@@ -54,6 +54,7 @@ const AUTH=window.AUTH={
    if(was!==!!cfg.on)emit();if(cfg.on&&S)this.refresh()})();
   return this.ready},
  on:()=>!!(cfg&&cfg.on),
+ clientId:()=>(cfg&&cfg.client)||'',   // Google OAuth client ID（科務入口「📝 筆記」開 Google Picker 選使用者自己的雲端硬碟檔案時用）
  known:()=>!!cfg,
  signedIn:()=>!!(S&&S.token),
  me:()=>(S&&S.me)||null,

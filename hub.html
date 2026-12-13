@@ -253,6 +253,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2026.12.13-9',d:'2026-12-13',t:'📝 筆記：從自己的雲端硬碟選檔案',s:['科務入口'],i:['上傳區的「📂 從我的雲端硬碟選」會打開你自己的 Google 雲端硬碟（也看得到別人共用給你的），點選要整理的檔案就好，可以一次選很多個','第一次會請你允許「只讀取你選的檔案」；你的檔案如果程式讀不到，會暫時共用給程式帳號、複製完立刻取消共用，不行再改成下載後上傳','原本的「科內共用資料夾」瀏覽改成管理員有設定時才出現']},
  {v:'2026.12.13-8',d:'2026-12-13',t:'交班網站：手機上確認 A+ 黃底建議',s:['交班','院內小工具'],i:['黃部長住院頁最上面顯示「🟨 A+ 建議待確認：幾位、幾行」，可以全部接受','每位病人卡片列出 A+ 交班小幫手黃底寫進來的行，逐條 ✅ 接受（去黃底）或 ✕ 拒絕（刪掉）','不用再開 Google 文件側邊欄或連進跑外掛的電腦']},
  {v:'2026.12.13-7',d:'2026-12-13',t:'📝 筆記：直接點選雲端硬碟的檔案',s:['科務入口'],i:['上傳區新增「📂 從雲端硬碟選檔案」：點資料夾進去、勾選要整理的檔案就好，不用再貼連結；可以「全選還沒做過的」','做過的章節標「✓ 做過」、已經排隊的標「排隊中」；PDF 用捷徑加入，原檔不會被移動','只能瀏覽管理員開放的資料夾（例如 Campbell）']},
  {v:'2026.12.13-6',d:'2026-12-13',t:'PDF 轉筆記：整句畫重點、過度簡略的舊筆記自動重做',s:['科務入口'],i:['原文粗體的句子，筆記裡對應的那一整句加螢光筆（像人工對照原文畫重點），不只標單字','NotebookLM 舊筆記如果 Key Points 或原文粗體寫到的不到六成，判定為過度簡略：舊內容先完整備份到章節頁裡的「📦【備份】」子頁，再整章重做完整筆記；夠完整的才只補強']},
@@ -494,7 +495,7 @@ function notesPage(){const wrap=h=>`<div id="nt-root" data-k="${window.AUTH?(AUT
    <dt data-ntx="rec">錄音檔</dt><dd data-ntx="rec"><input id="nt-audio" type="file" multiple accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.flac,.webm"><textarea id="nt-audio-link" rows="2" placeholder="或貼上 Google 雲端硬碟的檔案／資料夾連結（一行一個）" style="display:block;width:100%;max-width:520px;margin-top:6px;font:inherit;font-size:13.5px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px"></textarea><div class="note">分成好幾段的錄音一起選，會合併成同一堂課</div></dd>
    <dt data-ntx="rec slides">投影片</dt><dd data-ntx="rec slides"><input id="nt-slides" type="file" multiple accept=".ppt,.pptx,.pdf,.odp"><textarea id="nt-slides-link" rows="2" placeholder="或貼上 Google 雲端硬碟的檔案／資料夾連結（一行一個）" style="display:block;width:100%;max-width:520px;margin-top:6px;font:inherit;font-size:13.5px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px"></textarea><div class="note" data-ntx="rec">選填：附上投影片，專有名詞和數據會更準</div><div class="note" data-ntx="slides">原始簡報檔會附在 Notion 頁面最後</div></dd>
    <dt data-ntx="pdf">PDF</dt><dd data-ntx="pdf"><input id="nt-pdf" type="file" multiple accept=".pdf"> <select id="nt-kind"><option value="">自動判斷類型</option><option value="textbook">教科書章節</option><option value="paper">論文</option><option value="guideline">指引</option></select><textarea id="nt-pdf-link" rows="2" placeholder="或貼上 Google 雲端硬碟的檔案／資料夾連結（一行一個）" style="display:block;width:100%;max-width:520px;margin-top:6px;font:inherit;font-size:13.5px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px"></textarea></dd>
-   <dt>雲端硬碟</dt><dd><button class="btn s" data-nt="br">📂 從雲端硬碟選檔案</button> <span id="nt-picked"></span><div class="note" style="margin-top:4px">點資料夾進去、勾選檔案（例如 Campbell 各卷的章節）；選的檔案當作上面所選類型的主要檔案。PDF 用捷徑加入，原檔不會被移動。</div>
+   <dt>雲端硬碟</dt><dd><button class="btn s" data-nt="gp">📂 從我的雲端硬碟選</button> <button class="btn s" data-nt="br" id="nt-brbtn" style="display:none">📁 科內共用資料夾</button> <span id="nt-picked"></span><div class="note" style="margin-top:4px">打開你自己的 Google 雲端硬碟（也看得到別人共用給你的），點選要整理的檔案，可以一次選很多個；選的檔案當作上面所選類型的主要檔案。程式只能讀你選的那幾個檔案。</div>
     <div id="nt-br" style="display:none;margin-top:8px;max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card)"></div></dd>
    <dt></dt><dd class="note" id="nt-owner">📁 從雲端硬碟貼連結：檔案在 Google 雲端硬碟裡直接複製過去，不用下載再上傳（大檔案也很快）。</dd>
   </dl>
@@ -506,8 +507,45 @@ function notesPage(){const wrap=h=>`<div id="nt-root" data-k="${window.AUTH?(AUT
    <input type="date" id="nt-rdate" value="${today}"><button class="btn" data-nt="act" data-a="reconcile_date">統整這一天</button>
    <button class="btn" data-nt="act" data-a="reset_pause">🔓 解除自動暫停</button><button class="btn" data-nt="act" data-a="update_now">⬇️ 立即更新程式</button></div>
   <p id="nt-amsg" class="note" style="margin-top:8px;white-space:pre-wrap"></p></section>`:''}`)}
-/* 📂 從雲端硬碟選檔案：只能瀏覽管理員開放的資料夾（課程筆記 Apps Script 的 NOTE_BROWSE_ROOTS） */
-let ntPick=[];
+/* 📂 從我的雲端硬碟選：Google Picker 開使用者自己的雲端硬碟（drive.file：程式只能讀使用者選的檔案）
+   選好之後：① 程式帳號本來就讀得到 → 伺服器直接複製；② 暫時共用給程式帳號（不寄通知）→ 複製 → 立刻取消共用；
+   ③ 不能共用（例如機構限制）→ 瀏覽器下載再上傳。需要課程筆記 Apps Script 的指令碼屬性 PICKER_API_KEY（專案編號預設取 OAuth client ID 開頭的數字，不同時才設 PICKER_APP_ID）
+   📁 科內共用資料夾：只能瀏覽管理員開放的資料夾（NOTE_BROWSE_ROOTS） */
+let ntPick=[],ntCfg=null,ntTok='',ntTokExp=0;
+const ntLoad=src=>new Promise((ok,no)=>{if(document.querySelector(`script[src="${src}"]`)&&(src.includes('gsi')?window.google&&google.accounts&&google.accounts.oauth2:window.gapi))return ok();const x=document.createElement('script');x.src=src;x.async=true;x.onload=ok;x.onerror=()=>no(new Error('無法載入 Google 元件，請檢查網路'));document.head.appendChild(x)});
+async function ntConf(){return ntCfg||(ntCfg=await ntApi('whoami'))}
+async function ntToken(){if(ntTok&&Date.now()<ntTokExp)return ntTok;
+ if(!(window.google&&google.accounts&&google.accounts.oauth2))await ntLoad('https://accounts.google.com/gsi/client');
+ if(!AUTH.clientId())throw new Error('登入設定讀不到，請重新整理頁面');
+ return new Promise((ok,no)=>{const c=google.accounts.oauth2.initTokenClient({client_id:AUTH.clientId(),scope:'https://www.googleapis.com/auth/drive.file',hint:(AUTH.me()||{}).email||'',
+  callback:r=>{if(r.error)return no(new Error('沒有取得雲端硬碟權限：'+r.error));ntTok=r.access_token;ntTokExp=Date.now()+((+r.expires_in||3600)-120)*1000;ok(ntTok)},
+  error_callback:e=>no(new Error(e&&e.type==='popup_closed'?'已取消':'沒有取得雲端硬碟權限（'+((e&&e.type)||'')+'）'))});c.requestAccessToken({prompt:''})})}
+async function ntPicker(){const msg=$('#nt-msg');try{const cf=await ntConf();if(!cf.pickerKey)throw new Error('管理員還沒設定 Google Picker（課程筆記 Apps Script 的指令碼屬性 PICKER_API_KEY）');
+ const tok=await ntToken();if(!window.gapi)await ntLoad('https://apis.google.com/js/api.js');await new Promise(ok=>gapi.load('picker',ok));
+ const P=google.picker,want=ntWant();
+ const mimes={pdf:'application/pdf',audio:'audio/mpeg,audio/mp4,audio/x-m4a,audio/m4a,audio/wav,audio/x-wav,audio/aac,audio/ogg,audio/flac,audio/webm,video/mp4',
+  slides:'application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,application/vnd.google-apps.presentation,application/pdf,application/vnd.oasis.opendocument.presentation'}[want];
+ const view=own=>new P.DocsView(P.ViewId.DOCS).setMimeTypes(mimes).setIncludeFolders(true).setOwnedByMe(own);
+ new P.PickerBuilder().setOAuthToken(tok).setDeveloperKey(cf.pickerKey).setAppId(cf.pickerApp||AUTH.clientId().split('-')[0]).setLocale('zh-TW').setTitle('選擇要整理的檔案')
+  .addView(view(true)).addView(view(false)).addView(new P.DocsView(P.ViewId.RECENTLY_PICKED)).enableFeature(P.Feature.MULTISELECT_ENABLED)
+  .setCallback(d=>{if(d.action!==P.Action.PICKED)return;(d.docs||[]).forEach(x=>{if(!ntPick.some(p=>p.id===x.id))ntPick.push({id:x.id,name:x.name,src:'user',mime:x.mimeType||'',size:+x.sizeBytes||0})});ntPickedRender()})
+  .build().setVisible(true)}
+ catch(e){if(e.message!=='已取消')msg.innerHTML=`<span class="chip r">${esc(e.message)}</span>`}}
+// 使用者自己的檔案 → 待整理資料夾裡的檔案 ID（給 upCommit）
+async function ntFromUser(f,line){const cf=await ntConf();
+ try{const r=await ntApi('driveCopy',{links:[f.id]});return r.files[0].id}catch(e){}                 // ① 程式帳號本來就讀得到
+ const tok=await ntToken(),G='https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(f.id);
+ try{line.textContent='📂 '+f.name+'：暫時共用給程式帳號…';
+  const pr=await fetch(G+'/permissions?sendNotificationEmail=false&supportsAllDrives=true',{method:'POST',headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:JSON.stringify({role:'reader',type:'user',emailAddress:cf.owner})});
+  if(pr.ok){const perm=await pr.json();try{const r=await ntApi('driveCopy',{links:[f.id]});return r.files[0].id}
+   finally{fetch(G+'/permissions/'+encodeURIComponent(perm.id)+'?supportsAllDrives=true',{method:'DELETE',headers:{Authorization:'Bearer '+tok}}).catch(()=>{})}}}   // ② 複製完立刻取消共用
+ catch(e){}
+ line.textContent='📂 '+f.name+'：從你的雲端硬碟下載中…';                                                // ③ 下載再上傳
+ const gdoc=/^application\/vnd\.google-apps\./.test(f.mime);
+ const r=await fetch(gdoc?G+'/export?mimeType=application/pdf':G+'?alt=media&supportsAllDrives=true',{headers:{Authorization:'Bearer '+tok}});
+ if(!r.ok)throw new Error('讀不到「'+f.name+'」（'+r.status+'）');
+ const blob=await r.blob();
+ return ntUpload(new File([blob],gdoc?f.name+'.pdf':f.name,{type:blob.type||f.mime||''}),p=>{line.textContent='📂 '+f.name+'：上傳 '+Math.floor(p*100)+'%'})}
 const ntWant=()=>{const t=(document.querySelector('[name=nt-type]:checked')||{}).value||'rec';return t==='rec'?'audio':t==='slides'?'slides':'pdf'};
 function ntPickedRender(){const e=$('#nt-picked');if(e)e.innerHTML=ntPick.length?'已選 '+ntPick.length+' 個：'+ntPick.map((f,i)=>`<span class="chip">${esc(f.name)} <a href="#" data-nt="unpick" data-i="${i}" title="移除">✕</a></span>`).join(' '):''}
 async function ntBrowse(folder){const el=$('#nt-br');if(!el)return;el.style.display='';el.innerHTML='<span class="note">讀取中…</span>';
@@ -538,8 +576,11 @@ async function ntSubmit(){if(ntBusy)return;const t=document.querySelector('[name
  ntBusy=true;msg.textContent='上傳中，請不要關閉這一頁…';onbeforeunload=()=>'上傳中';
  prog.innerHTML=all.map((x,i)=>`<div class="note">${esc(x.f.name)}　<b id="nt-p${i}">0%</b></div>`).join('');
  const ids={audio:[],slides:[],pdf:[]};
- try{if(ntPick.length){const line=document.createElement('div');line.className='note';line.textContent='📂 從雲端硬碟加入 '+ntPick.length+' 個檔案…';prog.appendChild(line);
-   const r=await ntApi('drivePick',{type:main,ids:ntPick.map(x=>x.id)});r.files.forEach(f=>ids[main].push(f.id));line.textContent='📂 已從雲端硬碟加入：'+r.files.map(f=>f.name).join('、')}
+ try{const room=ntPick.filter(x=>x.src!=='user'),mine=ntPick.filter(x=>x.src==='user');
+  if(room.length){const line=document.createElement('div');line.className='note';line.textContent='📁 從科內共用資料夾加入 '+room.length+' 個檔案…';prog.appendChild(line);
+   const r=await ntApi('drivePick',{type:main,ids:room.map(x=>x.id)});r.files.forEach(f=>ids[main].push(f.id));line.textContent='📁 已加入：'+r.files.map(f=>f.name).join('、')}
+  for(const f of mine){const line=document.createElement('div');line.className='note';line.textContent='📂 '+f.name+'：處理中…';prog.appendChild(line);
+   ids[main].push(await ntFromUser(f,line));line.textContent='📂 '+f.name+'：✓'}
   for(const k of Object.keys(links)){if(!links[k].length)continue;const line=document.createElement('div');line.className='note';line.textContent='📁 從雲端硬碟複製 '+links[k].length+' 個連結…';prog.appendChild(line);
    const r=await ntApi('driveCopy',{links:links[k]});r.files.forEach(f=>ids[k].push(f.id));line.textContent='📁 已從雲端硬碟複製：'+r.files.map(f=>f.name).join('、')}
   for(let i=0;i<all.length;i++){const id=await ntUpload(all[i].f,p=>{$('#nt-p'+i).textContent=Math.floor(p*100)+'%'});ids[all[i].k].push(id)}
@@ -555,6 +596,7 @@ document.addEventListener('change',e=>{const d=e.target.dataset||{};
  if(d.nt==='pick'){ntPick=ntPick.filter(x=>x.id!==d.id);if(e.target.checked)ntPick.push({id:d.id,name:d.n});ntPickedRender()}});
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-nt]');if(!b||b.tagName==='INPUT')return;const k=b.dataset.nt;
  if(b.tagName==='A')e.preventDefault();
+ if(k==='gp')return ntPicker();
  if(k==='br'){const br=$('#nt-br');if(br.style.display==='none')ntBrowse(br.dataset.f||'');else br.style.display='none';return}
  if(k==='bf')return ntBrowse(b.dataset.f);
  if(k==='ball'){document.querySelectorAll('#nt-br input[data-fresh="1"]').forEach(c=>{if(!c.checked&&ntPick.length<30){c.checked=true;ntPick.push({id:c.dataset.id,name:c.dataset.n})}});ntPickedRender();return}
@@ -570,7 +612,7 @@ function render(){const pg=page();if(pg==='ho'){location.replace('handoff.html')
  $('#tabs').innerHTML=hubTabs(pg);
  $('#inst').innerHTML=(window.AUTH?AUTH.badge('#me')+' ':'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a> '+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  if(S.loading&&!S.people&&S.err!=='nosync'){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
- if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();ntToggle();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntStatus();ntApi('whoami').then(w=>{const e=$('#nt-owner');if(e&&w.owner)e.insertAdjacentHTML('beforeend',` 不是你自己的檔案時，請先共用給 <b>${esc(w.owner)}</b>（檢視者即可），或設成「知道連結的人都能查看」。`)}).catch(()=>{})}return}
+ if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();ntToggle();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntStatus();ntConf().then(w=>{const bb=$('#nt-brbtn');if(bb&&w.browse)bb.style.display='';const e=$('#nt-owner');if(e&&w.owner)e.insertAdjacentHTML('beforeend',` 不是你自己的檔案時，請先共用給 <b>${esc(w.owner)}</b>（檢視者即可），或設成「知道連結的人都能查看」。`)}).catch(()=>{})}return}
  $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='me'?mePage():home()}
 
 async function savePeople(mut){saving++;render();try{const fresh=(await get('common/people'))||S.people||{people:[]};fresh.people=fresh.people||[];

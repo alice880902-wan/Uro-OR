@@ -35,7 +35,12 @@ function hubApi_(b) {
   const me = hubUser_(b.sess);
   if (!me) throw new Error('auth');
   const staff = !!(me.ok || me.admin || me.edit);
-  if (b.op === 'whoami') return { email: me.email, staff: staff, admin: !!me.admin, owner: Session.getEffectiveUser().getEmail() };
+  if (b.op === 'whoami') {
+    const w = { email: me.email, staff: staff, admin: !!me.admin, owner: Session.getEffectiveUser().getEmail() };
+    // 「📂 從我的雲端硬碟選」：Google Picker 的 API 金鑰與 Cloud 專案編號（瀏覽器用的公開金鑰，限制網域；存在指令碼屬性，不放 repo）
+    if (staff) Object.assign(w, { pickerKey: secretOrEmpty_('PICKER_API_KEY'), pickerApp: secretOrEmpty_('PICKER_APP_ID'), browse: browseRoots_().length > 0 });
+    return w;
+  }
   if (!staff) throw new Error('這個帳號沒有權限，請用科內核可的帳號登入（交班單的共用對象）');
   if (b.op === 'upInit') return upInit_(b, me);
   if (b.op === 'upCommit') return upCommit_(b, me);
