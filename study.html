@@ -231,6 +231,17 @@ function miniChart(L,o){const W=320,H=110,l=30,r=6,tp=8,b=20,iw=W-l-r,ih=H-tp-b,
   g+=L.map((d,i)=>(d.v==null?'':`<g data-tip="${esc(d.tip)}"><circle class="hit" cx="${x(i)}" cy="${y(d.v)}" r="14"/><circle class="mk" cx="${x(i)}" cy="${y(d.v)}" r="4.5" stroke="var(--card)" stroke-width="2"/></g>`)+lab(i,x(i))).join('')}
  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label)}">${g}</svg>`}
 
+const SHORT={'結石':'結石','前列腺疾病含癌症':'前列腺','腎臟／輸尿管／膀胱腫瘤':'腎膀胱腫瘤','腎上腺＆外生殖器腫瘤':'腎上腺外陰','生理解剖':'生理解剖','排尿功能障礙＆女性泌尿':'排尿女性','男性學（含生殖）':'男性學','小兒泌尿':'小兒','移植':'移植','感染':'感染','手術及併發症':'手術併發症','外傷':'外傷'};
+// 12 類雷達圖：每個頂點是該類近 30 天正確率（沒資料畫在中心），頂點可滑過看數字
+function radar(L){const W=340,H=300,cx=170,cy=150,R=92,n=L.length,pt=(i,r)=>[cx+r*Math.sin(2*Math.PI*i/n),cy-r*Math.cos(2*Math.PI*i/n)];
+ const ring=f=>L.map((_,i)=>pt(i,R*f).join(',')).join(' ');
+ const poly=L.map((c,i)=>pt(i,R*(c.acc==null?0:c.acc/100)).join(',')).join(' ');
+ return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="12 類正確率雷達圖">${[.5,1].map(f=>`<polygon points="${ring(f)}" fill="none" class="gl"/>`).join('')}
+ ${L.map((_,i)=>{const p=pt(i,R);return `<line class="gl" x1="${cx}" y1="${cy}" x2="${p[0]}" y2="${p[1]}"/>`}).join('')}
+ <polygon points="${poly}" fill="var(--acc)" fill-opacity=".18" stroke="var(--acc)" stroke-width="2"/>
+ ${L.map((c,i)=>{const p=pt(i,R*(c.acc==null?0:c.acc/100)),l=pt(i,R+16);return `<g data-tip="${esc(c.topic)}：${c.acc==null?'還沒作答':c.acc+'%（'+c.n+' 題）'}｜考試 ${c.q} 題"><circle class="hit" cx="${p[0]}" cy="${p[1]}" r="14"/><circle class="mk" cx="${p[0]}" cy="${p[1]}" r="4" stroke="var(--card)" stroke-width="2"/><text x="${l[0]}" y="${l[1]+4}" text-anchor="${l[0]<cx-6?'end':l[0]>cx+6?'start':'middle'}" style="${c.acc!=null&&c.acc<60?'fill:var(--bad);font-weight:700':''}">${esc(SHORT[c.topic]||c.topic)}</text></g>`}).join('')}
+ <text x="${cx+3}" y="${cy-R*.5+10}" style="font-size:9px">50%</text><text x="${cx+3}" y="${cy-R+10}" style="font-size:9px">100%</text></svg>`}
+
 function progView(){const g=gate();if(g&&!D)return g;
  if(pErr)return `<div class="card"><p class="warn">讀不到進度：${esc(pErr)}</p><button class="btn ghost" data-act="prog">重新載入</button></div>`;
  if(!P)return '<p class="muted">載入進度中…</p>';
@@ -250,7 +261,12 @@ function progView(){const g=gate();if(g&&!D)return g;
  <div>目標：${esc(ph.desc)}</div>
  <div class="meter" role="img" aria-label="已完成 ${ph.done}，現在應完成 ${ph.expect}，共 ${ph.total}"><i style="width:${pd}%"></i><b style="left:calc(${pe}% - 1px)" title="現在應完成"></b></div>
  <div class="${behind?'warn':'muted'}">已完成 <b class="t">${ph.done}</b> / ${ph.total} ${ph.unit}；照進度現在應完成 <b class="t">${ph.expect}</b> ${ph.unit}${behind?`（落後 ${ph.expect-ph.done}）`:'，進度 OK ✓'}</div></div>
- <div class="card"><h2>🎯 最弱的主題（近 30 天）</h2>${P.weak.length?P.weak.map(w=>`<div class="weak"><span><b>${esc(w.topic)}</b>　<span class="${w.acc<60?'low':''}">${w.acc}%</span> <span class="muted">（${w.n} 題）</span></span><button class="btn small" data-act="practice" data-topic="${esc(w.topic)}">去練這個主題</button></div>`).join(''):'<p class="muted">每個主題做滿 3 題後才會列出。</p>'}</div>
+ <div class="card"><h2>🕸️ 12 類正確率（近 30 天）</h2>${radar(P.cats.list)}
+ <p style="margin:6px 0 0">預估得分 <b class="t" style="font-size:22px;color:var(--acc)">${P.cats.est}</b> <span class="muted">/ ${P.cats.max}（新題 120 題區，答錯倒扣 1/3；全答不跳題的估計）</span></p>
+ ${P.cats.missing.length?`<p class="warn" style="margin:2px 0 0">還沒有作答資料的類別（算 0 分）：${P.cats.missing.map(esc).join('、')}</p>`:''}
+ <details><summary class="muted" style="cursor:pointer">各類數字</summary><table class="chl"><tr><th>類別</th><th>考試題數</th><th>近 30 天</th><th>正確率</th></tr>${P.cats.list.map(c=>`<tr><td>${esc(c.topic)}</td><td class="n">${c.q}</td><td class="n">${c.n}</td><td class="n ${c.acc!=null&&c.acc<60?'low':''}">${c.acc==null?'—':c.acc+'%'}</td></tr>`).join('')}</table></details></div>
+ <div class="card"><h2>📜 考古題掌握度</h2>${P.pastExam.total?`<div style="display:flex;justify-content:space-between"><b class="t">${P.pastExam.pct}%</b><span class="muted">${P.pastExam.mastered} / ${P.pastExam.total} 題連續答對 2 次</span></div><div class="meter"><i style="width:${P.pastExam.pct}%"></i><b style="left:calc(${P.pastExam.target}% - 1px)" title="目標 ${P.pastExam.target}%"></b></div><div class="${P.pastExam.pct<P.pastExam.target&&P.pastExam.left<180?'warn':'muted'}">目標 ${P.pastExam.target}%，期限 ${P.pastExam.deadline.slice(0,7).replace('-','/')}（還有 ${P.pastExam.left} 天）｜做過 ${P.pastExam.tried} 題</div>`:'<p class="muted">題庫還沒有考古題。匯入歷屆考卷後這裡會顯示掌握度（見 study/開發說明.md「考古題匯入」）。</p>'}</div>
+ <div class="card"><h2>🎯 最弱的 5 類（近 30 天）</h2>${P.weak.length?P.weak.map(w=>`<div class="weak"><span><b>${esc(w.topic)}</b>　<span class="${w.acc<60?'low':''}">${w.acc}%</span> <span class="muted">（${w.n} 題）</span></span><button class="btn small" data-act="practice" data-topic="${esc(w.topic)}">去練這個主題</button></div>`).join(''):'<p class="muted">每個主題做滿 3 題後才會列出。</p>'}</div>
  <div class="card mini"><h2>📈 趨勢（最近 12 週）</h2>
  <h3>每週作答題數</h3>${miniChart(W,{kind:'bar',label:'每週作答題數'})}
  <h3>每週正確率</h3>${miniChart(A,{kind:'line',max:100,unit:'%',label:'每週正確率'})}

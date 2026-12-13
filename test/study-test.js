@@ -486,6 +486,24 @@ t('新題：至少一半來自考古題；缺的類別優先；沒有作答紀�
   assert.strictEqual(p.fresh[0].id, 'b', '感染近 14 天沒做，優先');
 });
 
+t('進度：12 類雷達與預估得分、考古題掌握度（連續答對 2 次）', () => {
+  const mk = (id, ch, topic, year) => S.studyQ_([id, 'mcq', ch, '', topic, 'Q', JSON.stringify(['a', 'b']), 'A', '', '', '', '', '啟用', '', year || '', '', year ? '考古題' : '', '', '']);
+  const qs = [mk('s1', 0, '結石'), mk('s2', 0, '結石'), mk('e1', 0, '感染', '110'), mk('e2', 0, '感染', '110'), mk('e3', 0, '感染', '111')];
+  const row = (d, id, ok) => [d + ' 08:00:00', 'me@x', id, '每日', 'A', ok ? '對' : '錯', 5];
+  const A = [row('2026-12-01', 's1', true), row('2026-12-01', 's2', true), row('2026-12-02', 's1', false), row('2026-12-02', 's2', true),
+    row('2026-12-01', 'e1', false), row('2026-12-02', 'e1', true), row('2026-12-03', 'e1', true), row('2026-12-03', 'e2', true)];
+  const P = plain(S.studyProgress_({ qs, ch: [], answers: A, days: {}, mocks: [], set: S.studySettings_([]), today: '2026-12-03' }));
+  const ston = P.cats.list.find(c => c.topic === '結石'), inf = P.cats.list.find(c => c.topic === '感染');
+  assert.deepStrictEqual([ston.q, ston.n, ston.acc], [12, 4, 75]);   // s1 對、s2 對、s1 錯、s2 對
+  assert.deepStrictEqual([inf.n, inf.acc], [4, 75]);
+  assert.strictEqual(P.cats.list.length, 12); assert.strictEqual(P.cats.missing.length, 10);
+  // 結石 12×0.75×2/3 − 12×0.25/3 = 5；感染 8×0.75×2/3 − 8×0.25/3 = 3.33
+  assert.strictEqual(P.cats.est, 8.3); assert.strictEqual(P.cats.max, 80);
+  assert.deepStrictEqual([P.pastExam.total, P.pastExam.mastered, P.pastExam.tried, P.pastExam.pct], [3, 1, 2, 33], 'e1 最後兩次都對；e2 只對一次');
+  assert.strictEqual(P.pastExam.target, 90); assert.ok(P.pastExam.left > 0);
+  assert.strictEqual(P.exam.days > 0, true, '原本的考試倒數還在');
+});
+
 t('沒設 STUDY_SHEET_ID 給清楚的錯誤', () => {
   const X = makeEnv({ props: { STUDY_SHEET_ID: '' } });
   assert.throws(() => X.api('me', 'today'), /STUDY_SHEET_ID/);
