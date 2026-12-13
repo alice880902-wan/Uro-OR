@@ -48,6 +48,10 @@ function hubApi_(b) {
   if (b.op === 'driveBrowse') return driveBrowse_(b);
   if (b.op === 'drivePick') return drivePick_(b, me);
   if (b.op === 'status') return statusObj_(!!me.admin);
+  if (b.op === 'recent' || b.op === 'rerun') {
+    if (!me.admin) throw new Error('只有管理員可以重跑');
+    return b.op === 'recent' ? recentProcessed_() : rerunFile_(b, me);
+  }
   if (b.op === 'action') {
     if (!me.admin) throw new Error('只有管理員可以操作控制台');
     return executeAction_(String(b.action || ''), b);
@@ -279,6 +283,62 @@ function drivePick_(b, me) {
   });
   Logger.log(`從雲端硬碟選檔（${me.email}）：${out.map(x => x.name).join('、')}`);
   return { files: out };
+}
+
+// ---------- 🔁 重跑（管理員）：在科務入口選已處理過的檔案重新整理，不用自己去雲端硬碟搬檔案 ----------
+// 列出：「已處理」資料夾裡的錄音、投影片、PDF（含捷徑），以及經資料夾捷徑做過的（已處理清單）
+// 重跑：檔案（或捷徑）搬回待整理／PDF 資料夾、已處理清單裡的拿掉；mode＝redo 時，對應章節分頁已有內容就先備份再整章重做
+
+function recentProcessed_() {
+  const out = [];
+  const it = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID')).getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    const name = f.getName();
+    if (/^(逐字稿_|圖片索引_|補強分析_|轉檔暫存_)/.test(name)) continue;
+    const r = resolveShortcut_(f);
+    if (!r || r.folder) continue;
+    const kind = browseKind_(r.file);
+    if (!kind) continue;
+    out.push({ id: f.getId(), name: name.replace(/^\[失敗\]\s*/, ''), kind: kind, at: f.getLastUpdated().getTime(), where: 'processed' });
+  }
+  doneIds_().forEach(id => {
+    try { const f = DriveApp.getFileById(id); out.push({ id: id, name: f.getName(), kind: browseKind_(f) || 'pdf', at: 0, where: 'done' }); } catch (e) {}
+  });
+  out.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }));
+  return { files: out.slice(0, 80).map(x => ({ id: x.id, name: x.name, kind: x.kind, where: x.where, at: x.at ? fmtTime_(x.at) : '' })) };
+}
+
+function rerunFile_(b, me) {
+  const id = String(b.id || '');
+  const redo = b.mode === 'redo';
+  const sp = PropertiesService.getScriptProperties();
+  const meta = { email: me.email, at: Date.now(), title: '', speaker: '', date: '', tags: [], slides: [], redo: redo };
+  const done = doneIds_();
+  if (done.indexOf(id) >= 0) {
+    sp.setProperty(DONE_IDS_KEY, JSON.stringify(done.filter(x => x !== id)));
+    sp.setProperty(FORM_META_PREFIX + id, JSON.stringify(meta));
+    return { name: DriveApp.getFileById(id).getName(), redo: redo };
+  }
+  const f = DriveApp.getFileById(id);
+  const processed = secret_('PROCESSED_FOLDER_ID');
+  const pit = f.getParents();
+  if (!(pit.hasNext() && pit.next().getId() === processed)) throw new Error('這個檔案不在「已處理」資料夾：' + f.getName());
+  const r = resolveShortcut_(f);
+  if (!r || r.folder) throw new Error('打不開：' + f.getName());
+  const kind = browseKind_(r.file);
+  if (!kind) throw new Error('不支援的檔案：' + f.getName());
+  if (/^\[失敗\]\s*/.test(f.getName())) f.setName(f.getName().replace(/^\[失敗\]\s*/, ''));
+  let dest = DriveApp.getFolderById(secret_('INPUT_FOLDER_ID'));
+  if (kind === 'pdf') {
+    const bookFolderId = secretOrEmpty_('BOOK_FOLDER_ID');
+    if (bookFolderId) dest = DriveApp.getFolderById(bookFolderId);
+    else if (!isBookFileName_(f.getName())) f.setName('[書] ' + f.getName());
+  }
+  f.moveTo(dest);
+  sp.setProperty(FORM_META_PREFIX + f.getId(), JSON.stringify(meta));
+  Logger.log(`重跑（${me.email}）：${f.getName()}${redo ? '（整章重做）' : ''}`);
+  return { name: f.getName(), redo: redo };
 }
 
 // 全部檔案傳完：拿掉「[上傳中]」、記下課程名稱／講者／日期／分類／上傳者，排進處理

@@ -26,7 +26,7 @@ function mkFile(name, folder, size, content, mime) {
   const f = {
     id, name, folder, size, content: content || '', mime: mime || 'application/octet-stream', created: new Date('2026-11-28T09:00:00+08:00'),
     getId: () => id, getName: () => f.name, setName: n => { f.name = n; }, getSize: () => f.size, getMimeType: () => f.mime,
-    getDateCreated: () => f.created, getUrl: () => 'https://drive.example/' + id, isTrashed: () => !!f.trashed,
+    getDateCreated: () => f.created, getLastUpdated: () => f.created, getUrl: () => 'https://drive.example/' + id, isTrashed: () => !!f.trashed,
     getBlob: () => { const b = { getDataAsString: () => f.content, mime: f.mime }; b.setName = () => b; return b; },
     getAs: mime => { const b = { _n: f.name, size: Math.round(f.size / 3), mime }; b.setName = n => { b._n = n; return b; }; b.getName = () => b._n; return b; }, setContent: c => { f.content = c; f.size = c.length; }, setTrashed: v => { f.trashed = v; },
     moveTo: folderObj => { f.folder = folderObj.id; },
@@ -72,6 +72,10 @@ if (opt.shelf) {
     mkFile('Chapter (13).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');   // Notion 上是 NotebookLM 草稿 → 補強
     mkFile('Chapter (14).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');   // Notion 上已人工整理 → 只補考點卡
     mkFile('Chapter (16).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');   // Notion 上是過度簡略的草稿 → 備份後重做
+    const c20 = mkFile('Chapter (20).pdf', 'book', 1024, '', 'application/pdf');                 // 上傳時選成「只有投影片」（實際發生過）
+    props['FM_' + c20.id] = JSON.stringify({ email: 'resident@example.com', bookKind: 'slides', title: '', speaker: '', date: '', tags: [], slides: [] });
+    const c21 = mkFile('Chapter (21).pdf', 'book', 1024, '', 'application/pdf');                 // 科務入口「🔁 重跑 → 整章重做」
+    props['FM_' + c21.id] = JSON.stringify({ email: 'r1@example.com', redo: true, title: '', speaker: '', date: '', tags: [], slides: [] });
   }
   mkFile('[paper] NEJM 2026.pdf', 'book', 1024, '', 'application/pdf');
   subfolders.if11 = { name: 'Chapter (11)', parent: 'imgs' };
@@ -156,7 +160,7 @@ if (opt.shelf) {
     h1('文獻研讀'), cp('rct', 'Phase III Randomized Controlled Trials (RCTs)'), cp('meta', 'Meta-analysis / Systematic Reviews')]);
   mk('cu', 'Campbell Urology', [cp('cupdf', 'Campbell Urology PDF 檔'), tg('tgA', [cp('c1', 'Ch 1 : Personal and Professional Development of the Urologist'), cp('c11', 'Ch 11 : Perioperative Care in Urologic Surgery')]),
     tg('tgB', [cp('c12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety'), cp('c120', 'Ch 120 : Aging and Geriatric Urology'),
-      cp('c13', 'Ch 13 : Incisions, Exposure, and Drains'), cp('c14', 'Ch 14 : Sutures and Suturing'), cp('c16', 'Ch 16 : Fundamentals of Upper Urinary Tract Drainage')])]);
+      cp('c13', 'Ch 13 : Incisions, Exposure, and Drains'), cp('c14', 'Ch 14 : Sutures and Suturing'), cp('c16', 'Ch 16 : Fundamentals of Upper Urinary Tract Drainage'), cp('c21', 'Ch 21 : Urologic Considerations in Pregnancy')])]);
   mk('c1', 'Ch 1 : …', opt.quizMode ? [{ type: 'paragraph', paragraph: { rich_text: [{ plain_text: '舊筆記' }] } }, h1('🧠 考點卡')] : []);
   // Notion 讀回來的 rich_text 格式
   const rt = (t, ann) => ({ type: 'text', plain_text: t, href: null, text: { content: t, link: null },
@@ -175,6 +179,8 @@ if (opt.shelf) {
     bk('c13_5', 'paragraph', ['倦怠率 40%']),
     bk('c13_6', 'heading_2', ['核心重點 (Key Points)']),
     bk('c13_7', 'bulleted_list_item', ['KP 一'])]);
+  // 第 21 章：人工整理過（有圖），但使用者指定整章重做
+  mk('c21', 'Ch 21 : Urologic Considerations in Pregnancy', [bk('c21_1', 'heading_1', ['妊娠']), { id: 'c21_2', type: 'image', image: {} }, bk('c21_3', 'paragraph', ['人工整理的舊內容'])]);
   // 第 16 章：NotebookLM 草稿，但只剩一點點（過度簡略）
   mk('c16', 'Ch 16 : Fundamentals of Upper Urinary Tract Drainage', [bk('c16_1', 'heading_1', ['上尿路引流']), bk('c16_2', 'heading_2', ['概述']),
     bk('c16_3', 'paragraph', ['過度簡化的舊內容，只有一句。']), bk('c16_4', 'bulleted_list_item', ['[圖像描述：腎造口]'])]);
@@ -310,9 +316,9 @@ function gemini(model, body) {
     const fnow = (JSON.parse(props.NOTE_JOB_V3 || '{}').fileName) || '';
     const ch = +((fnow.match(/\((\d+)\)/) || [])[1]) || 12;
     const titles = { 1: 'Personal and Professional Development of the Urologist', 11: 'Perioperative Care in Urologic Surgery', 12: 'Fundamentals of Intraoperative Patient Safety',
-      120: 'Aging and Geriatric Urology', 13: 'Incisions, Exposure, and Drains', 14: 'Sutures and Suturing', 16: 'Fundamentals of Upper Urinary Tract Drainage' };
+      120: 'Aging and Geriatric Urology', 13: 'Incisions, Exposure, and Drains', 14: 'Sutures and Suturing', 16: 'Fundamentals of Upper Urinary Tract Drainage', 20: 'Complications of Urologic Surgery', 21: 'Urologic Considerations in Pregnancy' };
     return ok(JSON.stringify({ doc_type: 'textbook', doc_title: titles[ch] || titles[12],
-      book_title: ch === 12 ? 'Basics of Urologic Surgery' : 'Campbell-Walsh-Wein Urology',   // 第 12 章：AI 把分篇名稱當成書名（實際發生過）
+      book_title: ch === 12 ? 'Basics of Urologic Surgery' : 'Campbell-Walsh-Wein Urology', speaker: ch === 20 ? 'Jonathan T. Wingate MD' : '',   // 第 12 章：AI 把分篇名稱當成書名（實際發生過）
       chapter_number: 0, short_cite: '', tags: ['其他'], total_pages: 3, tasks: [{ title: 'History', sections: ['History'], from_page: 1, to_page: 2 }, { title: 'Imaging', sections: ['CT'], from_page: 3, to_page: 3 }] }));
   }
   if (text.includes('請掃描附上 PDF 的全文')) {
@@ -506,7 +512,7 @@ const ctx = vm.createContext({
   vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx, { filename: f }));
 // Utilities.formatDate 給 yyyy-MM-dd 用：日期
 ctx.Utilities.formatDate = (d, tz, fmt) => fmt === 'yyyy-MM-dd' ? '2026-11-28' : new Date(d).toISOString();
-if (opt.shelf) vm.runInContext('CONFIG.BOOK_DETAIL_CHAPTERS = [11, 12, 16];', ctx);   // 只有第 11、12 章做細節萃取
+if (opt.shelf) vm.runInContext('CONFIG.BOOK_DETAIL_CHAPTERS = [11, 12, 16, 21];', ctx);   // 只有第 11、12 章做細節萃取
 if (opt.quizMode) vm.runInContext("CONFIG.BOOK_EXISTING_PAGE = 'quiz';", ctx);   // 已有筆記的章節只補考點卡
 
 if (opt.api) {
@@ -578,6 +584,17 @@ if (opt.api) {
   const c2 = post({ op: 'upCommit', sess: 'staff', files: { audio: [copy.id], slides: [df.value.files[0].id] }, meta: { title: 'Grand Round', date: '2026-12-06' } });
   assert.ok(c2.ok && copy.name === 'Grand Round 錄音.m4a', '複製的檔案一樣用送出排進處理');
   ctx.DriveApp.getFolderById = realFolder;
+  // 🔁 重跑（管理員）：列出已處理的檔案、搬回去重新整理
+  fail({ op: 'recent', sess: 'staff' }, /管理員/, '一般人不能重跑');
+  const recR = post({ op: 'recent', sess: 'admin' }); assert.ok(recR.ok, JSON.stringify(recR)); const rec = recR.value.files;
+  const odd = rec.find(x => x.name === '別人的檔案.pdf');
+  assert.ok(odd && odd.kind === 'pdf' && odd.where === 'processed', '列出已處理資料夾裡的 PDF ' + JSON.stringify(rec));
+  assert.ok(!rec.some(x => /^逐字稿_/.test(x.name)), '逐字稿等中間檔不列');
+  const rr = post({ op: 'rerun', sess: 'admin', id: odd.id, mode: 'redo' });
+  assert.ok(rr.ok && other.folder === 'in' && other.name === '[書] 別人的檔案.pdf', '搬回待整理、標成 PDF 筆記 ' + JSON.stringify(rr));
+  const rq = ctx.getSortedCandidateFiles_().find(x => x.file.getId() === other.id);
+  assert.ok(rq && rq.info.kind === 'book' && rq.meta.redo === true && rq.meta.email === 'owner@example.com', '排進處理、記下整章重做與通知對象');
+  fail({ op: 'rerun', sess: 'admin', id: mine.id }, /不在「已處理」/, '不能拿別的檔案來重跑');
   // 從雲端硬碟選檔案：只能瀏覽 NOTE_BROWSE_ROOTS 底下；PDF 用捷徑加入（原檔不動）
   fail({ op: 'driveBrowse', sess: 'staff' }, /NOTE_BROWSE_ROOTS/, '還沒設定開放的資料夾');
   props.NOTE_BROWSE_ROOTS = 'camp';
@@ -636,7 +653,7 @@ if (opt.shelf) {
   props['FM_f1'] = JSON.stringify({ email: 'resident@example.com', title: '', speaker: '', date: '', tags: [], slides: [] });
 }
 
-for (let i = 0; i < 30 && (i === 0 || props.NOTE_JOB_V3 || ((opt.book || opt.shelf || opt.slides) && i < 8) || (opt.drive && i < 14)); i++) ctx.processFilesToNotes();
+for (let i = 0; i < 30 && (i === 0 || props.NOTE_JOB_V3 || ((opt.book || opt.slides) && i < 8) || (opt.shelf && i < 16) || (opt.drive && i < 14)); i++) ctx.processFilesToNotes();
 
 function checkSlides(out) {
   assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
@@ -761,10 +778,19 @@ function checkShelf(out) {
   assert.ok(!txt('c16').includes('過度簡化的舊內容'), '原頁的舊內容清掉');
   assert.ok(txt('c16').includes('第 1 頁起') && txt('c16').includes('核心重點 (Key Points)') && txt('c16').includes('🧠 考點卡'), '原頁重做完整筆記');
   assert.ok(!txt('c16').includes('自動補強'), '重做就不補強');
+  // 第 20 章：上傳時選成投影片 → 檔名是章節格式，改當教科書，寫進 Campbell（不進課程筆記資料庫、不填講者）
+  assert.ok(out.includes('「Chapter (20).pdf」看起來是教科書章節'), '投影片改回教科書');
+  const p20 = Object.values(pages).find(p => p.parentPage === 'cu' && /^Ch 20 : /.test(p.properties.title.title[0].plain_text));
+  assert.ok(p20, '第 20 章新建在 Campbell 底下，標題 Ch 20 : …');
+  assert.ok(!Object.values(pages).some(p => p.properties && p.properties.Name && /Chapter/.test(p.properties.Name.title[0].plain_text)), '沒有寫進課程筆記資料庫');
+  // 第 21 章：人工整理過，但指定整章重做 → 備份後重寫
+  const bak21 = Object.values(pages).find(p => p.parentPage === 'c21');
+  assert.ok(bak21 && JSON.stringify(children[bak21.id]).includes('人工整理的舊內容'), '指定整章重做：舊內容先備份');
+  assert.ok(!txt('c21').includes('人工整理的舊內容') && txt('c21').includes('第 1 頁起') && txt('c21').includes('核心重點'), '整章重寫');
   assert.ok(!Object.values(pages).some(p => p.parentPage === 'dcu' && /Ch 1[34]/.test(p.properties.title.title[0].plain_text)), '科內沒有這兩章的舊筆記：不新建');
   const c12 = children.c12;
   assert.ok(c12.length > 5 && txt('c12').includes('第 1 頁起') && txt('c12').includes('核心重點 (Key Points)'), '第 12 章寫進 toggle 裡既有的空白分頁');
-  assert.ok(!Object.values(pages).some(p => p.parentPage === 'cu' || p.parentPage === 'root'), '找到分頁就不新建');
+  assert.ok(!Object.values(pages).some(p => (p.parentPage === 'cu' && !/^Ch 20 : /.test(p.properties.title.title[0].plain_text)) || p.parentPage === 'root'), '找到分頁就不新建（第 20 章本來就沒有分頁）');
   const imgs = c12.map((b, i) => [b, i]).filter(([b]) => b.type === 'image');
   assert.strictEqual(imgs.length, 2, '用圖片資料夾 Chapter (12) 的兩張圖（不是從 PDF 拆）');
   imgs.forEach(([b, i]) => {
@@ -794,7 +820,7 @@ function checkShelf(out) {
   assert.ok(!txt('c120').includes('第 1 頁起') && txt('c120').includes('核心重點') && txt('c120').includes('🧠 考點卡'), 'BOOK_DETAIL_CHAPTERS 沒列的第 120 章只做核心重點與考點卡');
   assert.ok(out.includes('不在 BOOK_DETAIL_CHAPTERS'), '記錄跳過細節萃取');
   assert.ok(JSON.stringify(children.c120).includes('核心重點'), '表單上傳的第 120 章寫進對應分頁（只有核心重點與考點卡，不貼圖）');
-  const mail = sent.find(m => m.to === 'resident@example.com');
+  const mail = sent.find(m => m.to === 'resident@example.com' && m.body.includes('notion.example/c120'));
   assert.ok(mail && mail.subj.includes('教科書筆記完成') && mail.body.includes('https://notion.example/c120'), '寄 Notion 連結給上傳者');
   assert.ok(!Object.keys(props).some(k => k.startsWith('FM_')), '表單資料用完刪掉');
   assert.ok(Object.values(files).filter(f => f.name.endsWith('.pdf')).every(f => f.folder === 'done'), 'PDF 都歸檔（含略過的）');

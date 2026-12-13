@@ -149,7 +149,12 @@ function planBook_(job) {
   const tasks = normalizeBookTasks_(o.tasks, pages);
   if (!tasks.length) throw fileError_('無法拆解這份 PDF 的結構（可能是掃描圖片、沒有文字）');
 
-  const kind = normBookKind_(hintKind || o.doc_type);
+  let kind = normBookKind_(hintKind || o.doc_type);
+  // 檔名像「Chapter (15).pdf」「Ch 15」的 PDF 是教科書章節：AI（看到章首的作者名字）或上傳時選成投影片也改回教科書
+  if (kind === 'slides' && !job.info.convert && /(?:chapter|chap\.?|ch\.?)\s*[(（]?\s*\d|第\s*\d+\s*章/i.test(stripBookMark_(job.fileName))) {
+    Logger.log(`「${job.fileName}」看起來是教科書章節，不當投影片處理。`);
+    kind = 'textbook';
+  }
   const fm = parseFilenameMeta_(stripBookMark_(job.fileName));
   const allowed = CONFIG.UROLOGY_CATEGORIES;
   const userTags = (job.meta.tags && job.meta.tags.length) ? job.meta.tags : fm.userTags.filter(t => allowed.indexOf(t) >= 0);
@@ -208,7 +213,12 @@ function planBookDest_(job, ctxs) {
       return;
     }
     const mode = CONFIG.BOOK_EXISTING_PAGE || 'skip';
-    if (d.type === 'page' && d.hasContent && mode === 'auto') {
+    // 科務入口「🔁 重跑 → 整章重做」：舊內容先備份到章節頁裡的「📦【備份】」子頁，再整章重寫
+    if (d.type === 'page' && d.hasContent && job.meta && job.meta.redo) {
+      d.redo = true;
+      Logger.log(`「${c.t.label}」的「${d.title}」：指定整章重做（舊內容先備份）。`);
+    }
+    if (!d.redo && d.type === 'page' && d.hasContent && mode === 'auto') {
       // 自動判斷：有圖片或螢光筆＝人工整理過 → 只補考點卡；NotebookLM 草稿 → 補強（只加不刪）
       const st = pageStats_(listAllBlocks_(d.id), CONFIG.BOOK_FINISHED_MIN_HIGHLIGHTS);
       if (st.finished) {
@@ -227,7 +237,7 @@ function planBookDest_(job, ctxs) {
         Logger.log(`「${d.title}」是還沒人工整理的草稿：補強（螢光筆、圖片、頁碼、補充${st.hasKP ? '' : '、核心重點'}${st.hasQuiz ? '' : '、考點卡'}），不刪改原本的文字。`);
       }
     }
-    if (d.type === 'page' && d.hasContent && (d.quizOnly || d.enhance)) {
+    if (d.type === 'page' && d.hasContent && (d.quizOnly || d.enhance || d.redo)) {
       // 上面 'auto' 已經決定
     } else if (d.type === 'page' && d.hasContent && mode === 'quiz' && bookQuizOn_(s)) {
       // 補做模式：已有筆記的章節只補考點卡（接在頁面最後）；已經有「🧠 考點卡」就略過
@@ -255,6 +265,7 @@ function planBookDest_(job, ctxs) {
       s.off[k] = 1;
       return;
     }
+    if (i === 0 && d.redo) Object.assign(s, { redo: true, redoChecked: true, next: s.lite ? s.next : 0, kp: false, quiz: false });
     if (i === 0 && d.enhance) {
       s.enhance = true;
       s.next = s.tasks.length;   // 不重寫細節筆記
@@ -410,7 +421,7 @@ function ensureBookPage_(job, s, c) {
   if (d.type === 'page') {
     const page = fetchNotionPage_(d.id);
     if (!page) throw new Error(`找不到分頁「${d.title}」（可能被刪除或沒有分享給這個 connection）`);
-    if (d.hasContent && !d.quizOnly && !d.enhance) appendBlocks_(page.id, [nb_('divider', {})]);
+    if (d.hasContent && !d.quizOnly && !d.enhance && !d.redo) appendBlocks_(page.id, [nb_('divider', {})]);
     Logger.log(`寫進「${c.t.label}」既有分頁：${d.title}`);
     return { id: page.id, url: page.url || '' };
   }
@@ -773,6 +784,7 @@ function redoPrepare_(job, s, ctxs, sp) {
         const blocks = fetchBlocksRecursive_(pg.id, 0)
           .filter(b => b.type !== 'child_page' && b.type !== 'child_database')
           .map(b => cloneBlock_(b, 0)).filter(Boolean);
+        if (!blocks.length) { s.redoDone[k] = 1; saveJob_(sp, job); continue; }   // 這邊的頁面是空的：不用備份
         const batches = batchBlocks_(blocks);
         const title = `【備份】重做前的舊筆記（${day}）`;
         const page = notion_('post', '/pages', { parent: { page_id: pg.id }, icon: { type: 'emoji', emoji: '📦' },
