@@ -856,9 +856,37 @@ function studyProgress_(o) {
     weak: studyTopicStats_(A, qMap, chMap, studyAddDays_(today, -29)).filter(x => x.n >= 3).slice(0, 5),
     weeks: weeks.map(x => ({ wk: x.wk, n: x.n, acc: x.n ? Math.round(x.ok / x.n * 100) : null })),
     mocks: mocks,
+    cats: studyCatScores_(A, qMap, chMap, studyAddDays_(today, -29)),
+    pastExam: studyExamMastery_(o.qs || [], A, today),
     phase: studyPhase_(today, { chs: o.ch || [], bank: (o.qs || []).filter(studyUsable_).length, seen: seen,
       mocks: pStart ? mocks.filter(m => m.date >= pStart.from).length : 0 })
   };
+}
+
+// 12 類的近 30 天正確率與「預估得分」（規格 7）：
+// 預估得分＝Σ（題數 × 正確率 × 2/3 − 題數 × 錯誤率 × 1/3），只算新題 120 題區；還沒作答的類別算 0 分並列在 missing。滿分 80（120 × 2/3）
+function studyCatScores_(answers, qMap, chMap, since) {
+  const T = {};
+  studyTopicStats_(answers, qMap, chMap, since).forEach(x => { T[x.topic] = x; });
+  let est = 0;
+  const missing = [];
+  const L = STUDY_CATS.map(c => {
+    const x = T[c[0]];
+    const acc = x && x.n ? x.ok / x.n : null;
+    if (acc == null) missing.push(c[0]); else est += c[1] * acc * 2 / 3 - c[1] * (1 - acc) / 3;
+    return { topic: c[0], q: c[1], n: x ? x.n : 0, acc: acc == null ? null : Math.round(acc * 100) };
+  });
+  return { list: L, est: Math.round(est * 10) / 10, max: 80, missing: missing };
+}
+
+// 考古題掌握度：考古題（有年度的題目）中「連續答對 2 次」的比例，目標 2028/6 前 90%（規格 7）
+function studyExamMastery_(qs, answers, today) {
+  const ex = (qs || []).filter(q => q.year && studyUsable_(q));
+  const run = {};
+  (answers || []).forEach(r => { const id = String(r[2]); run[id] = String(r[5]) === '對' ? (run[id] || 0) + 1 : 0; });
+  const mastered = ex.filter(q => (run[q.id] || 0) >= 2).length;
+  const tried = ex.filter(q => run[q.id] != null).length;
+  return { total: ex.length, mastered: mastered, tried: tried, pct: ex.length ? Math.round(mastered / ex.length * 100) : 0, target: 90, deadline: '2028-06-01', left: studyDiff_(today, '2028-06-01') };
 }
 
 function studyProgressApi_(email) {
