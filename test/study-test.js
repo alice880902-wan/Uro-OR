@@ -106,14 +106,27 @@ t('Anki CSV 三欄對應說明文件（正面、背面、Source）', () => {
   assert.ok(doc.includes('分號') && doc.includes('1 → 正面、2 → 背面、3 → Source'));
 });
 
-t('Campbell 目錄：1–166 章都有、優先級依主題', () => {
+t('12 類：舊主題轉新主題、章節預設優先級、舊章節分頁遷移不動自己調過的', () => {
+  const cats = plain(S.STUDY_CATS);
+  assert.strictEqual(cats.length, 12); assert.strictEqual(cats.reduce((a, c) => a + c[1], 0), 120, '新題 120 題');
+  const rows = plain(S.studyCampbellRows_());
+  assert.ok(rows.every(r => cats.some(c => c[0] === r[2])), '每章都屬於 12 類');
+  const pri = ch => rows.find(r => r[0] === ch)[3];
+  assert.deepStrictEqual([pri(95), pri(91), pri(94), pri(26), pri(130), pri(153), pri(1), pri(9), pri(10)], ['高', '高', '高', '高', '中', '中', '低', '低', '低']);
+  const M = plain(S.studyMigrateChapters_([[153, 'x', '攝護腺癌', '高'], [130, 'x', '膀胱癌', '中'], [95, 'x', '結石', '高'], [32, 'x', '小兒', '中'], [40, 'x', '小兒泌尿', '低']]));
+  assert.deepStrictEqual(M.rows.map(r => r.slice(2)), [['前列腺疾病含癌症', '中'], ['腎臟／輸尿管／膀胱腫瘤', '中'], ['結石', '高'], ['小兒泌尿', '中'], ['小兒泌尿', '低']], '舊預設的跟著改、自己調過的（130 中、40 低）不動');
+  assert.strictEqual(M.changed, 3);
+  assert.strictEqual(S.studyTopic_({ ch: 0, topic: 'BPH、攝護腺' }, {}), '前列腺疾病含癌症');
+});
+
+t('Campbell 目錄：1–166 章都有、優先級依題數', () => {
   const rows = S.studyCampbellRows_();
   assert.strictEqual(rows.length, 166);
   assert.deepStrictEqual(plain(rows.map(r => r[0])), Array.from({ length: 166 }, (_, i) => i + 1));
   const pri = c => rows[c - 1][3];
-  assert.strictEqual(pri(130), '高'); assert.strictEqual(pri(97), '高'); assert.strictEqual(pri(150), '高'); assert.strictEqual(pri(110), '高'); assert.strictEqual(pri(138), '高');
-  assert.strictEqual(pri(56), '中'); assert.strictEqual(pri(72), '中'); assert.strictEqual(pri(26), '中'); assert.strictEqual(pri(94), '中');
-  assert.strictEqual(pri(1), '低'); assert.strictEqual(pri(91), '低');
+  assert.strictEqual(pri(97), '高'); assert.strictEqual(pri(26), '高'); assert.strictEqual(pri(94), '高'); assert.strictEqual(pri(91), '高');
+  assert.strictEqual(pri(130), '中'); assert.strictEqual(pri(150), '中'); assert.strictEqual(pri(56), '中'); assert.strictEqual(pri(72), '中');
+  assert.strictEqual(pri(1), '低'); assert.strictEqual(pri(9), '低'); assert.strictEqual(pri(10), '低');
   rows.forEach(r => assert.strictEqual(r.length, S.STUDY_TABS['章節'].length));
 });
 
@@ -149,7 +162,7 @@ t('今日：沒有到期題，新題 5 題，已讀高優先章節先出', () =>
   assert.ok(r.items.every(x => x.isNew));
   assert.strictEqual(r.items.filter(x => x.ch === 130).length, 5, '第 130 章已讀＋高優先');
   assert.strictEqual(r.exam.days, 607); assert.strictEqual(r.streak, 0); assert.strictEqual(r.bank, 7);
-  assert.ok(r.items[0].ans && r.items[0].opts.length === 5 && r.items[0].topic === '膀胱癌', '主題用章節分頁的');
+  assert.ok(r.items[0].ans && r.items[0].opts.length === 5 && r.items[0].topic === '腎臟／輸尿管／膀胱腫瘤', '主題用章節分頁的');
 });
 
 t('作答：寫作答、狀態、每日；答錯明天再出', () => {
@@ -221,13 +234,13 @@ t('進度：總覽、章節分組、每週趨勢、最弱主題、模考', () =>
   const r = E.api('me', 'progress');
   assert.strictEqual(r.total, 3); assert.strictEqual(r.acc7, 67); assert.strictEqual(r.n30, 3);
   assert.strictEqual(r.streak, 2); assert.strictEqual(r.ankiDays, 1); assert.strictEqual(r.exam.days, 606);
-  const bl = r.chapters.find(g => g.topic === '膀胱癌');
+  const bl = r.chapters.find(g => g.topic === '腎臟／輸尿管／膀胱腫瘤');
   const c130 = bl.chs.find(c => c.ch === 130);
   assert.deepStrictEqual([c130.read, c130.cards, c130.n30, c130.acc30], [true, 5, 3, 67], '暫停／待查不算考點卡');
   assert.strictEqual(r.chapters[0].pri, '高', '高優先的主題排前面');
   assert.strictEqual(r.weeks.length, 12); assert.strictEqual(r.weeks[11].wk, '2026-11-30'); assert.strictEqual(r.weeks[11].n, 3);
   assert.strictEqual(r.weeks[0].acc, null);
-  assert.deepStrictEqual(r.weak.map(x => [x.topic, x.acc]), [['膀胱癌', 67]]);
+  assert.deepStrictEqual(r.weak.map(x => [x.topic, x.acc]), [['腎臟／輸尿管／膀胱腫瘤', 67]]);
   assert.deepStrictEqual(r.mocks, [{ date: '2026-12-04', n: 50, score: 68 }], '只有自己的模考');
   assert.strictEqual(r.phase.name, '第一輪主題閱讀'); assert.strictEqual(r.phase.done, 1);
   // 章節分頁由程式填：考點卡題數、近 30 天正確率（所有人合計）
@@ -238,8 +251,8 @@ t('進度：總覽、章節分組、每週趨勢、最弱主題、模考', () =>
 t('去練這個主題：不受每日題數限制、只出該主題', () => {
   const r = E.api('me', 'today', { topic: '結石' });
   assert.deepStrictEqual(r.items.map(x => x.id), ['ch97-q1']); assert.strictEqual(r.topic, '結石');
-  const b = E.api('me', 'today', { topic: '膀胱癌' });
-  assert.ok(b.items.length >= 3 && b.items.every(x => x.topic === '膀胱癌'));
+  const b = E.api('me', 'today', { topic: '腎臟／輸尿管／膀胱腫瘤' });
+  assert.ok(b.items.length >= 3 && b.items.every(x => x.topic === '腎臟／輸尿管／膀胱腫瘤'));
 });
 
 // ---------- 模考（PR 6） ----------
@@ -351,7 +364,7 @@ t('口試 API：只送該主題資料、追問一次、5 階段後寫口試分�
   const calls = [];
   let evals = [];
   O.aiCall_ = (content, o) => { calls.push(content[0].text); return o.schema.required.indexOf('stages') >= 0 ? fakeCase() : evals.shift(); };
-  const r = O.api('me', 'oral', { topic: '膀胱癌' });
+  const r = O.api('me', 'oral', { topic: '腎臟／輸尿管／膀胱腫瘤' });
   assert.ok(/BCG 療程/.test(calls[0]) && /NMIBC 高風險首選/.test(calls[0]) && !/輸尿管結石/.test(calls[0]), '只送膀胱癌的必背與考題');
   assert.ok(/\[S1\]/.test(calls[0]) && /出處：Ch 130 p\.12 Campbell/.test(calls[0]));
   assert.deepStrictEqual([r.stage, r.q, r.cc], [0, '第 1 階段問題', '60 多歲男性，無痛性肉眼血尿 2 週']);
@@ -371,7 +384,7 @@ t('口試 API：只送該主題資料、追問一次、5 階段後寫口試分�
   assert.ok(a.summary.chapters[0].name, '章名從章節分頁來');
   assert.strictEqual(a.summary.missed.length, 2); assert.strictEqual(a.summary.missed[1].src[0], 'Ch 130 p.12 Campbell');
   const row = O.sheets['口試'].data[1];
-  assert.deepStrictEqual([row[1], row[2], row[5]], ['r3@example.com', '膀胱癌', '6/5/6/7/8']);
+  assert.deepStrictEqual([row[1], row[2], row[5]], ['r3@example.com', '腎臟／輸尿管／膀胱腫瘤', '6/5/6/7/8']);
   assert.strictEqual(JSON.parse(row[4]).length, 6, '問答紀錄含追問');
   assert.throws(() => O.api('me', 'oralAnswer', { oid: r.oid, text: '再答' }), /找不到這場口試/);
   assert.throws(() => O.api('me', 'oral', { topic: '移植' }), /還沒有「移植」/);

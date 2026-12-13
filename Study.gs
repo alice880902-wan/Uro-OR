@@ -68,8 +68,19 @@ const STUDY_TABS = {
 };
 const STUDY_DEFAULTS = { examDate: '2028-08-01', daily: 10, newMax: 5, mockN: 50, mockSec: 60, weights: '' };
 const STUDY_BOX_DAYS = [0, 1, 3, 7, 14, 30, 60];          // 盒號 0～6 對應的間隔天數
-const STUDY_PRIORITY = { '攝護腺癌': '高', 'BPH': '高', '膀胱癌': '高', '腎腫瘤': '高', 'UTUC': '高', '結石': '高', '排尿障礙': '高',
-  '小兒': '中', '男科': '中', '感染': '中', '外傷': '中' };   // 其他主題：低
+// 學會筆試的 12 類與新題題數（study/規格.md 1.1）。「主題」一律用這 12 類
+const STUDY_CATS = [['結石', 12], ['前列腺疾病含癌症', 12], ['腎臟／輸尿管／膀胱腫瘤', 13], ['腎上腺＆外生殖器腫瘤', 9], ['生理解剖', 9], ['排尿功能障礙＆女性泌尿', 13],
+  ['男性學（含生殖）', 12], ['小兒泌尿', 9], ['移植', 7], ['感染', 8], ['手術及併發症', 10], ['外傷', 6]];
+// 舊的細分主題 → 12 類（舊版章節分頁、筆記標籤用的主題）
+const STUDY_TOPIC_MAP = { '攝護腺癌': '前列腺疾病含癌症', 'BPH': '前列腺疾病含癌症', '膀胱癌': '腎臟／輸尿管／膀胱腫瘤', '腎腫瘤': '腎臟／輸尿管／膀胱腫瘤', 'UTUC': '腎臟／輸尿管／膀胱腫瘤',
+  '睪丸／陰莖／腎上腺腫瘤': '腎上腺＆外生殖器腫瘤', '腎生理與梗阻': '生理解剖', '基礎與診斷': '生理解剖', '排尿障礙': '排尿功能障礙＆女性泌尿', '男科': '男性學（含生殖）',
+  '小兒': '小兒泌尿', '手術基本原則': '手術及併發症', '其他': '手術及併發症' };
+// 優先級依「每章分到的題數」：題數多、章數少的類別最划算 → 高（結石 6 章 12 題、移植 2 章 7 題、感染 6 章 8 題、外傷 2 章 6 題）；
+// 章數最多的類別（腫瘤、排尿）要挑考古題常出的章節改成高（匯入考古題後自己在章節分頁調）；Ch 1、9、10 幾乎不考 → 低
+const STUDY_PRIORITY = { '結石': '高', '移植': '高', '感染': '高', '外傷': '高' };   // 其他類別：中
+const STUDY_LOW_CH = [1, 9, 10];
+// 舊版預設的優先級（遷移用：只有還是舊預設的章節才改，自己調過的不動）
+const STUDY_OLD_PRIORITY = { '攝護腺癌': '高', 'BPH': '高', '膀胱癌': '高', '腎腫瘤': '高', 'UTUC': '高', '結石': '高', '排尿障礙': '高', '小兒': '中', '男科': '中', '感染': '中', '外傷': '中' };
 const STUDY_TZ = 'Asia/Taipei';
 
 // Campbell-Walsh-Wein Urology 目錄（章號｜章名｜主題）：「章節」分頁是空的時候建好
@@ -286,10 +297,11 @@ function studyQ_(r) {
 function studyCh_(r) {
   return { ch: +r[0] || 0, name: String(r[1] || ''), topic: String(r[2] || ''), pri: String(r[3] || '低').trim() || '低', read: studyYes_(r[4]), anki: studyYes_(r[5]), link: String(r[8] || ''), doneOn: studyD_(r[9]) };
 }
-// 題目的主題：章節分頁的主題優先（攝護腺癌、結石…），沒有才用題目自己的
+// 題目的主題：章節分頁的主題（12 類）優先，沒有才用題目自己的（舊的細分主題轉成 12 類）
 function studyTopic_(q, chMap) {
   const c = chMap && chMap[q.ch];
-  return (c && c.topic) || q.topic.split(/[、,，]/)[0] || '其他';
+  const f = String(q.topic || '').split(/[、,，]/)[0];
+  return (c && c.topic) || STUDY_TOPIC_MAP[f] || f || '手術及併發症';
 }
 function studyUsable_(q) { return q.type === 'mcq' && q.opts.length >= 2 && /^[A-E]$/.test(q.ans) && ['暫停', '待查'].indexOf(q.status) < 0; }
 
@@ -332,11 +344,30 @@ function studyStreak_(days, today) {
   return n;
 }
 
+function studyDefaultPri_(ch, topic) { return STUDY_LOW_CH.indexOf(ch) >= 0 ? '低' : (STUDY_PRIORITY[topic] || '中'); }
+// 舊版章節分頁（17 種細分主題）→ 12 類。回傳 {rows, changed}；優先級只有還是舊預設值才改
+function studyMigrateChapters_(rows) {
+  let changed = 0;
+  const out = rows.map(r => {
+    const old = String(r[2] || '');
+    const nt = STUDY_TOPIC_MAP[old];
+    if (!nt) return r;
+    const x = r.slice();
+    const oldPri = STUDY_LOW_CH.indexOf(+r[0]) >= 0 ? '低' : (STUDY_OLD_PRIORITY[old] || '低');
+    x[2] = nt;
+    if (String(r[3] || '').trim() === oldPri) x[3] = studyDefaultPri_(+r[0], nt);
+    changed++;
+    return x;
+  });
+  return { rows: out, changed: changed };
+}
+
 // Campbell 目錄 → 章節分頁的列
 function studyCampbellRows_() {
   return STUDY_CAMPBELL.map(l => {
     const p = l.split('|');
-    return [+p[0], p[1], p[2], STUDY_PRIORITY[p[2]] || '低', false, false, '', '', '', ''];
+    const tp = STUDY_TOPIC_MAP[p[2]] || p[2];
+    return [+p[0], p[1], tp, studyDefaultPri_(+p[0], tp), false, false, '', '', '', ''];
   });
 }
 
@@ -366,6 +397,10 @@ function studyEnsure_(ss) {
       const rows = studyCampbellRows_();
       sh.getRange(2, 1, rows.length, H.length).setValues(rows);
       sh.getRange(2, 5, rows.length, 2).insertCheckboxes();
+    } else if (t === '章節') {
+      const cur2 = sh.getRange(2, 1, sh.getLastRow() - 1, H.length).getValues();
+      const M = studyMigrateChapters_(cur2);
+      if (M.changed) sh.getRange(2, 3, M.rows.length, 2).setValues(M.rows.map(r => [r[2], r[3]]));
     }
     if (t === '設定' && sh.getLastRow() < 2) {
       const D = STUDY_DEFAULTS;
@@ -560,7 +595,7 @@ function studyTopicStats_(answers, qMap, chMap, since) {
   (answers || []).forEach(r => {
     if (since && studyD_(r[0]) < since) return;
     const q = qMap[String(r[2])];
-    const tp = q ? studyTopic_(q, chMap) : '其他';
+    const tp = q ? studyTopic_(q, chMap) : '手術及併發症';
     const x = T[tp] = T[tp] || { topic: tp, n: 0, ok: 0 };
     x.n++;
     if (String(r[5]) === '對') x.ok++;
@@ -756,7 +791,7 @@ function studyProgress_(o) {
   const groups = {}, order = [];
   (o.ch || []).forEach(c => {
     if (!c.ch) return;
-    const tp = c.topic || '其他';
+    const tp = c.topic || '手術及併發症';
     if (!groups[tp]) { groups[tp] = { topic: tp, pri: c.pri, chs: [] }; order.push(tp); }
     const x = chAcc[c.ch];
     groups[tp].chs.push({ ch: c.ch, name: c.name, pri: c.pri, read: c.read, anki: c.anki, cards: cards[c.ch] || 0, n30: x ? x.n : 0, acc30: x ? Math.round(x.ok / x.n * 100) : null, link: c.link });
@@ -1041,7 +1076,7 @@ function studyOralStart_(email, b) {
   studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
   const qs = studyTab_(ss, '題目').rows.map(studyQ_).filter(studyUsable_);
   const facts = studyTab_(ss, '必背').rows.map(r => ({ ch: +r[0] || 0, item: String(r[1] || ''), content: String(r[2] || ''), pg: +r[3] || 0, src: String(r[4] || '') })).filter(f => f.item || f.content);
-  const topicOf = x => (chMap[x.ch] && chMap[x.ch].topic) || String(x.topic || '').split(/[、,，]/)[0] || '其他';
+  const topicOf = x => studyTopic_(x, chMap);
   const avail = [];
   facts.concat(qs).forEach(x => { const t = topicOf(x); if (avail.indexOf(t) < 0) avail.push(t); });
   let weak = [];
