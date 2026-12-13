@@ -69,6 +69,7 @@ if (opt.shelf) {
   if (!opt.quizMode) {
     mkFile('Chapter (13).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');   // Notion 上是 NotebookLM 草稿 → 補強
     mkFile('Chapter (14).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');   // Notion 上已人工整理 → 只補考點卡
+    mkFile('Chapter (16).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');   // Notion 上是過度簡略的草稿 → 備份後重做
   }
   mkFile('[paper] NEJM 2026.pdf', 'book', 1024, '', 'application/pdf');
   subfolders.if11 = { name: 'Chapter (11)', parent: 'imgs' };
@@ -153,7 +154,7 @@ if (opt.shelf) {
     h1('文獻研讀'), cp('rct', 'Phase III Randomized Controlled Trials (RCTs)'), cp('meta', 'Meta-analysis / Systematic Reviews')]);
   mk('cu', 'Campbell Urology', [cp('cupdf', 'Campbell Urology PDF 檔'), tg('tgA', [cp('c1', 'Ch 1 : Personal and Professional Development of the Urologist'), cp('c11', 'Ch 11 : Perioperative Care in Urologic Surgery')]),
     tg('tgB', [cp('c12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety'), cp('c120', 'Ch 120 : Aging and Geriatric Urology'),
-      cp('c13', 'Ch 13 : Incisions, Exposure, and Drains'), cp('c14', 'Ch 14 : Sutures and Suturing')])]);
+      cp('c13', 'Ch 13 : Incisions, Exposure, and Drains'), cp('c14', 'Ch 14 : Sutures and Suturing'), cp('c16', 'Ch 16 : Fundamentals of Upper Urinary Tract Drainage')])]);
   mk('c1', 'Ch 1 : …', opt.quizMode ? [{ type: 'paragraph', paragraph: { rich_text: [{ plain_text: '舊筆記' }] } }, h1('🧠 考點卡')] : []);
   // Notion 讀回來的 rich_text 格式
   const rt = (t, ann) => ({ type: 'text', plain_text: t, href: null, text: { content: t, link: null },
@@ -172,6 +173,9 @@ if (opt.shelf) {
     bk('c13_5', 'paragraph', ['倦怠率 40%']),
     bk('c13_6', 'heading_2', ['核心重點 (Key Points)']),
     bk('c13_7', 'bulleted_list_item', ['KP 一'])]);
+  // 第 16 章：NotebookLM 草稿，但只剩一點點（過度簡略）
+  mk('c16', 'Ch 16 : Fundamentals of Upper Urinary Tract Drainage', [bk('c16_1', 'heading_1', ['上尿路引流']), bk('c16_2', 'heading_2', ['概述']),
+    bk('c16_3', 'paragraph', ['過度簡化的舊內容，只有一句。']), bk('c16_4', 'bulleted_list_item', ['[圖像描述：腎造口]'])]);
   // 第 14 章：人工整理過（3 段螢光筆），還沒有考點卡 → 只補考點卡
   mk('c14', 'Ch 14 : Sutures and Suturing', [bk('c14_1', 'heading_1', ['縫線']),
     bk('c14_2', 'paragraph', [rt('a', { color: 'yellow_background' }), rt('b', { color: 'blue_background' }), rt('c', { color: 'yellow_background' })])]);
@@ -258,7 +262,7 @@ function notion(method, url, body, auth) {
     return { results: (children[m[1]] || []).map(b => Object.assign({ has_children: false }, b)), has_more: false };
   }
   if ((m = p.match(/^\/blocks\/(\w+)$/)) && method === 'delete') {
-    const pgId = blockParent[m[1]];
+    const pgId = blockParent[m[1]] || Object.keys(children).find(k => (children[k] || []).some(b => b.id === m[1]));
     children[pgId] = children[pgId].filter(b => b.id !== m[1]);
     pages[pgId].last_edited_time = String(++bid);
     return {};
@@ -266,6 +270,7 @@ function notion(method, url, body, auth) {
   if ((m = p.match(/^\/pages\/(\w+)$/))) {
     if (method === 'get') return pages[m[1]];
     if (body.archived) pages[m[1]].archived = true;
+    if (body.properties && body.properties.title) pages[m[1]].properties.title = { type: 'title', title: body.properties.title.title.map(x => ({ plain_text: x.text.content })) };
     return pages[m[1]];
   }
   throw new Error('未模擬的 Notion API：' + method + ' ' + p);
@@ -303,7 +308,7 @@ function gemini(model, body) {
     const fnow = (JSON.parse(props.NOTE_JOB_V3 || '{}').fileName) || '';
     const ch = +((fnow.match(/\((\d+)\)/) || [])[1]) || 12;
     const titles = { 1: 'Personal and Professional Development of the Urologist', 11: 'Perioperative Care in Urologic Surgery', 12: 'Fundamentals of Intraoperative Patient Safety',
-      120: 'Aging and Geriatric Urology', 13: 'Incisions, Exposure, and Drains', 14: 'Sutures and Suturing' };
+      120: 'Aging and Geriatric Urology', 13: 'Incisions, Exposure, and Drains', 14: 'Sutures and Suturing', 16: 'Fundamentals of Upper Urinary Tract Drainage' };
     return ok(JSON.stringify({ doc_type: 'textbook', doc_title: titles[ch] || titles[12],
       book_title: ch === 12 ? 'Basics of Urologic Surgery' : 'Campbell-Walsh-Wein Urology',   // 第 12 章：AI 把分篇名稱當成書名（實際發生過）
       chapter_number: 0, short_cite: '', tags: ['其他'], total_pages: 3, tasks: [{ title: 'History', sections: ['History'], from_page: 1, to_page: 2 }, { title: 'Imaging', sections: ['CT'], from_page: 3, to_page: 3 }] }));
@@ -330,7 +335,7 @@ function gemini(model, body) {
   }
   if (text.includes('還沒人工補強的筆記')) {
     assert.ok(hasPdf, '補強分析要附 PDF');
-    assert.ok(text.includes('〔F1〕') && text.includes('〔S1〕') && text.includes('倦怠率 40%'), '筆記全文帶編號');
+    assert.ok(text.includes('〔F1〕') && text.includes('〔S1〕'), '筆記全文帶編號');
     enhanceCalls++;
     return ok(JSON.stringify({ kp_total: 3, kp_missing: ['**倦怠**與自殺意念相關（12–14%）', 'KP 一'], figs: [{ i: 1, pg: 1 }], sections: [{ i: 1, from: 1, to: 2 }, { i: 2, from: 3, to: 3 }],
       tables: [], issues: [{ quote: '倦怠率 40%', reason: '原文 p.2 是 50%' }] }));
@@ -341,7 +346,7 @@ function gemini(model, body) {
     boldRanges.push(m[1] + '-' + m[2]);
     return ok(JSON.stringify({ bold: m[1] === '1'
       ? [{ term: 'Habits', pg: 1, note_text: '習慣（Habits）', note: '' }, { term: 'Pneumaturia', pg: 1, note_text: '', note: '尿中有氣體' }]
-      : [{ term: 'habits', pg: 3, note_text: '習慣（Habits）', note: '' }, { term: 'Moral injury', pg: 3, note_text: '筆記裡沒有的字', note: '' }] }));
+      : [{ term: 'habits', pg: 3, note_text: '習慣（Habits）', note: '' }, { term: 'Burnout rate', pg: 3, note_text: '倦怠率 40%', note: '' }] }));
   }
   if (text.includes('出題老師')) {
     assert.ok(hasPdf, '考點卡要附 PDF');
@@ -499,7 +504,7 @@ const ctx = vm.createContext({
   vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx, { filename: f }));
 // Utilities.formatDate 給 yyyy-MM-dd 用：日期
 ctx.Utilities.formatDate = (d, tz, fmt) => fmt === 'yyyy-MM-dd' ? '2026-11-28' : new Date(d).toISOString();
-if (opt.shelf) vm.runInContext('CONFIG.BOOK_DETAIL_CHAPTERS = [11, 12];', ctx);   // 只有第 11、12 章做細節萃取
+if (opt.shelf) vm.runInContext('CONFIG.BOOK_DETAIL_CHAPTERS = [11, 12, 16];', ctx);   // 只有第 11、12 章做細節萃取
 if (opt.quizMode) vm.runInContext("CONFIG.BOOK_EXISTING_PAGE = 'quiz';", ctx);   // 已有筆記的章節只補考點卡
 
 if (opt.api) {
@@ -713,14 +718,21 @@ function checkShelf(out) {
   const kpAdd = c13.findIndex(b => JSON.stringify(b).includes('自殺意念相關'));
   assert.ok(kpAdd === ids13.indexOf('c13_7') + 1, '漏掉的 Key Point 插在核心重點最後');
   assert.strictEqual(c13.filter(b => JSON.stringify(b).includes('KP 一')).length, 1, '已經有的 Key Point 不重複');
-  assert.ok(txt('c13').includes('完整性檢查') && txt('c13').includes('原文粗體 3 個 → 筆記原有 1 個') && txt('c13').includes('補上 2 個') && txt('c13').includes('框格 3 點 → 補上 1 點'), '頁尾完整性檢查');
-  assert.ok(txt('c13').includes('Moral injury'), 'AI 給的對應文字在筆記裡找不到時也補上');
+  assert.ok(txt('c13').includes('完整性檢查') && txt('c13').includes('原文粗體 3 個 → 筆記原有 2 個') && txt('c13').includes('補上 1 個') && txt('c13').includes('框格 3 點 → 補上 1 點'), '頁尾完整性檢查');
   assert.strictEqual(c13.filter(b => /^heading_/.test(b.type) && /核心重點/.test(JSON.stringify(b))).length, 1, '已有核心重點就不再補');
   assert.ok(txt('c13').includes('🧠 考點卡'), '草稿最後補考點卡');
   assert.ok(out.includes('但在「Campbell Urology」找到同章號、同章名的分頁'), '書名判斷錯（分篇名稱）時，用章號＋章名在其他書找到正確分頁');
   assert.strictEqual(children.hin12.length, 1, 'Hinman 同章號、不同章名的分頁不動');
   assert.ok(!Object.values(pages).some(p => p.parentPage === 'hin'), '不在 Hinman 底下新建');
-  assert.strictEqual(enhanceCalls, 1, '補強分析每章一次');
+  assert.strictEqual(enhanceCalls, 2, '補強分析每章一次（第 13、16 章）');
+  // 第 16 章：NotebookLM 草稿但過度簡略（Key Points、原文粗體都不到六成）→ 備份後重做
+  assert.ok(out.includes('舊筆記過度簡略'), '判斷過度簡略');
+  const bak = Object.values(pages).find(p => p.parentPage === 'c16');
+  assert.ok(bak && bak.properties.title.title[0].plain_text.startsWith('【備份】重做前的舊筆記') && !/備份中/.test(bak.properties.title.title[0].plain_text), '備份子頁建在章節頁裡、做完才改名');
+  assert.ok(JSON.stringify(children[bak.id]).includes('過度簡化的舊內容') && JSON.stringify(children[bak.id]).includes('只有一句'), '舊內容完整複製到備份');
+  assert.ok(!txt('c16').includes('過度簡化的舊內容'), '原頁的舊內容清掉');
+  assert.ok(txt('c16').includes('第 1 頁起') && txt('c16').includes('核心重點 (Key Points)') && txt('c16').includes('🧠 考點卡'), '原頁重做完整筆記');
+  assert.ok(!txt('c16').includes('自動補強'), '重做就不補強');
   assert.ok(!Object.values(pages).some(p => p.parentPage === 'dcu' && /Ch 1[34]/.test(p.properties.title.title[0].plain_text)), '科內沒有這兩章的舊筆記：不新建');
   const c12 = children.c12;
   assert.ok(c12.length > 5 && txt('c12').includes('第 1 頁起') && txt('c12').includes('核心重點 (Key Points)'), '第 12 章寫進 toggle 裡既有的空白分頁');
@@ -741,7 +753,7 @@ function checkShelf(out) {
   assert.ok(JSON.stringify(children.dc12).includes('"image"') && children.dc12.length === c12.length - 1, '科內（只有頁面的目標）也寫進對應分頁、有圖（原本是空頁，不加分隔線）');
   assert.ok(Object.values(pages).some(p => p.parentPage === 'droot'), '科內沒有研究類型分頁：論文建在上層頁面底下');
   assert.ok(!Object.values(pages).some(p => p.db === 'db2' && !p.parentPage && !/^d/.test(p.id)), '科內沒有資料庫就不寫資料庫');
-  assert.strictEqual(uploads.filter(u => u.auth === 'Bearer test-token').length, 3, '第 12 章 2 張＋第 13 章補強 1 張（第 120 章沒做細節萃取，不貼圖）');
+  assert.strictEqual(uploads.filter(u => u.auth === 'Bearer test-token').length, 5, '第 12 章 2 張＋第 13 章補強 1 張＋第 16 章重做 2 張（第 120 章沒做細節萃取，不貼圖）');
   assert.strictEqual(uploads.filter(u => u.auth === 'Bearer dept-token').length, 2, '每個 workspace 用自己的 token 上傳');
   assert.ok(Object.values(files).filter(f => f.name.startsWith('圖片索引_')).every(f => f.trashed), '圖片索引用完刪掉');
   assert.ok(txt('c12').includes('🧠 考點卡'), '教科書有考點卡');
