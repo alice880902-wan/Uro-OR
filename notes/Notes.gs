@@ -283,7 +283,7 @@ function startNextJob_(sp) {
     info: picked.info,
     classDate: picked.classDate,
     slidesIds: picked.slidesIds,
-    meta: { title: meta.title || '', speaker: meta.speaker || '', tags: meta.tags || [], email: meta.email || '' },
+    meta: { title: meta.title || '', speaker: meta.speaker || '', tags: meta.tags || [], email: meta.email || '', redo: !!meta.redo },
     fails: 0
   };
   saveJob_(sp, job);
@@ -349,7 +349,7 @@ function getSortedCandidateFiles_() {
 
   list.forEach(x => {
     const id = x.file.getId();
-    x.meta = metaById[id] || null;
+    x.meta = metaById[id] || (x.handle && metaById[x.handle.getId()]) || null;   // 從科務入口選的捷徑：資料記在捷徑的 ID
     if (x.meta && x.meta.bookKind && (x.info.kind === 'pdf' || (x.info.kind === 'book' && !x.info.bookKind))) x.info = bookInfo_(x.meta.bookKind);
     const slides = (x.meta && x.meta.slides) || [];
     x.slidesIds = x.info.kind === 'audio' ? Array.from(new Set(slides.concat(slidesByKey[x.key] || []))) : [];
@@ -706,6 +706,13 @@ function writeNotes_(job, ctxs, sp) {
       ensurePages_(job, s, ctxs);
       saveJob_(sp, job);
     }
+    // 舊筆記太簡略、決定重做：先備份、清掉舊內容
+    if (book && s.redo && !s.redoReady) {
+      if (elapsed_() > MAX_RUN_MS) return false;
+      if (!redoPrepare_(job, s, ctxs, sp)) { Logger.log(`${label} 時間到，備份與清除下次接續。`); return false; }
+      s.redoReady = true;
+      saveJob_(sp, job);
+    }
     while (s.next < s.tasks.length) {
       if (elapsed_() > MAX_RUN_MS) { Logger.log(`${label} 時間到，已存進度（${s.next}/${s.tasks.length}），下次接續。`); return false; }
       const task = s.tasks[s.next];
@@ -728,7 +735,9 @@ function writeNotes_(job, ctxs, sp) {
     if (book && s.enhance && !s.enhDone) {
       if (elapsed_() > MAX_RUN_MS) return false;
       Logger.log(`${label} 補強既有筆記…`);
-      if (!enhanceStep_(job, s, ctxs, sp)) { Logger.log(`${label} 時間到，補強下次接續。`); return false; }
+      const r = enhanceStep_(job, s, ctxs, sp);
+      if (r === 'redo') { saveJob_(sp, job); continue; }   // 舊筆記太簡略：同一章重新從頭做
+      if (!r) { Logger.log(`${label} 時間到，補強下次接續。`); return false; }
       s.enhDone = true;
       saveJob_(sp, job);
     }
@@ -896,6 +905,7 @@ function finishJob_(job, sp, ctxs) {
     try { DriveApp.getFileById(job.handleId || job.fileId).moveTo(processed); } catch (e) { Logger.log('歸檔失敗，記在已處理清單：' + e); markDone_(job.fileId); }
   }
   sp.deleteProperty(FORM_META_PREFIX + job.fileId);
+  if (job.handleId) sp.deleteProperty(FORM_META_PREFIX + job.handleId);
   (job.slidesIds || []).forEach(id => {
     try { DriveApp.getFileById(id).moveTo(processed); } catch (e) { Logger.log('歸檔失敗：' + e); }
     sp.deleteProperty(FORM_META_PREFIX + id);

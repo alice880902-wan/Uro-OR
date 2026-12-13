@@ -540,4 +540,12 @@ t('嚴格章節配對：章號與章名都要對（跨書搜尋用）', () => {
   assert.strictEqual(L.strongChapterMatch_(camp, 0, 'Lower urinary tract catheterization').id, 'c15', '沒有章號時標題要很像');
 });
 
+t('舊筆記涵蓋率（決定補強或重做）', () => {
+  const an = { kpTotal: 10, kpMissing: ['French size 越大管徑越大', '血尿用 three-way catheter', '已經寫在頁面上的一點'], boldTotal: 18, bold: Array(5).fill('x') };
+  const cv = JSON.parse(JSON.stringify(L.enhanceCoverage_(an, '……已經寫在頁面上的一點……')));
+  assert.deepStrictEqual([cv.kpHad, cv.kpTotal, cv.boldHad, cv.boldTotal], [8, 10, 5, 18], 'AI 說漏、但頁面上找得到的不算漏');
+  assert.ok(Math.abs(cv.min - 5 / 18) < 1e-9, '取 Key Points 與粗體涵蓋率較低的');
+  assert.strictEqual(L.enhanceCoverage_({}, '').min, 1, '原文沒有框格、沒有粗體：不判定為簡略');
+});
+
 console.log(`\n全部通過（${n} 項）`);
