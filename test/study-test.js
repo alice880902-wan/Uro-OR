@@ -461,6 +461,31 @@ t('考古題欄位：題目分頁多 5 欄、讀得懂；產生解析只呼叫�
   assert.throws(() => Ex.api('me', 'explain', { id: 'nope' }), /找不到/);
 });
 
+// ---------- 每日排程：考古題優先、類別平衡（規格 5.2） ----------
+t('新題：至少一半來自考古題；缺的類別優先；沒有作答紀錄就不判斷', () => {
+  const mk = (id, ch, topic, zone, seen) => S.studyQ_([id, 'mcq', ch, '', topic, 'Q', JSON.stringify(['a', 'b']), 'A', '', '', '', '', '啟用', '', '', '', zone || '', (seen || []).join(','), '']);
+  const qs = [];
+  for (let i = 0; i < 6; i++) qs.push(mk('n' + i, 0, '結石'));                       // 一般題
+  for (let i = 0; i < 4; i++) qs.push(mk('x' + i, 0, '結石', '考古題'));              // 考古題區
+  qs.push(mk('m1', 0, '感染', '', ['106', '110']));                                    // 出現 2 次
+  const set = { daily: 10, newMax: 5 };
+  let p = S.studyPlan_({ qs, st: {}, ch: {}, set, today: '2026-12-03', log: [] });
+  const ids = Array.from(p.fresh).map(q => q.id);
+  assert.strictEqual(ids.length, 5);
+  assert.ok(ids.filter(id => id[0] === 'x' || id === 'm1').length >= 3, '至少一半（5 題中 3 題）考古題：' + ids);
+  // 考古題不夠一半時：有幾題給幾題
+  p = S.studyPlan_({ qs: qs.filter(q => q.id[0] !== 'x'), st: {}, ch: {}, set, today: '2026-12-03', log: [] });
+  assert.strictEqual(p.fresh.length, 5); assert.ok(Array.from(p.fresh).some(q => q.id === 'm1'));
+  // 類別平衡：近 14 天只做結石 → 感染等其他類缺，感染題優先（其他條件相同）
+  const st = S.studyStarved_({ 結石: 40 }, {}, []);
+  assert.strictEqual(st['結石'], undefined); assert.strictEqual(st['感染'], true); assert.strictEqual(st['外傷'], true);
+  assert.deepStrictEqual(plain(S.studyStarved_({}, {}, [])), {}, '沒有作答紀錄不判斷');
+  assert.strictEqual(S.studyStarved_({ 結石: 5, 感染: 5, 外傷: 5, 移植: 5 }, {}, [])['結石'], undefined, '結石 5/20=25% ≥ 12 題占 10% 的一半');
+  const qs2 = [mk('a', 0, '結石'), mk('b', 0, '感染'), mk('c', 0, '結石'), mk('d', 0, '結石')];
+  p = S.studyPlan_({ qs: qs2, st: {}, ch: {}, set: { daily: 10, newMax: 1 }, today: '2026-12-03', log: [], recent: { 結石: 30 } });
+  assert.strictEqual(p.fresh[0].id, 'b', '感染近 14 天沒做，優先');
+});
+
 t('沒設 STUDY_SHEET_ID 給清楚的錯誤', () => {
   const X = makeEnv({ props: { STUDY_SHEET_ID: '' } });
   assert.throws(() => X.api('me', 'today'), /STUDY_SHEET_ID/);

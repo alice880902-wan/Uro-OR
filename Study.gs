@@ -326,6 +326,17 @@ function studyShuffle_(a, rand) {
   return x;
 }
 
+// 近 14 天某一類的作答數低於它在考試比例（STUDY_CATS 題數 ÷ 120）的一半，就算「缺的類別」。
+// recent：{主題: 近 14 天作答數}；沒有作答紀錄（總數 0）時不判斷
+function studyStarved_(recent, chMap, qs) {
+  const r = recent || {};
+  const tot = Object.keys(r).reduce((a, k) => a + r[k], 0);
+  const out = {};
+  if (!tot) return out;
+  STUDY_CATS.forEach(c => { if ((r[c[0]] || 0) / tot < (c[1] / 120) / 2) out[c[0]] = true; });
+  return out;
+}
+
 // 今日題目：到期的舊題（最多 每日題數）＋新題（最多 每日新題上限）；今天已經做過的扣掉
 // o：{ qs, st: {id: 狀態}, ch: {章號: 章節}, set, today, log: 今天「每日」模式作答的題目 id（可重複）, rand, topic }
 function studyPlan_(o) {
@@ -340,9 +351,16 @@ function studyPlan_(o) {
   const due = pool.filter(q => st[q.id] && studyD_(st[q.id].next) <= o.today)
     .sort((a, b) => (studyD_(st[a.id].next) < studyD_(st[b.id].next) ? -1 : studyD_(st[a.id].next) > studyD_(st[b.id].next) ? 1 : (+st[a.id].box || 0) - (+st[b.id].box || 0)));
   const tier = q => { const c = (o.ch || {})[q.ch]; if (!c || !c.read) return 2; return c.pri === '高' ? 0 : c.pri === '中' ? 1 : 2; };
-  const fresh = [[], [], []];
-  pool.filter(q => !st[q.id]).forEach(q => fresh[tier(q)].push(q));
-  const freshAll = [].concat(...fresh.map(t => studyShuffle_(t, o.rand)));
+  // 新題挑選（規格 5.2）：①至少一半來自考古題（區段＝考古題，或出現年度 ≥ 2 次）②近 14 天作答太少的類別優先 ③已讀且優先級高的章節優先 ④同級隨機
+  const starved = studyStarved_(o.recent, o.ch, o.qs);
+  const isExam = q => q.zone === '考古題' || (q.seen || []).length >= 2;
+  const rank = q => (starved[studyTopic_(q, o.ch)] ? 0 : 3) + tier(q);
+  const cand = studyShuffle_(pool.filter(q => !st[q.id]), o.rand).sort((a, b) => rank(a) - rank(b));
+  const newLeft0 = Math.max(0, set.newMax - newDone);
+  const examFirst = cand.filter(isExam).slice(0, Math.ceil(newLeft0 / 2));
+  const taken = {};
+  examFirst.forEach(q => { taken[q.id] = 1; });
+  const freshAll = examFirst.concat(cand.filter(q => !taken[q.id]));
   const oldLeft = Math.max(0, set.daily - oldDone);
   const newLeft = Math.max(0, set.newMax - newDone);
   return { due: due.slice(0, oldLeft), fresh: freshAll.slice(0, newLeft), dueTotal: due.length, freshTotal: freshAll.length, doneToday: doneIds.length, newDone: newDone, oldDone: oldDone };
@@ -458,8 +476,13 @@ function studyLoad_(ss, email, today) {
   const set = studySettings_(setRows[0]);
   const days = {};
   studyTab_(ss, '每日').rows.forEach(r => { if (em_(r[1]) === email) days[studyD_(r[0])] = { n: +r[2] || 0, acc: +r[3] || 0, anki: studyYes_(r[4]), min: +r[5] || 0, note: String(r[6] || '') }; });
-  const log = studyTail_(ss, '作答', 2000).filter(r => em_(r[1]) === email && studyD_(r[0]) === today && String(r[3]) === '每日').map(r => String(r[2]));
-  return { qs: qs, ch: chMap, st: st, set: set, days: days, log: log, today: today };
+  const mine = studyTail_(ss, '作答', 5000).filter(r => em_(r[1]) === email);
+  const log = mine.filter(r => studyD_(r[0]) === today && String(r[3]) === '每日').map(r => String(r[2]));
+  const qMap = {};
+  qs.forEach(q => { qMap[q.id] = q; });
+  const since = studyAddDays_(today, -13), recent = {};
+  mine.forEach(r => { if (studyD_(r[0]) < since) return; const q = qMap[String(r[2])]; if (!q) return; const tp = studyTopic_(q, chMap); recent[tp] = (recent[tp] || 0) + 1; });
+  return { qs: qs, ch: chMap, st: st, set: set, days: days, log: log, today: today, recent: recent };
 }
 
 function studyItem_(q, chMap) {
@@ -498,7 +521,7 @@ function studyTodayApi_(email, b) {
     const p0 = studyPlan_({ qs: [], st: D.st, set: D.set, today: today, log: D.log });
     set = Object.assign({}, D.set, { daily: p0.oldDone + 20, newMax: p0.newDone + 10 });
   }
-  const plan = studyPlan_({ qs: D.qs, st: D.st, ch: D.ch, set: set, today: today, log: D.log, topic: topic });
+  const plan = studyPlan_({ qs: D.qs, st: D.st, ch: D.ch, set: set, today: today, log: D.log, topic: topic, recent: D.recent });
   const day = D.days[today] || {};
   const items = plan.due.map(q => Object.assign(studyItem_(q, D.ch), { box: D.st[q.id].box }))
     .concat(plan.fresh.map(q => Object.assign(studyItem_(q, D.ch), { box: 0, isNew: 1 })));
@@ -647,7 +670,7 @@ function studySummary_(email) {
   const ss = studySS_();
   const today = studyToday_();
   const D = studyLoad_(ss, email, today);
-  const plan = studyPlan_({ qs: D.qs, st: D.st, ch: D.ch, set: D.set, today: today, log: D.log });
+  const plan = studyPlan_({ qs: D.qs, st: D.st, ch: D.ch, set: D.set, today: today, log: D.log, recent: D.recent });
   const y = D.days[studyAddDays_(today, -1)] || {};
   return { days: studyDiff_(today, D.set.examDate), due: plan.due.length, fresh: plan.fresh.length, anki: !!(D.days[today] || {}).anki,
     yN: y.n || 0, yAcc: y.acc || 0, streak: studyStreak_(D.days, today) };
