@@ -17,6 +17,16 @@ try{const st=document.createElement('style');st.textContent='.imodal{position:fi
    分頁列：手機上固定在畫面最下面（底部導覽列）；可以左右滑時右邊淡出提示，目前分頁不在畫面內時自動捲過去；不顯示捲軸。鍵盤操作有清楚的焦點框。 */
 try{const st=document.createElement('style');st.textContent=`
 :focus-visible{outline:2px solid #2f80ed;outline-offset:2px}
+/* 外觀統一（所有網站）：卡片淡淡的陰影、可點的卡片滑過會浮起、按鈕滑過／按下有回饋、標題列淡淡的漸層；系統設定「減少動態效果」時不做動畫 */
+.card,.kpi,.tool{box-shadow:0 1px 2px rgba(15,38,43,.05)}
+a.kpi,a.tool,.tool{transition:box-shadow .15s,transform .15s,border-color .15s}
+a.kpi:hover,a.tool:hover,.tool:hover{box-shadow:0 6px 18px rgba(15,38,43,.10);transform:translateY(-1px)}
+.btn,.hbtn,.tabs a,.tabs button{transition:filter .12s,background-color .15s,transform .08s}
+.btn:hover:not(:disabled){filter:brightness(.96)}.hbtn:hover{background-color:rgba(255,255,255,.24)}
+.btn:active:not(:disabled),.hbtn:active{transform:scale(.97)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+header{background-image:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0) 70%)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 .tabs{scrollbar-width:none;scroll-behavior:smooth}.tabs::-webkit-scrollbar{display:none}
 @media (max-width:700px){
  header h1{font-size:23px!important;line-height:1.15!important}
