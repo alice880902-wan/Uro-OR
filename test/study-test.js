@@ -437,6 +437,30 @@ t('計畫 API：標讀完寫已讀與日期、取消、調整目標、今日分�
   assert.throws(() => Pl.api('me', 'read', { ch: 9999 }), /找不到/);
 });
 
+// ---------- 考古題欄位與產生解析（PR 2B） ----------
+t('考古題欄位：題目分頁多 5 欄、讀得懂；產生解析只呼叫一次並存回', () => {
+  const Ex = makeEnv();
+  Ex.studySetup();
+  assert.deepStrictEqual(plain(Ex.sheets['題目'].data[0].slice(14)), ['年度', '原題號', '區段', '出現年度', '釋疑']);
+  Ex.sheets['題目'].data.push(['ex-1', 'mcq', '', '', '結石', '假考題？', JSON.stringify(['甲', '乙', '丙', '丁', '戊']), 'B', '', '', '考古題 111', '2026-12-13', '啟用', '', '111', 5, '新題', '106,111', '是']);
+  Ex.sheets['題目'].data.push(['ex-2', 'mcq', '', '', '結石', '答案不明？', JSON.stringify(['甲', '乙']), '', '', '', '考古題 111', '2026-12-13', '待查', '沒讀到答案', '111', 6, '新題', '111', '否']);
+  Ex.sheets['必背'].data.push([95, '結石治療', '小於 5 mm 多可自行排出', 3, '假書']);
+  const q = plain(Ex.studyQ_(Ex.sheets['題目'].data[1]));
+  assert.deepStrictEqual([q.year, q.no, q.zone, q.seen, q.disputed], ['111', 5, '新題', ['106', '111'], true]);
+  const it = Ex.api('me', 'today').items.find(x => x.id === 'ex-1');
+  assert.deepStrictEqual([it.seen, it.zone, it.src], [['106', '111'], '新題', '考古題 111']);
+  assert.ok(!Ex.api('me', 'today').items.some(x => x.id === 'ex-2'), '答案不明的不出');
+  const calls = [];
+  Ex.aiCall_ = (c, o) => { calls.push(c[0].text); return { explanation: '因為乙才對。' }; };
+  const r = Ex.api('me', 'explain', { id: 'ex-1' });
+  assert.strictEqual(r.exp, '【AI 解析，待查證】因為乙才對。');
+  assert.ok(/假考題/.test(calls[0]) && /B\. 乙/.test(calls[0]) && /結石治療/.test(calls[0]) && /正確答案：B/.test(calls[0]));
+  assert.strictEqual(Ex.sheets['題目'].data[1][8], r.exp, '存回解析欄');
+  assert.strictEqual(Ex.api('me', 'explain', { id: 'ex-1' }).cached, true); assert.strictEqual(calls.length, 1, '之後不再呼叫');
+  assert.throws(() => Ex.api('me', 'explain', { id: 'ex-2' }), /不能產生解析/);
+  assert.throws(() => Ex.api('me', 'explain', { id: 'nope' }), /找不到/);
+});
+
 t('沒設 STUDY_SHEET_ID 給清楚的錯誤', () => {
   const X = makeEnv({ props: { STUDY_SHEET_ID: '' } });
   assert.throws(() => X.api('me', 'today'), /STUDY_SHEET_ID/);

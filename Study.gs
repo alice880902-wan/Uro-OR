@@ -10,11 +10,23 @@
 //   study.anki   當日勾「Anki 已完成」（可附讀書分鐘、備註）
 //   study.mock   開始模考（抽題，不含答案）；study.mockSubmit 交卷：計分、寫模考與作答、答錯歸 1 盒
 //   study.progress 進度分頁：總覽、章節進度、最弱主題、每週趨勢、模考分數、讀書階段
+//   study.explain 考卷題目沒有解析時，按「產生解析」才呼叫 AI，存回題目分頁
 //   study.plan   讀書計畫：本週該讀的章與目標、進度、預計讀完日；study.read 標章節讀完／取消；study.planSet 調整每週目標
 //   study.oral   口試模擬：開始（AI 產生病例）、每階段作答（AI 評分、最多追問一次）、結束寫「口試」分頁
 
 // ---------- 口試模擬的 prompt（要調整口試委員的問法、評分方式改這裡；改了請同步 study/開發說明.md） ----------
 // 病例只能用下面送去的教科書／指引資料產生，不送也不收任何真實病例（Gemini 免費方案的內容可能被拿去改善產品）。
+// 考古題沒有解析時，按「產生解析」才呼叫 AI（只送題目、選項、答案與該主題的必背，不送任何個人資料）。要調整解析的寫法改這裡
+const STUDY_EXPLAIN_PROMPT = `你是泌尿科專科醫師，幫準備台灣泌尿專科筆試的住院醫師寫解析。
+題目：{{q}}
+選項：
+{{opts}}
+正確答案：{{ans}}
+可參考的資料（必背重點，每筆有編號）：
+{{material}}
+請用繁體中文寫解析：1) 為什麼正確答案對；2) 其他選項各一句為什麼不對；3) 一個值得記的重點。
+規則：優先使用上面的資料；資料裡沒有、靠一般臨床知識的內容，在句尾標「（一般臨床原則，請查證）」；不確定就說不確定，不要編數字或指引建議。控制在 300 字內。只輸出 JSON。`;
+const STUDY_EXPLAIN_SCHEMA = { type: 'object', additionalProperties: false, required: ['explanation'], properties: { explanation: { type: 'string' } } };
 const STUDY_ORAL_STAGES = ['鑑別診斷', '檢查', '判讀與分期', '治療選擇與理由', '併發症處理'];
 const STUDY_ORAL_GENERAL = '一般臨床原則，請查證';
 const STUDY_ORAL_CASE_PROMPT = `你是台灣泌尿科專科醫師口試的口試委員。請只根據下面【資料】（教科書、指引整理出的必背重點與考題，每筆有編號 S1、S2…）出一題口試病例，主題：{{topic}}。
@@ -55,7 +67,7 @@ const STUDY_ORAL_EVAL_SCHEMA = { type: 'object', additionalProperties: false, re
 
 // 各分頁的欄位（第一次執行時自動建立）。「題目」「必背」的前面幾欄要和 notes/Lib.gs 的 STUDY_QUIZ_HEADERS 一致
 const STUDY_TABS = {
-  '題目': ['id', '類型', '章號', '章名', '主題', '題目', '選項', '答案', '解析', '頁碼', '來源', '建立日期', '狀態', '待查原因'],
+  '題目': ['id', '類型', '章號', '章名', '主題', '題目', '選項', '答案', '解析', '頁碼', '來源', '建立日期', '狀態', '待查原因', '年度', '原題號', '區段', '出現年度', '釋疑'],
   '必背': ['章號', '項目', '內容', '頁碼', '來源'],
   '章節': ['章號', '章名', '主題', '優先級', '已讀', '已匯入 Anki', '考點卡題數', '近 30 天正確率', '筆記連結', '讀完日期'],
   '狀態': ['使用者', '題目 id', '盒號', '下次日期', '作答次數', '答對次數'],
@@ -292,7 +304,8 @@ function studyQ_(r) {
   try { opts = JSON.parse(r[6] || '[]'); } catch (e) { opts = []; }
   return { id: String(r[0] || ''), type: String(r[1] || '').trim(), ch: +r[2] || 0, chName: String(r[3] || ''), topic: String(r[4] || ''), q: String(r[5] || ''),
     opts: Array.isArray(opts) ? opts.map(String) : [], ans: String(r[7] || '').trim().toUpperCase(), exp: String(r[8] || ''), pg: +r[9] || 0,
-    src: String(r[10] || ''), status: String(r[12] || '啟用').trim() || '啟用' };
+    src: String(r[10] || ''), status: String(r[12] || '啟用').trim() || '啟用',
+    year: String(r[14] || '').trim(), no: +r[15] || 0, zone: String(r[16] || '').trim(), seen: String(r[17] == null ? '' : r[17]).split(/[,，\s]+/).filter(Boolean), disputed: studyYes_(r[18]) };
 }
 function studyCh_(r) {
   return { ch: +r[0] || 0, name: String(r[1] || ''), topic: String(r[2] || ''), pri: String(r[3] || '低').trim() || '低', read: studyYes_(r[4]), anki: studyYes_(r[5]), link: String(r[8] || ''), doneOn: studyD_(r[9]) };
@@ -451,7 +464,7 @@ function studyLoad_(ss, email, today) {
 
 function studyItem_(q, chMap) {
   const c = chMap[q.ch];
-  return { id: q.id, ch: q.ch, chName: q.chName || (c && c.name) || '', topic: studyTopic_(q, chMap), q: q.q, opts: q.opts, ans: q.ans, exp: q.exp, pg: q.pg, src: q.src, link: (c && c.link) || '' };
+  return { id: q.id, ch: q.ch, chName: q.chName || (c && c.name) || '', topic: studyTopic_(q, chMap), q: q.q, opts: q.opts, ans: q.ans, exp: q.exp, pg: q.pg, src: q.src, link: (c && c.link) || '', seen: q.seen, zone: q.zone };
 }
 
 // ---------- API ----------
@@ -466,6 +479,7 @@ function studyApi_(b) {
   if (op === 'progress') return studyProgressApi_(email);
   if (op === 'mock') return studyMockStart_(email, b);
   if (op === 'mockSubmit') return studyMockSubmit_(email, b);
+  if (op === 'explain') return studyExplain_(email, b);
   if (op === 'plan') return studyPlanApi_(email);
   if (op === 'read') return studyReadApi_(email, b);
   if (op === 'planSet') return studyPlanSet_(email, b);
@@ -1224,5 +1238,35 @@ function studyPlanSet_(email, b) {
     if (i >= 0) T.sh.getRange(i + 2, 1, 1, 3).setValues([row]); else T.sh.appendRow(row);
     const set = studySettings_(studyTab_(ss, '設定').rows[0]);
     return studyPlanLoad_(ss, email, studyToday_(), { set: set });
+  });
+}
+
+// ---------- 產生解析（考古題只有答案沒有解析） ----------
+function studyExplain_(email, b) {
+  const id = String(b.id || '');
+  const ss = studySS_();
+  const T = studyTab_(ss, '題目');
+  const i = T.rows.findIndex(r => String(r[0]) === id);
+  if (i < 0) throw new Error('找不到這題');
+  const q = studyQ_(T.rows[i]);
+  if (q.exp) return { exp: q.exp, cached: true };
+  if (!studyUsable_(q)) throw new Error('這題的答案或選項不完整，不能產生解析');
+  const chMap = {};
+  studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
+  const topic = studyTopic_(q, chMap);
+  const topicOf = x => studyTopic_(x, chMap);
+  const facts = studyTab_(ss, '必背').rows.map(r => ({ ch: +r[0] || 0, item: String(r[1] || ''), content: String(r[2] || ''), pg: +r[3] || 0, src: String(r[4] || '') })).filter(f => (f.item || f.content) && topicOf(f) === topic);
+  const mat = studyOralMaterial_(facts, []).slice(0, 15);
+  const prompt = STUDY_EXPLAIN_PROMPT.replace('{{q}}', q.q).replace('{{opts}}', q.opts.map((o, k) => 'ABCDE'[k] + '. ' + o.replace(/^[A-E][.．、)）]\s*/, '')).join('\n'))
+    .replace('{{ans}}', q.ans).replace('{{material}}', mat.length ? mat.map(x => `[${x.id}] ${x.text}`).join('\n') : '（沒有）');
+  const r = aiCall_([{ type: 'text', text: prompt }], { schema: STUDY_EXPLAIN_SCHEMA, max: 3000 });
+  const text = String((r && r.explanation) || '').trim().slice(0, 1500);
+  if (!text) throw new Error('AI 沒有回傳解析，請再試一次');
+  const exp = '【AI 解析，待查證】' + text;
+  return studyLock_(() => {
+    const T2 = studyTab_(ss, '題目');
+    const j = T2.rows.findIndex(x => String(x[0]) === id);
+    if (j >= 0 && !String(T2.rows[j][8] || '').trim()) { T2.sh.getRange(j + 2, 9, 1, 1).setValues([[exp]]); return { exp: exp }; }
+    return { exp: String((T2.rows[j] || [])[8] || exp), cached: true };
   });
 }

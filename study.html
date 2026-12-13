@@ -186,11 +186,15 @@ function optHtml(it,k,o){const a=ans[it.id],L='ABCDE'[k];let c='';
 function srcHtml(it){const where=[it.ch?`Ch ${it.ch}`:'',it.pg?`p.${it.pg}`:''].filter(Boolean).join(' ');const name=[it.src,where].filter(Boolean).join('｜');
  return `<div class="src">📖 出處：${it.link?`<a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(name||'筆記')}</a>`:esc(name||'—')}${it.chName?`　${esc(it.chName)}`:''}</div>`}
 
+let expBusy='';
+function expHtml(it){return it.exp?`<div class="exp">${esc(it.exp)}</div>`:`<button class="btn ghost small" data-explain="${esc(it.id)}" ${expBusy?'disabled':''}>${expBusy===it.id?'產生中…':'🤖 產生解析'}</button><span class="muted"> 這題還沒有解析，AI 寫的會標「待查證」</span>`}
+async function explainItem(id){const it=(D&&D.items.find(x=>x.id===id))||(XR&&XR.review.find(x=>x.id===id));if(!it||expBusy)return;expBusy=id;render();
+ try{const r=await api('study.explain',{id});it.exp=r.exp}catch(e){alert('產生失敗：'+e.message)}expBusy='';render()}
 function question(){const N=D.items.length,it=D.items[cur],a=ans[it.id];
- return `<div class="card" id="qcard"><div class="qmeta"><span>第 ${cur+1} / ${N} 題　${it.isNew?'<span class="tag">新題</span>':`<span class="tag">複習・盒 ${it.box}</span>`}</span><span>${esc(it.topic)}${it.ch?`・Ch ${it.ch}`:''}</span></div>
+ return `<div class="card" id="qcard"><div class="qmeta"><span>第 ${cur+1} / ${N} 題　${it.isNew?'<span class="tag">新題</span>':`<span class="tag">複習・盒 ${it.box}</span>`}${it.seen&&it.seen.length?` <span class="tag">考古題 ${it.seen.slice(-3).join('、')}${it.seen.length>1?`（${it.seen.length} 次）`:''}</span>`:''}</span><span>${esc(it.topic)}${it.ch?`・Ch ${it.ch}`:''}</span></div>
  <div class="bar"><i style="width:${Math.round(Object.keys(ans).length/N*100)}%"></i></div>
  <div class="qtext">${esc(it.q)}</div>${it.opts.map((o,k)=>optHtml(it,k,o)).join('')}
- ${a?`<div class="verdict ${a.ok?'ok':'no'}">${a.ok?'✓ 答對了':'✗ 答錯了，正確答案 '+esc(it.ans)}</div>${it.exp?`<div class="exp">${esc(it.exp)}</div>`:''}${srcHtml(it)}
+ ${a?`<div class="verdict ${a.ok?'ok':'no'}">${a.ok?'✓ 答對了':'✗ 答錯了，正確答案 '+esc(it.ans)}</div>${expHtml(it)}${srcHtml(it)}
  <div class="row"><button class="btn" data-act="next">${cur+1<N?'下一題 →':'看今天的結果'}</button>${flagged[it.id]?'<span class="muted">已標記待查，會人工核對</span>':'<button class="btn ghost small" data-act="flag">⚠️ 這題有問題</button>'}</div>`:'<p class="muted" style="margin:8px 0 0">按選項作答（鍵盤 1–5 或 A–E）</p>'}</div>`}
 
 function summary(){const L=Object.values(ans),ok=L.filter(x=>x.ok).length;
@@ -315,7 +319,7 @@ function mockResult(){const R=XR,mm=Math.floor(R.used/60),ss=R.used%60;const L=R
  <div class="card"><h2>逐題檢討</h2><label class="chip"><input type="checkbox" data-act="monlywrong" ${xOnlyWrong?'checked':''}> 只看答錯（${R.n-R.ok} 題）</label>
  ${L.map(x=>{const i=R.review.indexOf(x);return `<div class="rv"><div class="qmeta"><span>第 ${i+1} 題　<span class="tag">${esc(x.topic)}</span></span><span class="${x.correct?'':'low'}">${x.correct?'✓ 答對':x.choice?`✗ 你選 ${esc(x.choice)}`:'✗ 未作答'}</span></div>
  <div class="qtext">${esc(x.q)}</div>${x.opts.map((o,k)=>{const Lt='ABCDE'[k];return `<div class="opt ${Lt===x.ans?'right':Lt===x.choice?'wrong':''}" style="cursor:default"><span class="k">${Lt}</span><span>${esc(String(o).replace(/^[A-E][.．、)）]\s*/,''))}</span></div>`}).join('')}
- ${x.exp?`<div class="exp">${esc(x.exp)}</div>`:''}${srcHtml(x)}</div>`}).join('')||'<p class="muted">全部答對 🎉</p>'}</div>`}
+ ${expHtml(x)}${srcHtml(x)}</div>`}).join('')||'<p class="muted">全部答對 🎉</p>'}</div>`}
 function mockView(){const g=gate();if(g&&!D)return g;if(XR)return mockResult();if(X)return mockRun();return mockSetup()}
 function mPick(L){if(!X)return;const q=X.items[X.cur];if('ABCDE'.indexOf(L)>=q.opts.length)return;X.ans[q.id]=X.ans[q.id]===L?undefined:L;if(!X.ans[q.id])delete X.ans[q.id];mSave();render()}
 function mGo(i){X.cur=Math.max(0,Math.min(X.items.length-1,i));mSave();render()}
@@ -385,6 +389,7 @@ async function toggleAnki(){const v=!D.anki;D.anki=v;if(v)markOn();render();try{
 async function saveLog(){const m=$('#mins').value,n=$('#note').value;try{const r=await api('study.anki',{done:D.anki,minutes:m,note:n});Object.assign(D,{minutes:r.minutes,note:r.note});alert('已儲存')}catch(e){alert('存不起來：'+e.message)}}
 
 document.addEventListener('click',e=>{const o=e.target.closest('[data-opt]');if(o){pick(o.dataset.opt);return}
+ const ex=e.target.closest('[data-explain]');if(ex){explainItem(ex.dataset.explain);return}
  const rd=e.target.closest('[data-read]');if(rd){if(!plBusy)toggleRead(+rd.dataset.read,rd.dataset.on!=='1');return}
  const mo=e.target.closest('[data-mopt]');if(mo){mPick(mo.dataset.mopt);return}
  const mg=e.target.closest('[data-mgo]');if(mg){mGo(+mg.dataset.mgo);return}
