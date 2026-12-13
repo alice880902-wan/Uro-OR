@@ -265,17 +265,24 @@ function calDocAI_(blob,name,opt){opt=opt||{};const mt=String(blob.getContentTyp
   const doc=/pdf/i.test(mt)||/\.pdf$/i.test(name)?{type:'document',source:{type:'base64',media_type:'application/pdf',data:b64}}:{type:'image',source:{type:'base64',media_type:/^image\//.test(mt)?mt:aiMime_(name||'x.jpg'),data:b64}};
   return calDocRun_(doc,name,opt)}
 /* 科內人員名單（只有姓名）：讓 AI 把看不清楚的字校正成名冊上的名字（例如「謝佳壓」→「謝佳駤」） */
+/* 英文名／LINE 暱稱對照（名冊 en 欄，逗號分隔）：[[小寫暱稱, 中文全名]]；內建幾個常用的，名冊有填以名冊為準 */
+const ALIAS_DEF=[['gary','高偉鈞']];
+function rosterAliases_(){const out=[];try{const R=JSON.parse(dataGet_('common/people')||'null');((R&&R.people)||[]).filter(p=>p&&p.on!==false&&p.en).forEach(p=>String(p.en).split(/[,，、\/]/).map(s=>s.trim()).filter(Boolean).forEach(a=>out.push([a.toLowerCase(),p.full||p.n])))}catch(e){}
+  ALIAS_DEF.forEach(d=>{if(!out.some(x=>x[0]===d[0]))out.push(d)});return out}
+/* who 欄位裡的英文名／暱稱換成中文名（AI 沒換到時補救）：「Gary」「@Gary」「Jeremy Lin（林仁傑）」 */
+function aliasWho_(who,A){return String(who||'').split(/[、,，]/).map(s=>s.trim().replace(/^@/,'')).filter(Boolean).map(s=>{const zh=s.match(/[（(]\s*([\u4e00-\u9fff]{2,4})\s*[)）]/);if(zh)return zh[1];const a=A.find(x=>x[0]===s.toLowerCase());return a?a[1]:s}).filter((v,i,L)=>L.indexOf(v)===i).join('、')}
 function rosterNames_(){try{const R=JSON.parse(dataGet_('common/people')||'null');return((R&&R.people)||[]).filter(p=>p&&p.on!==false).map(p=>p.full||p.n).filter(Boolean).slice(0,80)}catch(e){return[]}}
 function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
   /* 分兩次問：①會議＋休假代理 ②三張班表。一次全部問，四頁的人力表 PDF 回覆太長會被截斷、整份失敗；分開後一次失敗也保留另一次 */
   const head='這是泌尿科的行程或班表文件（來源：'+(name||'')+'），可能有好幾頁、每頁是不同的表。year、month＝表頭的西元年月（民國年加 1911），沒有就填 0。\n';
-  const tail=(ros.length?'本科人員名冊（表上的人名若跟其中一位只差一個字、字形相近，多半是讀錯字，請寫成名冊上的寫法；差兩個字以上就是別人，照原文；其他科的人照原文）：'+ros.join('、')+'\n':'')
+  const als=rosterAliases_();
+  const tail=(als.length?'英文名／LINE 暱稱對照（看到這些名字一律寫成中文名）：'+als.map(a=>a[0]+'＝'+a[1]).join('、')+'\n':'')+(ros.length?'本科人員名冊（表上的人名若跟其中一位只差一個字、字形相近，多半是讀錯字，請寫成名冊上的寫法；差兩個字以上就是別人，照原文；其他科的人照原文）：'+ros.join('、')+'\n':'')
     +'沒有的表給空陣列。不要輸出電話分機、平日的門診與刀房人力（只有「星期六住院醫師開刀房人力」要輸出，放在 sat），也不要輸出任何病人資料。';
   const pick=(ks)=>({type:'object',additionalProperties:false,required:ks,properties:Object.fromEntries(ks.map(k=>[k,AI_DOC_SCHEMA.properties[k]]))});
   const r={},errs=[];
   /* 貼上的 LINE 公告／文字（opt.text）：只讀會議與截止日，不讀班表；沒寫年份的日期取今天以後最近的那天 */
   const txtHint=opt.text?'這是 LINE 群組貼上的公告文字。今天是 '+Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd')+'；沒寫年份的日期（例如「1/5」「01/08」）取今天以後最近的那一天（12 月貼的 1/5 是明年 1/5）。'
-    +'「@名字」是被標記的人：去掉 @，括號裡有中文名就用中文名（「@Jeremy Lin（林仁傑）」→ 林仁傑），只有英文名就照寫；「@All」不是人名。'
+    +'「@名字」是被標記的人：去掉 @，括號裡有中文名就用中文名（「@Jeremy Lin（林仁傑）」→ 林仁傑），只有英文名就查下面的英文名對照換成中文名，對照裡沒有才照寫；「@All」不是人名。'
     +'同一件事在不同日期分批（例如「四位 2027/01/08」「五位 2027/01/15」，或「@甲 12/29」「@乙 @丙 1/5」）就每個日期各列一筆，who＝那天的人。'
     +'「X 月 X 日前繳交／交給我」這類期限也各列一筆，名稱寫成「（事情）繳交截止（給誰、哪一批）」，類別「其他」。名稱要看得出是什麼會議（例如「半年會預報」「CCC 報告」），沒寫時間、地點就空白；公告重複貼兩次的只列一次。\n':'';
   try{Object.assign(r,aiCall_([doc,{type:'text',text:head+txtHint
@@ -285,7 +292,7 @@ function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
     +'研討會、邀請函、演講這類有議程表的活動，整場只列一筆：名稱＝研討會主題，時間＝整場的開始到結束，who＝講者（多位用「、」），地點照原文；議程裡的 Opening、Closing、Discussion、各個講題都不要各列一筆。\n'
     +'leaves：每位請假的人一筆；代理分好幾段（例如「11/30 甲代理，12 月由乙代理」）就分成好幾筆 subs，寫清楚每段起訖日期。\n'+tail}],{schema:pick(['events','year','month','leaves'])})||{})}
   catch(e){errs.push('會議／休假：'+String(e.message||e).slice(0,100))}
-  if(opt.text){if(errs.length)throw new Error(errs[0]);return{items:aiEvents_({events:r.events}),duty:null,leaves:[],err:''}}
+  if(opt.text){if(errs.length)throw new Error(errs[0]);return{items:aiEvents_({events:r.events}).map(x=>({...x,who:aliasWho_(x.who,als)})),duty:null,leaves:[],err:''}}
   try{const d=aiCall_([doc,{type:'text',text:head
     +'請只讀值班表：ward＝「外科部病房值班表」（欄位有 GS/PDS、GU/CS/CVS、NS/PS、總值、4BI、3BI…）每天一筆；er＝「泌尿外科急診值班表」每天一筆；eswl＝「碎石人力表」每天一筆（整列空白的日子不要列）。'
     +'staff＝人力表第一頁「病房工作責任表」上本月在科的人：vs＝專任主治醫師、r＝住院醫師與總醫師、np＝專科護理師（各列一次，見習醫師、實習醫師不要列；沒有這張表就給空陣列）。\n'
