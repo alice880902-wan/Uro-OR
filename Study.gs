@@ -8,7 +8,7 @@
 //   study.answer 寫入「作答」，更新「狀態」（Leitner 盒號）與「每日」
 //   study.flag   題目標「待查」（附一句原因）
 //   study.anki   當日勾「Anki 已完成」（可附讀書分鐘、備註）
-//   study.mock   開始模考（抽題，不含答案）；study.mockSubmit 交卷：計分、寫模考與作答、答錯歸 1 盒
+//   study.mock   開始模考（mode＝real 真題重考／sim 仿真模考 150 題／quiz 小考；抽題，不含答案）；study.mockInfo 可選的年度；study.mockSubmit 交卷：照正式規則計分、寫模考與作答、答錯歸 1 盒
 //   study.progress 進度分頁：總覽、章節進度、最弱主題、每週趨勢、模考分數、讀書階段
 //   study.explain 考卷題目沒有解析時，按「產生解析」才呼叫 AI，存回題目分頁
 //   study.plan   讀書計畫：本週該讀的章與目標、進度、預計讀完日；study.read 標章節讀完／取消；study.planSet 調整每週目標
@@ -73,7 +73,7 @@ const STUDY_TABS = {
   '狀態': ['使用者', '題目 id', '盒號', '下次日期', '作答次數', '答對次數'],
   '作答': ['時間', '使用者', '題目 id', '模式', '作答', '對錯', '用時秒'],
   '每日': ['日期', '使用者', '完成題數', '正確率', 'Anki 已完成', '讀書分鐘', '備註'],
-  '模考': ['時間', '使用者', '題數', '分數', '各主題分數', '用時'],
+  '模考': ['時間', '使用者', '題數', '分數', '各主題分數', '用時', '模式', '分區與信心'],
   '計畫': ['使用者', '每週章數', '每週題數'],
   '口試': ['時間', '使用者', '主題', '病例摘要', '問答紀錄', '5 項分數', '總評'],
   '設定': ['考試日期', '每日題數', '每日新題上限', '模考題數', '每題秒數', '主題權重']
@@ -502,6 +502,7 @@ function studyApi_(b) {
   if (op === 'progress') return studyProgressApi_(email);
   if (op === 'mock') return studyMockStart_(email, b);
   if (op === 'mockSubmit') return studyMockSubmit_(email, b);
+  if (op === 'mockInfo') return studyMockInfo_(email);
   if (op === 'explain') return studyExplain_(email, b);
   if (op === 'plan') return studyPlanApi_(email);
   if (op === 'read') return studyReadApi_(email, b);
@@ -961,37 +962,108 @@ function studyMockPick_(o) {
   return studyShuffle_(out, o.rand);
 }
 
-// 交卷計分（純函式）：items 依出題順序，answers {id: 'A'}；未作答算錯
-function studyMockScore_(items, answers, chMap) {
-  const T = {};
-  let ok = 0;
+// 仿真模考抽題（規格 8）：第 1～120 題照 12 類題數（STUDY_CATS）抽新題，依類別順序排；第 121～150 題從考古題抽 30 題（出現年度越多次越容易被抽到）
+// o = { qs, ch, recent, rand }；回傳 [{q 物件}]，題目的 zone 依位置設成 新題／考古題
+function studySimPick_(o) {
+  const rand = o.rand || Math.random;
+  const recent = {};
+  (o.recent || []).forEach(id => { recent[id] = 1; });
+  const ok = (o.qs || []).filter(studyUsable_).filter(q => !recent[q.id]);
+  const isOld = q => q.zone === '考古題';
+  const by = {};
+  ok.filter(q => !isOld(q)).forEach(q => { const t = studyTopic_(q, o.ch); (by[t] = by[t] || []).push(q); });
+  const catNames = STUDY_CATS.map(c => c[0]);
+  const avail = {}, want = {};
+  catNames.forEach(t => { avail[t] = (by[t] || []).length; want[t] = STUDY_CATS.find(c => c[0] === t)[1]; });
+  const quota = studyMockQuota_(avail, 120, want);
+  let newQ = [];
+  catNames.forEach(t => { newQ = newQ.concat(studyShuffle_(by[t] || [], rand).slice(0, quota[t] || 0)); });
+  // 不夠 120 題：用其他主題（不在 12 類的）或還沒抽到的新題補
+  if (newQ.length < 120) {
+    const used = {};
+    newQ.forEach(q => { used[q.id] = 1; });
+    newQ = newQ.concat(studyShuffle_(ok.filter(q => !isOld(q) && !used[q.id]), rand).slice(0, 120 - newQ.length));
+  }
+  const w = q => Math.max(1, (q.seen || []).length);
+  const oldQ = ok.filter(isOld).map(q => ({ q: q, k: -Math.log(rand() || 1e-9) / w(q) })).sort((a, b) => a.k - b.k).slice(0, 30).map(x => x.q);
+  return newQ.map(q => Object.assign({}, q, { zone: '新題' })).concat(oldQ.map(q => Object.assign({}, q, { zone: '考古題' })));
+}
+
+// 真題重考：某年度的題目（有原題號的）照原順序。1–120＝新題、121 起＝考古題（決定倒扣 1/3 或 2/3）
+function studyRealPick_(qs, year) {
+  return (qs || []).filter(studyUsable_).filter(q => q.year === String(year) && q.no > 0).sort((a, b) => a.no - b.no)
+    .map(q => Object.assign({}, q, { zone: q.no > 120 ? '考古題' : '新題' }));
+}
+
+// 交卷計分（純函式，照正式規則）：答對 +2/3；答錯 新題區 −1/3、考古題區 −2/3；沒作答 0 分。
+// items 依出題順序（含 zone），answers {id: 'A'}，conf {id: 'sure'|'two'|'guess'}
+const STUDY_CONF = [['sure', '確定'], ['two', '刪去 2 個'], ['guess', '猜'], ['', '沒標']];
+function studyMockScore_(items, answers, chMap, conf) {
+  const T = {}, Z = { new: { n: 0, ok: 0, wrong: 0, skip: 0, pts: 0 }, old: { n: 0, ok: 0, wrong: 0, skip: 0, pts: 0 } }, C = {};
+  STUDY_CONF.forEach(c => { C[c[0]] = { key: c[0], label: c[1], n: 0, ok: 0 }; });
+  let ok = 0, wrong = 0, skip = 0, raw = 0, guessPts = 0, guessN = 0;
   const rows = items.map(q => {
     const c = String((answers || {})[q.id] || '').trim().toUpperCase().slice(0, 1);
     const right = !!c && c === q.ans;
-    if (right) ok++;
+    const pen = q.zone === '考古題' ? 2 / 3 : 1 / 3;
+    const pts = !c ? 0 : right ? 2 / 3 : -pen;
+    const cf = c ? ((conf || {})[q.id] || '') : null;
+    if (right) ok++; else if (c) wrong++; else skip++;
+    raw += pts;
+    const z = Z[q.zone === '考古題' ? 'old' : 'new'];
+    z.n++; z.pts += pts; if (right) z.ok++; else if (c) z.wrong++; else z.skip++;
+    if (cf != null) { const k = C[cf] ? cf : ''; C[k].n++; if (right) C[k].ok++; if (k === 'guess') { guessPts += pts; guessN++; } }
     const tp = studyTopic_(q, chMap);
     const x = T[tp] = T[tp] || { topic: tp, n: 0, ok: 0 };
     x.n++; if (right) x.ok++;
-    return { id: q.id, choice: c, correct: right };
+    return { id: q.id, choice: c, correct: right, skipped: !c, pts: pts, conf: cf || '' };
   });
+  const n = items.length, max = n * 2 / 3;
+  const r1 = v => Math.round(v * 10) / 10;
+  const pct = v => (max ? r1(v / max * 100) : 0);
   const topics = Object.keys(T).map(k => Object.assign(T[k], { score: Math.round(T[k].ok / T[k].n * 100) })).sort((a, b) => a.score - b.score);
-  return { n: items.length, ok: ok, score: items.length ? Math.round(ok / items.length * 100) : 0, topics: topics, rows: rows };
+  const zone = z => ({ n: z.n, ok: z.ok, wrong: z.wrong, skip: z.skip, pts: r1(z.pts), max: r1(z.n * 2 / 3) });
+  return { n: n, ok: ok, wrong: wrong, skip: skip, raw: r1(raw), max: r1(max), score: pct(raw), topics: topics, rows: rows,
+    zones: { new: zone(Z.new), old: zone(Z.old) },
+    conf: STUDY_CONF.map(c => C[c[0]]).filter(c => c.n).map(c => Object.assign(c, { acc: Math.round(c.ok / c.n * 100) })),
+    guess: { n: guessN, pts: r1(guessPts), scoreIfSkipped: pct(raw - guessPts), delta: r1(pct(raw - guessPts) - pct(raw)) } };
+}
+
+// 可選的模考內容：各年度考卷在題庫有幾題、題庫可出題數
+function studyMockInfo_(email) {
+  const ss = studySS_();
+  const qs = studyTab_(ss, '題目').rows.map(studyQ_).filter(q => q.id && studyUsable_(q));
+  const Y = {};
+  qs.forEach(q => { if (q.year && q.no > 0) Y[q.year] = (Y[q.year] || 0) + 1; });
+  const set = studySettings_(studyTab_(ss, '設定').rows[0]);
+  return { years: Object.keys(Y).sort().map(y => ({ year: y, n: Y[y] })), bank: qs.length, exam: qs.filter(q => q.zone === '考古題').length, sec: set.mockSec };
 }
 
 function studyMockStart_(email, b) {
   const ss = studySS_();
   const today = studyToday_();
   const D = studyLoad_(ss, email, today);
-  const n = [50, 100].indexOf(+b.n) >= 0 ? +b.n : (+b.n > 0 ? Math.min(200, Math.round(+b.n)) : D.set.mockN);
+  const mode = ['real', 'sim', 'quiz'].indexOf(b.mode) >= 0 ? b.mode : 'quiz';
   const since = studyAddDays_(today, -6);
   const recent = studyTail_(ss, '作答', 5000).filter(r => em_(r[1]) === email && studyD_(r[0]) >= since).map(r => String(r[2]));
-  const topic = b.topic ? String(b.topic) : '';
-  const items = studyMockPick_({ qs: D.qs, ch: D.ch, recent: recent, n: n, topic: topic, weights: D.set.weights });
+  const topic = mode === 'quiz' && b.topic ? String(b.topic) : '';
+  let items, want;
+  if (mode === 'real') {
+    items = studyRealPick_(D.qs, b.year);
+    if (!items.length) throw new Error('題庫裡沒有 ' + b.year + ' 年的考題（用 study/import-exams.js 匯入）');
+    want = 150;
+  } else if (mode === 'sim') {
+    items = studySimPick_({ qs: D.qs, ch: D.ch, recent: recent });
+    want = 150;
+  } else {
+    want = [20, 50].indexOf(+b.n) >= 0 ? +b.n : D.set.mockN;
+    items = studyMockPick_({ qs: D.qs, ch: D.ch, recent: recent, n: want, topic: topic, weights: D.set.weights });
+  }
   if (!items.length) throw new Error('題庫沒有可出的題目（近 7 天做過的不再出）');
   const mid = 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
-  CacheService.getScriptCache().put('study:mock:' + mid, JSON.stringify({ e: email, ids: items.map(q => q.id), t: Date.now(), topic: topic }), 6 * 3600);
-  return { mid: mid, n: items.length, want: n, sec: D.set.mockSec, limit: items.length * D.set.mockSec, topic: topic,
-    items: items.map(q => { const it = studyItem_(q, D.ch); return { id: it.id, ch: it.ch, topic: it.topic, q: it.q, opts: it.opts }; }) };
+  CacheService.getScriptCache().put('study:mock:' + mid, JSON.stringify({ e: email, ids: items.map(q => q.id), z: items.map(q => (q.zone === '考古題' ? 1 : 0)), t: Date.now(), topic: topic, mode: mode, year: mode === 'real' ? String(b.year) : '' }), 6 * 3600);
+  return { mid: mid, mode: mode, year: mode === 'real' ? String(b.year) : '', n: items.length, want: want, sec: D.set.mockSec, limit: items.length * D.set.mockSec, topic: topic,
+    items: items.map(q => { const it = studyItem_(q, D.ch); return { id: it.id, ch: it.ch, topic: it.topic, q: it.q, opts: it.opts, zone: q.zone === '考古題' ? '考古題' : '新題' }; }) };
 }
 
 function studyMockSubmit_(email, b) {
@@ -1001,6 +1073,7 @@ function studyMockSubmit_(email, b) {
   const M = JSON.parse(raw);
   if (M.e !== email) throw new Error('找不到這次模考（超過 6 小時或已交卷）');
   const answers = b.answers && typeof b.answers === 'object' ? b.answers : {};
+  const conf = b.conf && typeof b.conf === 'object' ? b.conf : {};
   const used = Math.max(0, Math.min(6 * 3600, Math.round(+b.sec || (Date.now() - M.t) / 1000)));
   return studyLock_(() => {
     const ss = studySS_();
@@ -1008,19 +1081,21 @@ function studyMockSubmit_(email, b) {
     const qMap = {}, chMap = {};
     studyTab_(ss, '題目').rows.map(studyQ_).forEach(q => { qMap[q.id] = q; });
     studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
-    const items = M.ids.map(id => qMap[id]).filter(Boolean);
-    const R = studyMockScore_(items, answers, chMap);
+    const items = [];
+    M.ids.forEach((id, i) => { if (qMap[id]) items.push(Object.assign({}, qMap[id], { zone: M.z && M.z[i] ? '考古題' : '新題' })); });
+    const R = studyMockScore_(items, answers, chMap, conf);
     const now = studyNow_();
     const per = Math.round(used / Math.max(1, items.length));
     const logRows = R.rows.map(r => [now, email, r.id, '模考', r.choice, r.correct ? '對' : '錯', per]);
     const A = ss.getSheetByName('作答');
     A.getRange(A.getLastRow() + 1, 1, logRows.length, logRows[0].length).setValues(logRows);
     const topicStr = JSON.stringify(R.topics.reduce((o, t) => { o[t.topic] = t.score; return o; }, {}));
-    ss.getSheetByName('模考').appendRow([now, email, R.n, R.score, topicStr, used]);
+    const extra = JSON.stringify({ zones: R.zones, conf: R.conf, guess: R.guess, year: M.year || '' });
+    ss.getSheetByName('模考').appendRow([now, email, R.n, R.score, topicStr, used, M.mode || 'quiz', extra]);
     studySaveStates_(ss, email, R.rows, today);
     C.remove('study:mock:' + b.mid);
-    return { score: R.score, n: R.n, ok: R.ok, used: used, topics: R.topics,
-      review: items.map((q, i) => Object.assign(studyItem_(q, chMap), { choice: R.rows[i].choice, correct: R.rows[i].correct })) };
+    return { mode: M.mode || 'quiz', year: M.year || '', score: R.score, raw: R.raw, max: R.max, n: R.n, ok: R.ok, wrong: R.wrong, skip: R.skip, used: used, topics: R.topics, zones: R.zones, conf: R.conf, guess: R.guess,
+      review: items.map((q, i) => Object.assign(studyItem_(q, chMap), { choice: R.rows[i].choice, correct: R.rows[i].correct, skipped: R.rows[i].skipped, conf: R.rows[i].conf, zone: q.zone, no: q.no })) };
   });
 }
 

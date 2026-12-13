@@ -278,13 +278,23 @@ t('模考抽題：近 7 天做過的不出、可限主題、不重複', () => {
   assert.strictEqual(r.length, 20); assert.ok(r.every(q => q.ch === 2));
 });
 
-t('模考計分：總分、各主題、未作答算錯', () => {
-  const q = (id, ch, ans) => ({ id, ch, ans, topic: '' });
-  const R = plain(S.studyMockScore_([q('x1', 1, 'A'), q('x2', 1, 'B'), q('x3', 2, 'C'), q('x4', 2, 'D')], { x1: 'a', x2: 'C', x3: 'C' }, { 1: { topic: '結石' }, 2: { topic: 'BPH' } }));
-  assert.strictEqual(R.score, 50); assert.strictEqual(R.ok, 2);
-  assert.deepStrictEqual(R.topics.map(t => [t.topic, t.score]), [['結石', 50], ['BPH', 50]]);
-  assert.deepStrictEqual(R.rows.map(r => r.correct), [true, false, true, false]);
-  assert.strictEqual(R.rows[3].choice, '');
+t('模考計分（正式規則）：答對 +2/3、新題區錯 −1/3、考古題區錯 −2/3、不作答 0；分區與信心分析', () => {
+  const q = (id, ch, ans, zone) => ({ id, ch, ans, zone, topic: '' });
+  const items = [q('x1', 1, 'A', '新題'), q('x2', 1, 'B', '新題'), q('x3', 2, 'C', '考古題'), q('x4', 2, 'D', '考古題'), q('x5', 2, 'A', '考古題'), q('x6', 1, 'A', '新題')];
+  const R = plain(S.studyMockScore_(items, { x1: 'a', x2: 'C', x3: 'A', x5: 'A', x6: 'B' }, { 1: { topic: '結石' }, 2: { topic: '感染' } }, { x1: 'sure', x2: 'guess', x3: 'two', x5: 'sure' }));
+  // x1 對 +2/3、x2 錯 −1/3、x3 錯 −2/3（考古題）、x4 不作答、x5 對 +2/3、x6 錯 −1/3 → 2/3 − 1/3 − 2/3 + 2/3 − 1/3 = 0
+  assert.deepStrictEqual([R.ok, R.wrong, R.skip, R.raw, R.max, R.score], [2, 3, 1, 0, 4, 0]);
+  assert.deepStrictEqual(R.zones.new, { n: 3, ok: 1, wrong: 2, skip: 0, pts: 0, max: 2 });
+  assert.deepStrictEqual(R.zones.old, { n: 3, ok: 1, wrong: 1, skip: 1, pts: 0, max: 2 });
+  assert.deepStrictEqual(R.topics.map(t => [t.topic, t.ok, t.n]), [['結石', 1, 3], ['感染', 1, 3]]);
+  assert.deepStrictEqual(R.rows.map(r => [r.correct, r.skipped]), [[true, false], [false, false], [false, false], [false, true], [true, false], [false, false]]);
+  assert.deepStrictEqual(R.conf.map(c => [c.key, c.n, c.ok, c.acc]), [['sure', 2, 2, 100], ['two', 1, 0, 0], ['guess', 1, 0, 0], ['', 1, 0, 0]], '沒標的算「沒標」，沒作答的不算');
+  // 猜的那題（x2）錯了 −1/3：不答的話 raw 從 0 變 1/3，百分制 +8.3
+  assert.deepStrictEqual([R.guess.n, R.guess.pts, R.guess.scoreIfSkipped, R.guess.delta], [1, -0.3, 8.3, 8.3]);
+  // 150 題全對 = 100 分
+  const all = Array.from({ length: 150 }, (_, i) => q('a' + i, 1, 'A', i < 120 ? '新題' : '考古題'));
+  const A = {}; all.forEach(x => { A[x.id] = 'A'; });
+  assert.strictEqual(S.studyMockScore_(all, A, {}, {}).score, 100);
 });
 
 t('模考 API：不給答案、交卷寫模考與作答、答錯歸 1 盒、不能交兩次', () => {
@@ -293,17 +303,17 @@ t('模考 API：不給答案、交卷寫模考與作答、答錯歸 1 盒、不�
   for (let i = 1; i <= 8; i++) M.sheets['題目'].data.push([`ch97-m${i}`, 'mcq', 97, 'Ureteral', '', `第 ${i} 題`, JSON.stringify(['a', 'b', 'c']), 'B', '解析' + i, i, 'Campbell', '2026-12-01', '啟用', '']);
   M.sheets['狀態'].data.push(['r3@example.com', 'ch97-m1', 5, '2027-01-01', 4, 4]);
   M.sheets['作答'].data.push(['2026-11-30 08:00:00', 'r3@example.com', 'ch97-m2', '每日', 'B', '對', 5], ['2026-11-20 08:00:00', 'r3@example.com', 'ch97-m3', '每日', 'B', '對', 5]);
-  const st = M.api('me', 'mock', { n: 50 });
+  const st = M.api('me', 'mock', { n: 50, mode: 'quiz' });
   assert.strictEqual(st.n, 7, '近 7 天做過的 m2 不出、m3 超過 7 天可以出'); assert.strictEqual(st.want, 50); assert.strictEqual(st.sec, 60); assert.strictEqual(st.limit, 420);
   assert.ok(st.items.every(x => !('ans' in x) && !('exp' in x)), '題目不含答案與解析');
   const answers = { 'ch97-m1': 'A' };
   st.items.map(x => x.id).filter(id => id !== 'ch97-m1').forEach((id, i) => { if (i < 4) answers[id] = 'B'; else if (i < 5) answers[id] = 'A'; });
   const r = M.api('me', 'mockSubmit', { mid: st.mid, answers, sec: 300 });
-  assert.strictEqual(r.n, 7); assert.strictEqual(r.ok, 4); assert.strictEqual(r.score, 57); assert.strictEqual(r.used, 300);
+  assert.strictEqual(r.n, 7); assert.strictEqual(r.ok, 4); assert.strictEqual(r.skip, 1); assert.strictEqual(r.score, 42.9); assert.strictEqual(r.used, 300); assert.strictEqual(r.mode, 'quiz');
   assert.strictEqual(r.topics[0].topic, '結石');
   assert.ok(r.review.every(x => x.ans === 'B' && x.exp && 'correct' in x));
   const mk = M.sheets['模考'].data[1];
-  assert.deepStrictEqual([mk[1], mk[2], mk[3], mk[5]], ['r3@example.com', 7, 57, 300]); assert.deepStrictEqual(JSON.parse(mk[4]), { 結石: 57 });
+  assert.deepStrictEqual([mk[1], mk[2], mk[3], mk[5], mk[6]], ['r3@example.com', 7, 42.9, 300, 'quiz']); assert.deepStrictEqual(JSON.parse(mk[4]), { 結石: 57 }); assert.strictEqual(JSON.parse(mk[7]).zones.new.n, 7);
   const log = M.sheets['作答'].data.filter(x => x[3] === '模考');
   assert.strictEqual(log.length, 7); assert.strictEqual(log.filter(x => x[5] === '錯').length, 3);
   const s1 = M.sheets['狀態'].data.find(x => x[1] === 'ch97-m1');
@@ -314,7 +324,7 @@ t('模考 API：不給答案、交卷寫模考與作答、答錯歸 1 盒、不�
   const st2 = M.api('other', 'mock', {});
   assert.strictEqual(st2.n, 8, '別人不受影響');
   assert.throws(() => M.api('me', 'mockSubmit', { mid: st2.mid, answers: {} }), /找不到這次模考/, '別人的模考不能交');
-  assert.strictEqual(M.api('me', 'progress').mocks[0].score, 57, '進度分頁看得到');
+  assert.strictEqual(M.api('me', 'progress').mocks[0].score, 42.9, '進度分頁看得到');
 });
 
 // ---------- 口試（PR 7） ----------
@@ -502,6 +512,51 @@ t('進度：12 類雷達與預估得分、考古題掌握度（連續答對 2 �
   assert.deepStrictEqual([P.pastExam.total, P.pastExam.mastered, P.pastExam.tried, P.pastExam.pct], [3, 1, 2, 33], 'e1 最後兩次都對；e2 只對一次');
   assert.strictEqual(P.pastExam.target, 90); assert.ok(P.pastExam.left > 0);
   assert.strictEqual(P.exam.days > 0, true, '原本的考試倒數還在');
+});
+
+t('仿真模考：120 題照 12 類題數＋30 題考古題；真題重考照原順序、1–120 新題 121 起考古題', () => {
+  const mk = (id, topic, year, no, zone, seen) => S.studyQ_([id, 'mcq', '', '', topic, id, JSON.stringify(['a', 'b']), 'A', '', '', '', '', '啟用', '', year || '', no || '', zone || '', (seen || []).join(','), '']);
+  const qs = [];
+  S.STUDY_CATS.forEach((c, k) => { for (let i = 0; i < 20; i++) qs.push(mk(`n${k}-${i}`, c[0])); });
+  for (let i = 0; i < 40; i++) qs.push(mk('o' + i, '結石', '110', 121 + (i % 30), '考古題', i < 5 ? ['108', '110', '111'] : ['110']));
+  const P = Array.from(S.studySimPick_({ qs, ch: {}, recent: [] }));
+  assert.strictEqual(P.length, 150);
+  const nw = P.slice(0, 120), old = P.slice(120);
+  assert.ok(nw.every(q => q.zone === '新題') && old.every(q => q.zone === '考古題' && q.id[0] === 'o'));
+  S.STUDY_CATS.forEach((c, k) => assert.strictEqual(nw.filter(q => q.id.startsWith(`n${k}-`)).length, c[1], c[0] + ' 題數'));
+  assert.deepStrictEqual(nw.map(q => +q.id.slice(1).split('-')[0]).filter((v, i, a) => !i || v !== a[i - 1]), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], '照類別順序排');
+  // 近 7 天做過的不出
+  const P2 = Array.from(S.studySimPick_({ qs, ch: {}, recent: ['n0-0', 'n0-1', 'o0'] }));
+  assert.ok(!P2.some(q => ['n0-0', 'n0-1', 'o0'].indexOf(q.id) >= 0));
+  // 題庫太小：有幾題出幾題
+  assert.strictEqual(S.studySimPick_({ qs: qs.slice(0, 30), ch: {}, recent: [] }).length, 30);
+  // 真題重考
+  const ex = [mk('e3', '感染', '110', 3), mk('e130', '感染', '110', 130), mk('e1', '結石', '110', 1), mk('f1', '結石', '111', 1), mk('x', '結石', '', 0)];
+  const R = Array.from(S.studyRealPick_(ex, 110));
+  assert.deepStrictEqual(R.map(q => [q.id, q.zone]), [['e1', '新題'], ['e3', '新題'], ['e130', '考古題']]);
+});
+
+t('模考 API：仿真與真題重考的模式、年度清單、正式計分寫入模考分頁', () => {
+  const M = makeEnv();
+  M.studySetup();
+  const row = (id, year, no, ans, zone, topic) => [id, 'mcq', '', '', topic || '結石', id, JSON.stringify(['a', 'b', 'c']), ans, '', '', '考古題 ' + year, '2026-12-01', '啟用', '', year, no, zone, year, '否'];
+  [row('r1', '110', 1, 'A', '新題'), row('r2', '110', 2, 'B', '新題'), row('r3', '110', 121, 'C', '考古題'), row('s1', '111', 1, 'A', '新題')].forEach(r => M.sheets['題目'].data.push(r));
+  const info = M.api('me', 'mockInfo');
+  assert.deepStrictEqual(info.years, [{ year: '110', n: 3 }, { year: '111', n: 1 }]); assert.strictEqual(info.sec, 60);
+  assert.throws(() => M.api('me', 'mock', { mode: 'real', year: '105' }), /沒有 105 年/);
+  const st = M.api('me', 'mock', { mode: 'real', year: '110' });
+  assert.deepStrictEqual([st.mode, st.year, st.n, st.want, st.limit], ['real', '110', 3, 150, 180]);
+  assert.deepStrictEqual(st.items.map(x => [x.id, x.zone]), [['r1', '新題'], ['r2', '新題'], ['r3', '考古題']]);
+  assert.ok(st.items.every(x => !('ans' in x)));
+  const r = M.api('me', 'mockSubmit', { mid: st.mid, answers: { r1: 'A', r2: 'A', r3: 'A' }, conf: { r1: 'sure', r2: 'guess', r3: 'two' }, sec: 90 });
+  // 對 +2/3、新題錯 −1/3、考古題錯 −2/3 → 2/3 − 1/3 − 2/3 = −1/3；滿分 2 → −16.7 分
+  assert.deepStrictEqual([r.mode, r.year, r.raw, r.score, r.zones.new.pts, r.zones.old.pts], ['real', '110', -0.3, -16.7, 0.3, -0.7]);
+  assert.deepStrictEqual([r.guess.n, r.guess.delta], [1, 16.7]);
+  assert.deepStrictEqual(r.review.map(x => [x.zone, x.conf]), [['新題', 'sure'], ['新題', 'guess'], ['考古題', 'two']]);
+  const mk = M.sheets['模考'].data[1];
+  assert.deepStrictEqual([mk[3], mk[6], JSON.parse(mk[7]).year], [-16.7, 'real', '110']);
+  const st2 = M.api('me', 'mock', { mode: 'real', year: '110' });
+  assert.strictEqual(st2.n, 3, '真題重考不受近 7 天限制');
 });
 
 t('沒設 STUDY_SHEET_ID 給清楚的錯誤', () => {
