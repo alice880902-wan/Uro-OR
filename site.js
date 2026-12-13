@@ -11,6 +11,30 @@ const page=()=>SITE.page||location.pathname.split('/').pop()||'index.html';
 const title=()=>SITE.title||document.title;
 /* 樣式：安裝視窗 */
 try{const st=document.createElement('style');st.textContent='.imodal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:9999;padding:12px}.ibox{background:var(--card,#fff);color:var(--ink,#0f262b);border-radius:16px;max-width:420px;width:100%;padding:16px 18px;font-size:15px;line-height:1.6;box-shadow:0 10px 40px rgba(0,0,0,.3)}.ihead{display:flex;gap:12px;align-items:center;margin-bottom:8px}.ihead img{border-radius:11px}.ibox ol{padding-left:22px;margin:8px 0}.ibox li{margin:4px 0}.ik{display:inline-block;border:1px solid var(--line,#ccc);border-radius:6px;padding:0 6px;font-weight:700}.inote{color:var(--mut,#587076);font-size:13px;margin:4px 0}.ishare{border-top:1px solid var(--line,#ddd);margin-top:10px;padding-top:10px}.ishare input{width:100%;font-size:13px;margin:4px 0}.ibtn{border:1px solid var(--line,#ccc);background:var(--card,#fff);color:inherit;border-radius:10px;padding:8px 14px;font:inherit;min-height:40px;margin:4px 6px 0 0;cursor:pointer}.ibtn.p{background:var(--scrub,#0b5563);color:#fff;border-color:var(--scrub,#0b5563)}@media(min-width:700px){.imodal{align-items:center}}';(document.head||document.documentElement).appendChild(st)}catch(e){}
+/* ===== 介面共用（手機與電腦）=====
+   手機（≤700px）：標題列的「分享」「加到主畫面」只留圖示、標題字小一點、副標題只佔一行，內容不會被標題列擠到下面；
+   輸入框字 16px（iPhone 點輸入框不會自動放大）；調度板的人員名冊、常用連結連結省略（科務入口就有）。
+   分頁列：可以左右滑時右邊淡出提示，目前分頁不在畫面內時自動捲過去；不顯示捲軸。鍵盤操作有清楚的焦點框。 */
+try{const st=document.createElement('style');st.textContent=`
+:focus-visible{outline:2px solid #2f80ed;outline-offset:2px}
+.tabs{scrollbar-width:none;scroll-behavior:smooth}.tabs::-webkit-scrollbar{display:none}
+@media (max-width:700px){
+ header h1{font-size:23px!important;line-height:1.15!important}
+ header #sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:calc(100vw - 32px)}
+ header [data-share],header [data-inst]{font-size:0!important;padding:4px 11px!important;min-height:34px;display:inline-flex!important;align-items:center;justify-content:center;gap:0!important}
+ header [data-share]::before{content:'🔗';font-size:17px}
+ header [data-inst]::before{content:'📲';font-size:17px}
+ input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px!important}
+ .hub a[href="hub.html#people"],.hub a[href="hub.html#links"]{display:none!important}
+ .tabs.tabs-more::after{content:'';position:sticky;right:0;flex:none;width:32px;margin-left:-32px;pointer-events:none;background:linear-gradient(to right,transparent,var(--scrub,#0b5563))}
+}`;(document.head||document.documentElement).appendChild(st)}catch(e){}
+let tabsT=0;
+function tabsFix(){document.querySelectorAll('.tabs').forEach(t=>{const upd=()=>t.classList.toggle('tabs-more',t.scrollLeft+t.clientWidth<t.scrollWidth-6);
+ if(!t.__tf){t.__tf=1;t.addEventListener('scroll',upd,{passive:true})}
+ const a=t.querySelector('[aria-current=page],[aria-selected=true]');
+ if(a&&t.scrollWidth>t.clientWidth){const L=a.offsetLeft-t.offsetLeft,R=L+a.offsetWidth;if(L<t.scrollLeft||R>t.scrollLeft+t.clientWidth)t.scrollLeft=Math.max(0,L-24)}
+ upd()})}
+try{new MutationObserver(()=>{clearTimeout(tabsT);tabsT=setTimeout(tabsFix,60)}).observe(document.documentElement,{childList:true,subtree:true});addEventListener('resize',()=>{clearTimeout(tabsT);tabsT=setTimeout(tabsFix,120)})}catch(e){}
 /* 提示訊息與複製（頁面直接呼叫 toast()、copyText()） */
 window.toast=function(t){const d=document.createElement('div');d.textContent=t;d.setAttribute('role','status');d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0f262b;color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;z-index:10000;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center';document.body.appendChild(d);setTimeout(()=>d.remove(),2600)};
 window.copyText=async function(t){try{await navigator.clipboard.writeText(t);return true}catch(e){const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(x){}a.remove();return ok}};
