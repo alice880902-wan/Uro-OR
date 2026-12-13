@@ -706,6 +706,13 @@ function writeNotes_(job, ctxs, sp) {
       ensurePages_(job, s, ctxs);
       saveJob_(sp, job);
     }
+    // 舊筆記太簡略、決定重做：先備份、清掉舊內容
+    if (book && s.redo && !s.redoReady) {
+      if (elapsed_() > MAX_RUN_MS) return false;
+      if (!redoPrepare_(job, s, ctxs, sp)) { Logger.log(`${label} 時間到，備份與清除下次接續。`); return false; }
+      s.redoReady = true;
+      saveJob_(sp, job);
+    }
     while (s.next < s.tasks.length) {
       if (elapsed_() > MAX_RUN_MS) { Logger.log(`${label} 時間到，已存進度（${s.next}/${s.tasks.length}），下次接續。`); return false; }
       const task = s.tasks[s.next];
@@ -728,7 +735,9 @@ function writeNotes_(job, ctxs, sp) {
     if (book && s.enhance && !s.enhDone) {
       if (elapsed_() > MAX_RUN_MS) return false;
       Logger.log(`${label} 補強既有筆記…`);
-      if (!enhanceStep_(job, s, ctxs, sp)) { Logger.log(`${label} 時間到，補強下次接續。`); return false; }
+      const r = enhanceStep_(job, s, ctxs, sp);
+      if (r === 'redo') { saveJob_(sp, job); continue; }   // 舊筆記太簡略：同一章重新從頭做
+      if (!r) { Logger.log(`${label} 時間到，補強下次接續。`); return false; }
       s.enhDone = true;
       saveJob_(sp, job);
     }

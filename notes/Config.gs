@@ -93,6 +93,9 @@ const CONFIG = {
                                    // 'skip' 整份略過；'append' 新筆記接在後面；'quiz' 一律只補考點卡
   BOOK_FINISHED_MIN_HIGHLIGHTS: 3, // 'auto'：螢光筆（任何底色）幾段以上算人工整理過
   BOOK_ENHANCE_FIX_MARKDOWN: true, // 'auto' 補強時，把 NotebookLM 複製過來沒變粗體的 **字** 改成真的粗體
+  BOOK_REDO_SIMPLIFIED: true,      // 'auto' 草稿：舊筆記的 Key Points 或原文粗體涵蓋率低於 BOOK_REDO_MIN_COVERAGE＝過度簡略 →
+                                   //   舊內容備份到章節頁裡的「📦【備份】」子頁，整章重做完整筆記（false＝一律只補強）
+  BOOK_REDO_MIN_COVERAGE: 0.6,     // 涵蓋率門檻（0.6＝原文 Key Points 與粗體都要有六成以上寫在舊筆記裡，才只補強）
   BOOK_QUIZ_BATCH: 5,              // 'quiz'／'auto' 模式每天最多補做幾份舊章節（避免 Gemini 額度用完；做滿了 PDF 留到明天）
   BOOK_CHAPTER_TITLE: 'Ch {{N}} : {{TITLE}}',   // 新建章節分頁的標題格式（和 Campbell Urology 現有分頁一致）
   BOOK_IMAGES: true,               // 自動貼圖：有 BOOK_IMAGE_FOLDER_ID 就用裡面事先拆好的圖（p8_img0.jpeg），否則從 PDF 拆內嵌的 JPEG

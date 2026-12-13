@@ -749,6 +749,19 @@ function planInsertions_(flat, pageId, an) {
   return { groups: order.map(a => ({ after: a, blocks: groups[a] })), leftover: leftover, kpPlaced: kpPlaced, hasKP: kpIdx >= 0 };
 }
 
+// 舊筆記涵蓋率：Key Points（AI 說漏掉、而且頁面文字裡也找不到的才算漏）與原文粗體
+function enhanceCoverage_(an, pageText) {
+  const text = normHeading_(pageText || '');
+  const kpTotal = +an.kpTotal || 0;
+  const kpMiss = (an.kpMissing || []).filter(k => { const p = normHeading_(k).slice(0, 24); return !(p && text.indexOf(p) >= 0); }).length;
+  const kpHad = Math.max(0, kpTotal - kpMiss);
+  const boldTotal = +an.boldTotal || 0;
+  const boldHad = (an.bold || []).length;
+  const kp = kpTotal ? kpHad / kpTotal : 1;
+  const bold = boldTotal ? boldHad / boldTotal : 1;
+  return { kp: kp, bold: bold, min: Math.min(kp, bold), kpTotal: kpTotal, kpHad: kpHad, boldTotal: boldTotal, boldHad: boldHad };
+}
+
 // 頁面最後：完整性檢查（原文粗體、Key Points 各補了多少）、放不進小節的粗體、漏做的表格、可能和原文不一致的地方（只列出來請人核對，不自動改字）
 function enhanceSupplementBlocks_(an, leftover, stat) {
   const tbls = (an.tables || []).filter(t => t && Array.isArray(t.rows) && t.rows.length >= 2);

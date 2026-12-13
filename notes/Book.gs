@@ -662,6 +662,22 @@ function enhanceStep_(job, s, ctxs, sp) {
   const an = enhanceAnalysis_File_(job, s, ctxs);
   saveJob_(sp, job);
   if (!an) return false;
+  // 舊筆記過度簡略（Key Points 或原文粗體涵蓋率太低）：不補強，改成備份後重做
+  if (CONFIG.BOOK_REDO_SIMPLIFIED !== false && !s.lite && !s.redoChecked) {
+    s.redoChecked = true;
+    useTarget_(ctxs[0].t);
+    const cv = enhanceCoverage_(an, listAllBlocks_(s.pages[ctxs[0].t.key].id).map(b => rtPlain_(b.rt)).join('\n'));
+    const min = CONFIG.BOOK_REDO_MIN_COVERAGE == null ? 0.6 : CONFIG.BOOK_REDO_MIN_COVERAGE;
+    const pct = x => Math.round(x * 100) + '%';
+    Logger.log(`舊筆記涵蓋率：Key Points ${cv.kpHad}/${cv.kpTotal}（${pct(cv.kp)}）、原文粗體 ${cv.boldHad}/${cv.boldTotal}（${pct(cv.bold)}）`);
+    if (cv.min < min) {
+      Logger.log(`低於 ${pct(min)}，舊筆記過度簡略：備份到頁面裡的「📦【備份】」子頁後，整章重做完整筆記。`);
+      Object.assign(s, { enhance: false, redo: true, next: 0, kp: false, quiz: false, redoStat: cv });
+      saveJob_(sp, job);
+      return 'redo';
+    }
+    saveJob_(sp, job);
+  }
   const idx = readImageIndex_(job);
   s.enh = s.enh || {};
   s.enhStat = s.enhStat || {};
@@ -729,6 +745,72 @@ function enhanceStep_(job, s, ctxs, sp) {
   }
   useTarget_(ctxs[0].t);
   return true;
+}
+
+// ---------- 舊筆記過度簡略 → 備份後重做（BOOK_REDO_SIMPLIFIED） ----------
+// 補強分析後算涵蓋率：Key Points 框格有幾點在筆記裡、原文粗體有幾個在筆記裡；任一個低於 BOOK_REDO_MIN_COVERAGE 就重做
+// 重做：舊內容完整複製到章節頁裡的子頁「📦【備份】重做前的舊筆記」（在頁面最上面），再刪掉舊內容，照新章節寫完整筆記
+// 備份完成前不刪任何東西：複製時標題是「（備份中）」，做完才改名；中斷時半成品丟掉重做
+
+function redoPrepare_(job, s, ctxs, sp) {
+  s.redoDone = s.redoDone || {};
+  const day = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
+  for (let i = 0; i < ctxs.length; i++) {
+    const c = ctxs[i];
+    const k = c.t.key;
+    const pg = s.pages[k];
+    if (!pg || s.off[k] || s.redoDone[k]) continue;
+    useTarget_(c.t);
+    try {
+      let top = listTopBlocks_(pg.id);
+      const titleOf = b => (b.type === 'child_page' && b.child_page && b.child_page.title) || '';
+      top.filter(b => /【備份】/.test(titleOf(b)) && /備份中/.test(titleOf(b))).forEach(b => {   // 上次沒做完的備份
+        notion_('patch', `/pages/${b.id}`, { archived: true });
+      });
+      let backup = top.find(b => /【備份】/.test(titleOf(b)) && !/備份中/.test(titleOf(b)));
+      if (!backup) {
+        if (elapsed_() > MAX_RUN_MS) { useTarget_(ctxs[0].t); return false; }
+        const blocks = fetchBlocksRecursive_(pg.id, 0)
+          .filter(b => b.type !== 'child_page' && b.type !== 'child_database')
+          .map(b => cloneBlock_(b, 0)).filter(Boolean);
+        const batches = batchBlocks_(blocks);
+        const title = `【備份】重做前的舊筆記（${day}）`;
+        const page = notion_('post', '/pages', { parent: { page_id: pg.id }, icon: { type: 'emoji', emoji: '📦' },
+          properties: { title: { title: [{ text: { content: title + '（備份中）' } }] } }, children: batches[0] || [] });
+        batches.slice(1).forEach(b => appendBlocks_(page.id, b));
+        notion_('patch', `/pages/${page.id}`, { properties: { title: { title: [{ text: { content: title } }] } } });
+        Logger.log(`「${c.t.label}」舊筆記已備份（${blocks.length} 個區塊）到子頁「${title}」。`);
+        backup = { id: page.id };
+        top = listTopBlocks_(pg.id);
+      }
+      // 刪掉舊內容：備份子頁與其他子頁、資料庫都不動
+      for (const b of top) {
+        if (b.type === 'child_page' || b.type === 'child_database') continue;
+        if (elapsed_() > MAX_RUN_MS) { useTarget_(ctxs[0].t); saveJob_(sp, job); return false; }
+        notion_('delete', `/blocks/${b.id}`);
+      }
+      s.redoDone[k] = 1;
+      saveJob_(sp, job);
+    } catch (e) {
+      if (i === 0) throw e;
+      s.off[k] = 1;
+      targetAlert_(c.t, e);
+    }
+  }
+  useTarget_(ctxs[0].t);
+  return true;
+}
+
+function listTopBlocks_(pageId) {
+  const out = [];
+  let cursor = '';
+  for (let n = 0; n < 30; n++) {
+    const j = notion_('get', `/blocks/${pageId}/children?page_size=100${cursor ? '&start_cursor=' + cursor : ''}`);
+    (j.results || []).forEach(b => { if (!b.archived && !b.in_trash) out.push(b); });
+    if (!j.has_more || !j.next_cursor) break;
+    cursor = j.next_cursor;
+  }
+  return out;
 }
 
 // ---------- ⑦ 考點卡 ----------
