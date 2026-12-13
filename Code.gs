@@ -911,6 +911,14 @@ function icsFeed_(me,withR){
     else if(src==='a'){const x=(MC.items||[]).find(y=>y&&y.d===d&&k30(y.title)===id);o=x?{title:x.title,date:x.d,end:x.end,time:x.t,tend:x.tend,place:x.place}:{title:id,date:d}}
     else o={title:id,date:d};
     if(o&&o.title&&o.date)out.push(Object.assign(o,{uid:k}))});
+  /* 自己是報告人員的也放進來（行事曆選的 who；匯入的還沒選過，就用 AI 讀到的名字對全名／簡稱／英文名） */
+  if(me&&P){const W=C.who||{},nm=[P.full,P.n].filter(Boolean),en=String(P.en||'').split(/[,，、\/]/).map(s=>s.trim().toLowerCase()).filter(Boolean);
+    const hit=t=>String(t||'').split(/[、,，\/／\s]+/).map(s=>s.replace(/^@/,'').trim()).some(s=>s&&(nm.includes(s)||en.includes(s.toLowerCase())));
+    const push=(uid,o)=>{if(!out.some(x=>x.uid===uid)&&o.date>=from&&o.date<=to)out.push(Object.assign(o,{uid,title:'🎤 '+o.title}))};
+    (C.events||[]).forEach(x=>{if(x&&!x.del&&(x.who||[]).includes(me))push('e:'+x.id+'@'+x.date,{title:x.title,date:x.date,end:x.end,time:x.time,tend:x.tend,place:x.place,note:'報告：'+nm[0]})});
+    (MC.items||[]).forEach(x=>{if(!x||!x.d||!x.title)return;const k='a:'+k30(x.title)+'@'+x.d,w=W[k];if(Array.isArray(w)?w.includes(me):hit(x.who))push(k,{title:x.title,date:x.d,end:x.end,time:x.t,tend:x.tend,place:x.place,note:'報告：'+nm[0]})});
+    Object.keys(W).forEach(k=>{if(!/^[ogr]:/.test(k)||!(W[k]||[]).includes(me))return;const at=k.lastIndexOf('@'),d=k.slice(at+1),id=k.slice(2,at);
+      const r=k[0]==='r'?(C.rules||ICS_DEF_RULES).find(y=>y&&y.id===id):null;push(k,r?{title:r.title,date:d,time:r.time,tend:r.tend,place:r.place}:{title:id,date:d})})}
   if(withR){const C2=C.skip||{},hit=(r,d)=>{const w=D(d).getUTCDay();if(w!==+r.dow||(r.from&&d<r.from)||(r.until&&d>r.until))return false;if(r.freq==='w')return true;
       if(r.freq==='2w')return((Math.round((D(d)-D(r.from||'2026-01-04'))/864e5)/7)%2+2)%2===0;if(r.freq==='ml')return add(d,7).slice(5,7)!==d.slice(5,7);return Math.ceil(+d.slice(8)/7)===+String(r.freq).slice(1)};
     (C.rules||ICS_DEF_RULES).filter(r=>r&&!r.del&&r.on!==false&&(r.cat==='mtg'||r.cat==='cc')).forEach(r=>{for(let d=add(today,-14);d<=add(today,120);d=add(d,1))if(hit(r,d)&&!C2[r.id+'@'+d]&&!out.some(o=>o.uid==='r:'+r.id+'@'+d))out.push({title:r.title,date:d,time:r.time,tend:r.tend,place:r.place,uid:'r:'+r.id+'@'+d})})}
