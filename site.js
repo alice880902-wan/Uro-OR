@@ -14,7 +14,7 @@ try{const st=document.createElement('style');st.textContent='.imodal{position:fi
 /* ===== 介面共用（手機與電腦）=====
    手機（≤700px）：標題列的「分享」「加到主畫面」只留圖示、標題字小一點、副標題只佔一行，內容不會被標題列擠到下面；
    輸入框字 16px（iPhone 點輸入框不會自動放大）；調度板的人員名冊、常用連結連結省略（科務入口就有）。
-   分頁列：可以左右滑時右邊淡出提示，目前分頁不在畫面內時自動捲過去；不顯示捲軸。鍵盤操作有清楚的焦點框。 */
+   分頁列：手機上固定在畫面最下面（底部導覽列）；可以左右滑時右邊淡出提示，目前分頁不在畫面內時自動捲過去；不顯示捲軸。鍵盤操作有清楚的焦點框。 */
 try{const st=document.createElement('style');st.textContent=`
 :focus-visible{outline:2px solid #2f80ed;outline-offset:2px}
 .tabs{scrollbar-width:none;scroll-behavior:smooth}.tabs::-webkit-scrollbar{display:none}
@@ -26,6 +26,13 @@ try{const st=document.createElement('style');st.textContent=`
  header [data-inst]::before{content:'📲';font-size:17px}
  input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px!important}
  .hub a[href="hub.html#people"],.hub a[href="hub.html#links"]{display:none!important}
+ /* 底部導覽列：分頁列固定在畫面最下面（像一般 App），單手拇指就按得到，捲到下面也不用回頂端換頁 */
+ header{padding-bottom:12px!important}
+ header .tabs{position:fixed!important;left:0;right:0;bottom:0;z-index:900;margin:0!important;max-width:none!important;background:var(--scrub,#0b5563);padding:5px 6px calc(5px + env(safe-area-inset-bottom))!important;gap:2px!important;box-shadow:0 -2px 14px rgba(0,0,0,.2)}
+ header .tabs a,header .tabs button{border-radius:10px!important;padding:8px 12px!important;min-height:42px;font-size:14px!important;display:inline-flex!important;align-items:center}
+ header .tabs .sep{margin:8px 4px!important}
+ body{padding-bottom:calc(66px + env(safe-area-inset-bottom))!important}
+ .ertoast{bottom:calc(76px + env(safe-area-inset-bottom))!important}
  .tabs.tabs-more::after{content:'';position:sticky;right:0;flex:none;width:32px;margin-left:-32px;pointer-events:none;background:linear-gradient(to right,transparent,var(--scrub,#0b5563))}
 }`;(document.head||document.documentElement).appendChild(st)}catch(e){}
 let tabsT=0;
@@ -36,7 +43,7 @@ function tabsFix(){document.querySelectorAll('.tabs').forEach(t=>{const upd=()=>
  upd()})}
 try{new MutationObserver(()=>{clearTimeout(tabsT);tabsT=setTimeout(tabsFix,60)}).observe(document.documentElement,{childList:true,subtree:true});addEventListener('resize',()=>{clearTimeout(tabsT);tabsT=setTimeout(tabsFix,120)})}catch(e){}
 /* 提示訊息與複製（頁面直接呼叫 toast()、copyText()） */
-window.toast=function(t){const d=document.createElement('div');d.textContent=t;d.setAttribute('role','status');d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0f262b;color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;z-index:10000;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center';document.body.appendChild(d);setTimeout(()=>d.remove(),2600)};
+window.toast=function(t){const d=document.createElement('div');d.textContent=t;d.setAttribute('role','status');d.style.cssText='position:fixed;left:50%;bottom:'+(matchMedia('(max-width:700px)').matches?'calc(80px + env(safe-area-inset-bottom))':'24px')+';transform:translateX(-50%);background:#0f262b;color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;z-index:10000;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center';document.body.appendChild(d);setTimeout(()=>d.remove(),2600)};
 window.copyText=async function(t){try{await navigator.clipboard.writeText(t);return true}catch(e){const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(x){}a.remove();return ok}};
 /* ===== 📲 加到主畫面 ===== */
 let bip=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();bip=e});
