@@ -526,16 +526,30 @@ function formDialog(){const f=form;
 
 /* ---------- 同步到 Google 日曆：個人訂閱網址（Apps Script ?action=ics&me=人員id，只列自己回覆「✓ 參加」的；r=1 加每週晨會、癌症討論會） ---------- */
 const feedUrl=()=>gs.url+(gs.url.includes('?')?'&':'?')+'action=ics&me='+encodeURIComponent(me)+(gR?'&r=1':'')+(gs.token?'&token='+encodeURIComponent(gs.token):'');
-function gsyncDialog(){const p=meP(),u=me?feedUrl():'',wc=u.replace(/^https:/,'webcal:');
+/* 預覽：網頁直接抓一次訂閱網址，看 Apps Script 有沒有回日曆、裡面有幾場（Google 日曆是空的時候用來判斷原因） */
+let gPrev={u:'',st:'',items:[],text:''};
+function gLoad(){if(!me)return;const u=feedUrl();if(gPrev.u===u&&gPrev.st)return;gPrev={u,st:'load',items:[],text:''};
+ fetch(u).then(r=>r.text()).then(t=>{if(!/BEGIN:VCALENDAR/.test(t))throw new Error(/"err"/.test(t)?t.slice(0,80):'不是日曆格式');
+  const items=t.split('BEGIN:VEVENT').slice(1).map(b=>{const g=k=>((b.match(new RegExp('\\n'+k+'[^:]*:(.*)'))||[])[1]||'').trim();const d=g('DTSTART').slice(0,8);return{title:g('SUMMARY').replace(/\\([,;\\])/g,'$1'),date:d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8)}}).filter(x=>x.title).sort((a,b)=>a.date<b.date?-1:1);
+  gPrev={u,st:'ok',items,text:t};if(gOpen)render()}).catch(e=>{gPrev={u,st:'err',items:[],text:String(e.message||e)};if(gOpen)render()})}
+function gPreview(){if(!me)return'';if(gPrev.u!==feedUrl()||!gPrev.st)return'';
+ if(gPrev.st==='load')return'<p class="note">檢查訂閱網址中…</p>';
+ if(gPrev.st==='err')return`<p class="note" style="color:var(--red)">⚠ 訂閱網址打不開或沒有回日曆（${esc(gPrev.text)}）。Apps Script 可能還沒更新到新版：到試算表選單按「🔄 程式更新」後再試。 <button class="btn s" data-act="gretry">重新檢查</button></p>`;
+ const up=gPrev.items.filter(x=>x.date>=today);
+ if(!up.length)return`<p class="note" style="color:var(--amber,#b45309)">⚠ 這份日曆<b>目前沒有任何活動</b>，所以 Google 日曆看起來是空的。日曆只放：你回覆「✓ 參加」的醫學會／Seminar、你要報告的場次，以及勾選的每週晨會、癌症討論會。先在活動回覆「✓ 參加」，或勾上面的「也放每週晨會」再重新訂閱。</p>`;
+ return`<p class="note">✓ 訂閱網址正常，接下來有 <b>${up.length}</b> 場：${up.slice(0,6).map(x=>`${md(x.date)} ${esc(x.title)}`).join('；')}${up.length>6?'…':''}</p>`}
+function gsyncDialog(){gLoad();const p=meP(),u=me?feedUrl():'',wc=u.replace(/^https:/,'webcal:');
  return `<div class="imodal" data-act="gclose"><div class="ibox" role="dialog" aria-label="同步到 Google 日曆"><div class="row" style="justify-content:space-between"><h2 style="margin:0">📅 同步到 Google 日曆</h2><button class="btn s" data-act="gclose" aria-label="關閉">✕</button></div>
  ${!me?'<p>先在右上角「我是」選自己，才會產生你個人的日曆。</p>':`
  <p style="margin-top:8px">訂閱後，<b>${esc(pname(p||{n:me}))}</b> 在行事曆回覆「✓ 參加」的會議（醫學會、Seminar）會自動出現在你的 Google 日曆，取消參加也會自動拿掉。每個人看到的只有自己的。</p>
  <label class="row" style="gap:6px;color:var(--ink)"><input type="checkbox" data-ch="gR" ${gR?'checked':''} style="min-height:0;width:auto;display:inline">也放每週晨會、癌症討論會（週二、週四 07:25）</label>
- <div class="row" style="margin:10px 0"><a class="btn p" href="https://calendar.google.com/calendar/r?cid=${encodeURIComponent(wc)}" target="_blank" rel="noopener">＋ 加到 Google 日曆</a><a class="btn" href="${esc(wc)}">iPhone／Mac 行事曆</a><button class="btn" data-act="gcopy">複製訂閱網址</button></div>
+ <div class="row" style="margin:10px 0"><a class="btn p" href="https://calendar.google.com/calendar/r?cid=${encodeURIComponent(wc)}" target="_blank" rel="noopener">＋ 加到 Google 日曆</a><a class="btn" href="${esc(wc)}">iPhone／Mac 行事曆</a><button class="btn" data-act="gcopy">複製訂閱網址</button>${gPrev.st==='ok'&&gPrev.u===u&&gPrev.items.length?'<button class="btn" data-act="gdl">⬇ 下載 .ics（一次匯入）</button>':''}</div>
  <input readonly value="${esc(u)}" style="width:100%;font-size:12px" onclick="this.select()">
+ ${gPreview()}
  <ol class="note" style="padding-left:20px;margin:10px 0 0"><li>按「加到 Google 日曆」後，在 Google 日曆按「新增」就完成（用電腦或手機瀏覽器開，Google 日曆 App 不能直接新增訂閱）。</li>
  <li>如果沒有跳出新增畫面：Google 日曆電腦版左邊「其他日曆 ＋」→「加入網址」→ 貼上上面的網址。</li>
  <li>手機 Google 日曆 App 若沒看到：設定 → 點「泌尿科行事曆」→ 打開「同步處理」。</li>
+ <li><b>加了但日曆是空的？</b>①看上面的檢查結果：0 場就是還沒有你參加或報告的活動；②Google 第一次抓可能要幾分鐘到幾小時；③Google 日曆左邊「其他日曆」裡的「泌尿科行事曆」要打勾才會顯示；④訂閱一直抓不到時，按「⬇ 下載 .ics」，再到 Google 日曆電腦版 設定 →「匯入與匯出」→ 匯入（一次性，之後的變更不會自動更新）。</li>
  <li>Google 日曆大約每 8～24 小時才更新一次，剛回覆的不會馬上出現；急的話用單場的「＋ Google 日曆」。改了「也放每週晨會」要重新訂閱一次。</li></ol>`}
  </div></div>`}
 
@@ -613,6 +627,8 @@ const upsert=(arr,x)=>{const i=arr.findIndex(y=>y.id===x.id);if(i>=0)arr[i]={...
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act;
  if(k==='close'||k==='fcancel'||k==='gclose'){if(e.target===b||b.tagName==='BUTTON'){if(k==='close')openKey='';else if(k==='gclose')gOpen=false;else form=null;render()}return}
  if(k==='gsync'){e.stopPropagation();gOpen=true;render();return}
+ if(k==='gretry'){e.stopPropagation();gPrev.st='';render();return}
+ if(k==='gdl'){e.stopPropagation();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([gPrev.text],{type:'text/calendar'}));a.download='泌尿科行事曆-'+(pname(meP()||{n:me}))+'.ics';a.click();return}
  if(k==='gcopy'){e.stopPropagation();copyText(feedUrl()).then(ok=>toast(ok?'✓ 已複製訂閱網址':'複製失敗，請手動選取網址'));return}
  e.stopPropagation();
  if(k==='edit'){edit=!edit;LS.set('calEdit',edit);if(!edit&&page()==='setup')location.hash='#month';render()}
