@@ -206,7 +206,7 @@ let S={people:null,cfg:null,mp:null,md:null,cal:null,cc:LS.get('cccache'),err:''
 let edit=!!LS.get('calEdit'),me=LS.get('calMe')||(window.AUTH?AUTH.prefs().me:'')||'',hideCats=LS.get('calHide')||[],noRoutine=!!LS.get('calNoRoutine');
 let cur=today,sel=today,openKey='',form=null,imp=null,gOpen=false,gR=!!LS.get('calGR');
 const page=()=>{const h=location.hash.slice(1);return ['month','week','list','att','setup'].includes(h)?h:'month'};
-const CAL=()=>{const c=S.cal||(S.cal={});c.events=c.events||[];if(!c.rules)c.rules=DEF_RULES.map(x=>({...x}));c.skip=c.skip||{};c.att=c.att||{};c.mcat=c.mcat||{};c.hideM=c.hideM||{};c.hideO=c.hideO||{};
+const CAL=()=>{const c=S.cal||(S.cal={});c.events=c.events||[];if(!c.rules)c.rules=DEF_RULES.map(x=>({...x}));c.skip=c.skip||{};c.att=c.att||{};c.mcat=c.mcat||{};c.hideM=c.hideM||{};c.hideO=c.hideO||{};c.who=c.who||{};
  /* 舊資料的預設例行還沒填時間地點 → 補上 */
  c.rules.forEach(r=>{const d=DEF_RULES.find(x=>x.id===r.id);if(d&&!r.time&&!r.place){r.time=d.time;r.place=d.place}});return c};
 
@@ -215,6 +215,12 @@ const ROLE_ORD='VSFRNP';   // 主治、Fellow、住院醫師、專科護理師�
 const lvN=p=>p.role==='R'?(p.lv==='CR'?9:+String(p.lv||'').replace(/\D/g,'')||0):0;
 const PPL=()=>((S.people&&S.people.people)||[]).filter(p=>p&&p.id&&p.on!==false).sort((a,b)=>ROLE_ORD.indexOf(a.role)-ROLE_ORD.indexOf(b.role)||lvN(b)-lvN(a)||String(a.n).localeCompare(String(b.n),'zh-Hant'));
 const pname=p=>p.full||p.n;
+/* 報告人員：單次活動存在 event.who（人員 id）；匯入的（行程表 PDF、貼上文字、截圖、議程）存在 calendar/events.who[場次鍵]；
+   還沒選過的，用 AI 讀到的名字（whoTxt：全名、簡稱、英文名／LINE 暱稱）對名冊 */
+const whoMatch=t=>{const L=PPL(),out=[];String(t||'').split(/[、,，\/／\s]+/).map(s=>s.replace(/^@/,'').replace(/(醫師|主任|部長|學長|學姐|總醫師)$/,'').trim()).filter(s=>s.length>=2).forEach(s=>{const lo=s.toLowerCase();
+  const p=L.find(x=>x.full===s||x.n===s)||L.find(x=>String(x.en||'').split(/[,，、\/]/).some(a=>a.trim().toLowerCase()===lo))||L.find(x=>x.full&&s.length>=2&&x.full.endsWith(s));if(p&&!out.includes(p.id))out.push(p.id)});return out};
+const presenters=o=>{if(!o)return{ids:[],auto:false};const v=o.src==='e'?o.who:CAL().who[o.key];if(Array.isArray(v))return{ids:v,auto:false};const ids=whoMatch(o.whoTxt);return{ids,auto:ids.length>0}};
+const pnames=ids=>ids.map(id=>{const p=PPL().find(x=>x.id===id);return p?pname(p):''}).filter(Boolean);
 const plv=p=>p.role==='R'?(p.lv||'R'):p.role==='F'?'Fellow':p.role==='NP'?(p.lv||'專師'):(p.lv||'主治');
 const GRP=[['VS','主治醫師'],['F','Fellow'],['R','住院醫師'],['NP','專科護理師']];
 /* 只有重要醫學會（學會／研討會，不含投稿截止）和 Seminar 要調查出席，其他活動不顯示出席 */
@@ -281,7 +287,7 @@ function occs(a,b,all){const C=CAL(),out=[];
    if(!near(r.rule.title,x.title))r.title=r.rule.title+'：'+[...(r.subT=r.subT||[]),x.title].join('、'),r.subT.push(x.title);return}
   if(out.some(o=>o.src!=='r'&&o.date===x.d&&near(o.title,x.title)))return;
   const cat=/醫學會|院際會議|投稿截止|報名|錄取/.test(x.kind||'')?'conf':x.kind==='課程'?'teach':(g=>g==='other'?'teach':g)(guessCat(x.title));
-  out.push({id:key,title:x.title,date:x.d,end:x.end||'',time:x.t||'',tend:x.tend||'',place:x.place||'',note:[x.who,x.note].filter(Boolean).join('；'),cat,aud:'all',key,src:'a',kind:x.kind,srcL:x.src||'',url:x.url||'',sk:x.sk,file:x.file||null,hidden:hid})});
+  out.push({id:key,title:x.title,date:x.d,end:x.end||'',time:x.t||'',tend:x.tend||'',place:x.place||'',note:x.note||'',whoTxt:x.who||'',cat,aud:'all',key,src:'a',kind:x.kind,srcL:x.src||'',url:x.url||'',sk:x.sk,file:x.file||null,hidden:hid})});
  /* Chart run 不預報，改成一週前在行事曆放一則提醒 */
  ((S.mc&&S.mc.items)||[]).forEach(x=>{if(!x||!x.d||!x.title||!/Chart run/i.test(x.title))return;const d=addD(x.d,-7);if(d>b||d<a)return;const key='a:提醒'+x.title.replace(/@/g,'').slice(0,26)+'@'+d;
   const hid=!!(C.hideO[key]||autoHidden(d,'提醒：下週 '+x.title));if(hid&&!all)return;
@@ -341,7 +347,7 @@ function evCard(o,opt){opt=opt||{};const p=meP(),inv=p&&invited(o).includes(p);
  return `<div class="ev${o.src==='o'||o.src==='g'?' ocr':''}" style="--c:${CC[o.cat]||'#888'}" data-act="open" data-k="${esc(o.key)}" role="button" tabindex="0">
   ${opt.noTime?'':`<div class="tm">${esc(tmTxt(o))||'<span class="note">—</span>'}</div>`}
   <div class="bd">${opt.noTime&&tmTxt(o)?`<span class="tm">${esc(tmTxt(o))}</span> `:''}<b>${esc(o.title)}</b> ${catChip(o.cat)}${o.end&&o.end>o.date?` <span class="note">${esc(dateTxt(o))}</span>`:''}
-   <div class="meta">${[o.place?'📍 '+esc(o.place):'',o.src==='r'?'🔁 例行':'',o.src==='m'?'🕣 晨會網站':'',o.src==='o'?'🔍 截圖辨識・待確認':'',o.src==='a'?'🤖 '+esc(o.kind||'行程表'):'',o.sub?'📋 '+o.sub.map(esc).join('、'):'',o.src==='g'?'🕣 議程提到・待確認':'',o.src==='l'?'🗓️ 調度板':'',o.pre?'🎤 晨會預報'+(o.preWho?'（'+esc(o.preWho)+'）':''):''].filter(Boolean).join('・')}</div>
+   <div class="meta">${[o.place?'📍 '+esc(o.place):'',o.src==='r'?'🔁 例行':'',o.src==='m'?'🕣 晨會網站':'',o.src==='o'?'🔍 截圖辨識・待確認':'',o.src==='a'?'🤖 '+esc(o.kind||'行程表'):'',o.sub?'📋 '+o.sub.map(esc).join('、'):'',o.src==='g'?'🕣 議程提到・待確認':'',o.src==='l'?'🗓️ 調度板':'',o.pre?'🎤 晨會預報'+(o.preWho?'（'+esc(o.preWho)+'）':''):'',(w=>w.length?'👤 '+esc(w.join('、')):'')(pnames(presenters(o).ids))].filter(Boolean).join('・')}</div>
    ${o.cat==='mtg'&&agendaOf(o.date).length&&!opt.noAgenda?`<div class="meta">議程 ${agendaOf(o.date).length} 項</div>`:''}</div>
   <div class="side">${cntHtml(o)}${inv?rsvp(o,p,true):''}</div></div>`}
 const catBar=()=>`<div class="cats">${CATS.map(([k,n,c])=>`<button class="cat ${hideCats.includes(k)?'off':''}" style="--c:${c}" data-act="cat" data-c="${k}" aria-pressed="${!hideCats.includes(k)}">${n}</button>`).join('')}</div>`;
@@ -466,7 +472,8 @@ function detailDialog(){const o=findOcc(openKey);if(!o){openKey='';return''}
  return `<div class="imodal" data-act="close"><div class="ibox" role="dialog" aria-label="${esc(o.title)}">
  <div class="row" style="justify-content:space-between;align-items:flex-start"><h2 style="margin:0">${esc(o.title)}</h2><button class="btn s" data-act="close" aria-label="關閉">✕</button></div>
  <div class="row" style="margin:4px 0 10px">${catChip(o.cat)}${o.hidden?' <span class="chip a">不顯示中</span>':''}</div>
- <dl class="dl"><dt>日期</dt><dd>${esc(dateTxt(o))} <span class="note">${until(o.date)}</span></dd>${tmTxt(o)?`<dt>時間</dt><dd>${esc(tmTxt(o))}</dd>`:''}${o.place?`<dt>地點</dt><dd>${esc(o.place)}</dd>`:''}${o.note?`<dt>備註</dt><dd>${esc(o.note)}</dd>`:''}${o.sub?`<dt>行程表</dt><dd>${o.sub.map(esc).join('<br>')}</dd>`:''}${o.file&&o.file.id?`<dt>附件</dt><dd><a href="https://drive.google.com/file/d/${encodeURIComponent(o.file.id)}/view" target="_blank" rel="noopener">📎 ${esc(o.file.name||'原始檔')} ↗</a>${/^image\//.test(o.file.mime||'')?`<br><img src="https://drive.google.com/thumbnail?id=${encodeURIComponent(o.file.id)}&sz=w800" alt="${esc(o.title)} 的圖片" loading="lazy" style="max-width:100%;margin-top:6px;border-radius:8px" onerror="this.remove()">`:''}</dd>`:''}${o.url?`<dt>官網</dt><dd><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.url.replace(/^https?:\/\//,'').slice(0,40))} ↗</a></dd>`:''}${srcTxt(o)?`<dt>來源</dt><dd class="note">${esc(srcTxt(o))}</dd>`:''}${needsAtt(o)?`<dt>對象</dt><dd>${esc((AUD.find(x=>x[0]===o.aud)||AUD[0])[1])}（${inv.length} 人）</dd>`:''}</dl>
+ <dl class="dl"><dt>日期</dt><dd>${esc(dateTxt(o))} <span class="note">${until(o.date)}</span></dd>${tmTxt(o)?`<dt>時間</dt><dd>${esc(tmTxt(o))}</dd>`:''}${o.place?`<dt>地點</dt><dd>${esc(o.place)}</dd>`:''}${(()=>{const pr=presenters(o),nm=pnames(pr.ids);return nm.length||o.whoTxt?`<dt>報告人員</dt><dd>${nm.length?esc(nm.join('、')):''}${pr.auto?' <span class="note">（依 AI 讀到的名字，未確認）</span>':''}${o.whoTxt&&!nm.length?esc(o.whoTxt)+' <span class="note">（名冊對不到）</span>':''}</dd>`:''})()}${o.note?`<dt>備註</dt><dd>${esc(o.note)}</dd>`:''}${o.sub?`<dt>行程表</dt><dd>${o.sub.map(esc).join('<br>')}</dd>`:''}${o.file&&o.file.id?`<dt>附件</dt><dd><a href="https://drive.google.com/file/d/${encodeURIComponent(o.file.id)}/view" target="_blank" rel="noopener">📎 ${esc(o.file.name||'原始檔')} ↗</a>${/^image\//.test(o.file.mime||'')?`<br><img src="https://drive.google.com/thumbnail?id=${encodeURIComponent(o.file.id)}&sz=w800" alt="${esc(o.title)} 的圖片" loading="lazy" style="max-width:100%;margin-top:6px;border-radius:8px" onerror="this.remove()">`:''}</dd>`:''}${o.url?`<dt>官網</dt><dd><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.url.replace(/^https?:\/\//,'').slice(0,40))} ↗</a></dd>`:''}${srcTxt(o)?`<dt>來源</dt><dd class="note">${esc(srcTxt(o))}</dd>`:''}${needsAtt(o)?`<dt>對象</dt><dd>${esc((AUD.find(x=>x[0]===o.aud)||AUD[0])[1])}（${inv.length} 人）</dd>`:''}</dl>
+ ${edit&&['e','a','o','g','r'].includes(o.src)?(()=>{const sel=presenters(o).ids;return `<details style="margin-top:8px" ${o.src==='a'&&presenters(o).auto?'open':''}><summary>👤 選擇報告人員${sel.length?'（'+sel.length+' 人）':''}</summary><div class="pick" id="whopick" style="margin-top:6px">${PPL().map(p=>`<label><input type="checkbox" value="${esc(p.id)}" ${sel.includes(p.id)?'checked':''}>${esc(pname(p))}</label>`).join('')}</div><div class="row" style="margin-top:6px"><button class="btn s p" data-act="whosave" data-k="${esc(o.key)}">儲存報告人員</button><button class="btn s" data-act="whoclear" data-k="${esc(o.key)}">清除</button></div></details>`})():''}
  ${ag.length?`<h3>晨會議程</h3><ol style="margin:0;padding-left:22px">${ag.slice(0,15).map(t=>`<li>${esc(t)}</li>`).join('')}</ol>`:''}
  <div class="row" style="margin-top:10px"><a class="btn s" href="${esc(gcal(o))}" target="_blank" rel="noopener">＋ Google 日曆</a><button class="btn s" data-act="ics1" data-k="${esc(o.key)}">⬇ .ics</button>
   ${edit&&o.src==='e'?`<button class="btn s" data-act="edit1" data-k="${esc(o.key)}">✏️ 編輯</button><button class="btn s d" data-act="del1" data-k="${esc(o.key)}">刪除</button>`:''}
@@ -590,7 +597,7 @@ async function savePlanM(mut){mut(MP());render();saving++;pendingM++;render();
  saving--;pendingM--;render()}
 /* 先改本機畫面，再讀最新的雲端資料、套用同一個修改後存回（避免蓋掉別人剛存的） */
 let pending=0;
-function prune(C){const lim=addD(today,-180);Object.keys(C.att).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim||!Object.keys(C.att[k]||{}).length)delete C.att[k]});Object.keys(C.skip).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim)delete C.skip[k]})}
+function prune(C){const lim=addD(today,-180);Object.keys(C.att).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim||!Object.keys(C.att[k]||{}).length)delete C.att[k]});Object.keys(C.skip).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim)delete C.skip[k]});Object.keys(C.who||{}).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim)delete C.who[k]})}
 async function saveCal(mut){mut(CAL());render();saving++;pending++;render();
  try{let fresh=null;try{fresh=await get(KEY)}catch(e){}if(fresh){S.cal=fresh;mut(CAL())}const C=CAL();prune(C);C.ts=Date.now();await set(KEY,C);syncPing(KEY)}catch(e){alert('儲存失敗，請稍後再試')}
  saving--;pending--;render()}
@@ -626,7 +633,9 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  else if(k==='redit'){const r=CAL().rules.find(x=>x.id===b.dataset.id);if(r){form={...r,kind:'rule',date:r.from||today};openKey='';render()}}
  else if(k==='rdel'){const id=form&&form.id;if(id&&confirm('刪除這個例行會議？（過去的出席紀錄也會看不到）')){form=null;saveCal(C=>{const r=C.rules.find(x=>x.id===id);if(r){r.del=true;r.ts=Date.now()}})}}
  else if(k==='skip'){const kk=b.dataset.k,id=kk.slice(2);if(confirm('這次取消（不開）？')){openKey='';saveCal(C=>{C.skip[id]=1})}}
- else if(k==='ocrok'){const o=findOcc(b.dataset.k);if(o){form={kind:'event',title:o.title,cat:o.cat,date:o.date,end:o.end,time:o.time,place:o.place,aud:'all',note:'',pre:o.src==='g'&&/預報/.test(o.note)};openKey='';render()}}
+ else if(k==='ocrok'){const o=findOcc(b.dataset.k);if(o){form={kind:'event',title:o.title,cat:o.cat,date:o.date,end:o.end,time:o.time,place:o.place,aud:'all',note:o.note||'',who:presenters(o).ids,pre:o.src==='g'&&/預報/.test(o.note)};openKey='';render()}}
+ else if(k==='whosave'||k==='whoclear'){const o=findOcc(b.dataset.k);if(!o)return;const ids=k==='whoclear'?[]:[...document.querySelectorAll('#whopick input:checked')].map(i=>i.value);
+  saveCal(C=>{if(o.src==='e'){const x=C.events.find(y=>y.id===o.id);if(x){x.who=ids;x.ts=Date.now()}}else C.who[o.key]=ids});toast(ids.length?'已儲存報告人員：'+pnames(ids).join('、'):'已清除報告人員')}
  else if(k==='hideo'){const o=findOcc(b.dataset.k);if(!o)return;const hk=o.date+'|'+o.title,kk=o.key;
   if(o.hidden){if(CAL().hideO[kk])saveCal(C=>{delete C.hideO[kk]});if(autoHidden(o.date,o.title))savePlanM(M=>{delete M.hideAuto[hk]})}else{openKey='';savePlanM(M=>{M.hideAuto[hk]=true})}}
  else if(k==='medit'){const o=findOcc(b.dataset.k);if(o&&o.raw){form={...o.raw,kind:'mtg',cat:o.cat,aud:'all'};openKey='';render()}}
@@ -664,7 +673,7 @@ document.addEventListener('change',e=>{const el=e.target,c=el.dataset&&el.datase
 });
 document.addEventListener('submit',e=>{if(e.target.id!=='evf')return;e.preventDefault();const F=new FormData(e.target),g=n=>String(F.get(n)||'').trim(),f=form;
  const freq=f.kind==='rule'?g('freq')||f.freq:(f.id?'':g('freq'));
- const base={title:g('title'),cat:g('cat'),time:g('time'),tend:g('tend'),place:g('place'),note:g('note'),aud:g('aud'),ppl:g('aud')==='pick'?F.getAll('ppl').map(String):[],pre:!!F.get('pre'),preWho:g('preWho'),attOn:!!F.get('attOn'),ts:Date.now()};
+ const base={title:g('title'),cat:g('cat'),time:g('time'),tend:g('tend'),place:g('place'),note:g('note'),aud:g('aud'),ppl:g('aud')==='pick'?F.getAll('ppl').map(String):[],pre:!!F.get('pre'),preWho:g('preWho'),attOn:!!F.get('attOn'),who:(form&&Array.isArray(form.who))?form.who:[],ts:Date.now()};
  if(!base.title||!g('date'))return;
  if(f.kind==='mtg'){const id=f.id,o={title:base.title,date:g('date'),end:g('end')>g('date')?g('end'):'',time:base.time,place:base.place,note:base.note,pre:base.pre,preWho:base.preWho,ts:Date.now()};form=null;sel=o.date;
   savePlanM(M=>{const x=M.events.find(y=>y.id===id);if(x)Object.assign(x,o)});if(base.cat!==(CAL().mcat[id]||mDefCat(o.title)))saveCal(C=>{C.mcat[id]=base.cat});return}
