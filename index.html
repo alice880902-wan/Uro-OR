@@ -38,6 +38,13 @@ h1{font:800 clamp(24px,3.4vw,36px)/1.05 Figtree,"Noto Sans TC","PingFang TC","Mi
 .datebox{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .datebox input,.datebox select{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:8px;padding:8px 10px;font:16px Figtree,sans-serif;min-height:44px}
 .datebox select option{color:#000}
+/* 日期列：‹ 12/13（日）第50週・雙週 ›，點中間開日期選擇器 */
+.dnav{display:inline-flex;align-items:stretch;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.4);border-radius:12px;overflow:hidden;min-height:46px}
+.dnb{background:none;border:0;color:#fff;font:700 22px/1 Figtree,sans-serif;width:44px;cursor:pointer}.dnb:hover{background:rgba(255,255,255,.14)}
+.dnl{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:3px 12px;color:#fff;cursor:pointer;border-left:1px solid rgba(255,255,255,.25);border-right:1px solid rgba(255,255,255,.25);min-width:118px;line-height:1.25}
+.dnl b{font:700 17px/1.2 Figtree,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}.dnl span{font-size:12.5px;opacity:.85}
+.dnl input{position:absolute;inset:0;opacity:0;width:100%;height:100%;border:0;padding:0;min-height:0;cursor:pointer}
+.dntoday{background:#fff;color:var(--scrub);border-color:#fff;min-height:40px}
 .pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12.5px;font-weight:700;white-space:nowrap}
 .tabs{display:flex;gap:4px;max-width:1320px;margin:14px auto 0;overflow-x:auto}
 .tabs button{background:transparent;color:#fff;border:0;border-radius:10px 10px 0 0;padding:11px 18px;font:500 15px "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;min-height:44px;cursor:pointer;opacity:.8;flex:none}
@@ -648,7 +655,7 @@ function render(){const tl=timeline(day),D=demands(day,tl),asg=assign(day,D),pl=
  const w=dowOf(day.date),wk=isoWeek(day.date),par=day.par||(wk%2?'odd':'even');
  const tr=tplRooms(day).map(([r,s])=>`R${r} ${esc(s)}`).join(' · ')||'無固定刀房';
  $('#app').innerHTML=`<header><div class="hrow"><div><h1>泌尿科刀房調度板</h1>${location.protocol!=='file:'?`<div class="hub row" style="gap:6px;margin:4px 0 2px"><a href="hub.html">🏠 科務入口</a><a href="hub.html#people">人員名冊</a><a href="hub.html#links">常用連結</a><a href="hub.html?from=or#fb">💬 意見回饋</a><a href="#" data-share title="分享或複製這一頁的連結">🔗 分享</a>${isStand()?'':'<a href="#" data-inst>📲 加到主畫面</a>'}</div>`:''}<div class="sub">${esc(tr)}</div></div>
- <div class="datebox"><button class="btn modebtn" data-edmode="1" title="${edMode?'回到簡潔的看刀表畫面':'顯示匯入、排序、加班評估、公告等排刀工具'}">${edMode?'✓ 完成排刀':'✏️ 排刀模式'}</button><button class="btn imp-btn" data-imp="1">📥 匯入刀表</button><label class="sr" for="date" hidden>日期</label><input type="date" id="date" data-ch="date" value="${day.date}" aria-label="日期"><span class="pill" style="background:#fff;color:var(--scrub)">週${DOW[w]} · 第${wk}週 · ${par==='odd'?'單週':'雙週'}</span>
+ <div class="datebox"><button class="btn modebtn" data-edmode="1" title="${edMode?'回到簡潔的看刀表畫面':'顯示匯入、排序、加班評估、公告等排刀工具'}">${edMode?'✓ 完成排刀':'✏️ 排刀模式'}</button><button class="btn imp-btn" data-imp="1">📥 匯入刀表</button><div class="dnav"><button class="dnb" data-dstep="-1" aria-label="前一天" title="前一天">‹</button><label class="dnl" title="選日期"><b>${+day.date.slice(5,7)}/${+day.date.slice(8)}（${DOW[w]}）</b><span>第${wk}週・${par==='odd'?'單週':'雙週'}</span><input type="date" id="date" data-ch="date" value="${day.date}" aria-label="日期"></label><button class="dnb" data-dstep="1" aria-label="後一天" title="後一天">›</button></div>${day.date!==localISO()?'<button class="btn dntoday" data-dtoday="1">回今天</button>':''}
  ${w===6?`<select data-ch="par" aria-label="單雙週"><option value="">自動判斷</option><option value="odd" ${day.par==='odd'?'selected':''}>單週</option><option value="even" ${day.par==='even'?'selected':''}>雙週</option></select>`:''}<span class="sync" id="sync">${syncTxt()}</span></div></div>
  <nav class="tabs" role="tablist">${[['plan','今日排程'],['er','急診刀'+((ERS.items||[]).filter(e=>!e.del&&e.st!=='done').length?'（'+(ERS.items||[]).filter(e=>!e.del&&e.st!=='done').length+'）':'')],['prep','術前準備'],['help','📖 教學'],...((gearOpen||GEAR.some(g=>g[0]===tab))?GEAR:[])].map(([k,n])=>`<button role="tab" data-act="tab" data-k="${k}" aria-selected="${tab===k}">${n}</button>`).join('')}${GEAR.some(g=>g[0]===tab)?'':`<button class="gear" data-gear="1" aria-expanded="${gearOpen}">${gearOpen?'收起 ‹':'⚙ 設定與說明 ›'}</button>`}</nav></header>
  <main>${tab==='plan'?planView(tl,asg,L):tab==='er'?erQueueBox()+erNight()+erSlotCard()+erCard():tab==='prep'?prepView():tab==='res'?resView():tab==='fb'?fbMoved():tab==='help'?helpView():setView()}</main>`;$('#app').classList.toggle('ro',!edMode);titleize($('#app'))}
@@ -1432,6 +1439,11 @@ const erMarkDone=i=>{const x=ERS.items[i];if(!x)return;const n=new Date();x.done
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-act=erSet][data-f=st][data-v=done]');if(t&&ERS.items[+t.dataset.i]&&ERS.items[+t.dataset.i].st!=='done')erMarkDone(+t.dataset.i)},true);
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.matches&&t.matches('select[data-ch=erF][data-f=st]')&&t.value==='done')erMarkDone(+t.dataset.i)},true);
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-colby]');if(!t)return;e.stopPropagation();e.preventDefault();LS.set('colBy',colMode()==='vs'?'cat':'vs');render()},true);
+/* 日期列：‹ › 前後一天、「回今天」、點日期開選擇器（獨立的 capture 監聽器，不插進 act() 的 if 鏈） */
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-dstep],[data-dtoday],.dnl');if(!t)return;
+ if(t.classList.contains('dnl')){const inp=t.querySelector('input');if(inp&&inp.showPicker&&e.target!==inp){e.preventDefault();try{inp.showPicker()}catch(x){inp.focus()}}return}
+ e.preventDefault();e.stopPropagation();const v=t.dataset.dtoday?localISO():addDays(day.date,+t.dataset.dstep);if(!v||v===day.date)return;
+ saveDay();loadDay(v).then(()=>{render();loadNext()})},true);
 }
 </script>
 </body>
