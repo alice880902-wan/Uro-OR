@@ -253,6 +253,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2026.12.13-19',d:'2026-12-13',t:'行事曆：貼上 LINE 公告文字自動加進行事曆',s:['行事曆','科務入口','LINE'],i:['行事曆「⚙ 例行與匯入」與科務入口的上傳卡片多了「📋 貼上 LINE 公告文字」：整段貼上，AI 讀出日期、會議名稱與負責的人（例：半年會預報、CCC 報告、繳交期限）放進行事曆','沒寫年份的日期自動取今天以後最近的那天；@英文名（中文名）會用中文名；分批的日期各列一筆','LINE 機器人：打「#會議」後面直接貼公告文字也可以','讀錯的話在「已匯入的行程」刪除那段文字']},
  {v:'2026.12.13-18',d:'2026-12-13',t:'A+ 交班小幫手 v0.2.5：一鍵整理並黃底寫入；Drain、藥物不寫日期',s:['院內小工具','交班'],i:['面板「▶ 整理並黃底寫進交班單」：按一次就整理全部勾選的病人、直接黃底寫進交班單','Drain 一條管路一行、不寫日期與冒號；只有 CWV、Pigtail 寫最近一個班的量，Foley 不寫','抗生素、Hold／恢復抗凝血藥不寫日期（手術照樣寫日期）；改過 Prompt 也會套用']},
  {v:'2026.12.13-17',d:'2026-12-13',t:'外觀統一與小動畫',s:['所有網站'],i:['卡片有淡淡的陰影，可點的卡片滑過會浮起；按鈕滑過、按下都有回饋','標題列加上淡淡的漸層；系統設定「減少動態效果」時不做動畫']},
  {v:'2026.12.13-16',d:'2026-12-13',t:'調度板日期列：‹ 前一天｜後一天 ›',s:['刀房調度板'],i:['日期和單雙週合成一個「‹ 12/13（日）第50週・雙週 ›」，左右按鈕直接切換前後一天','點中間開日期選擇器；看別天時多一個「回今天」']},
@@ -686,11 +687,12 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
 /* 班表月份選單：自動（表頭→檔名→上傳日期）或指定本月、下個月、下下個月 */
 function upMonths(){const d=new Date(),o=[];for(let i=0;i<3;i++){const x=new Date(d.getFullYear(),d.getMonth()+i,1);o.push(`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}`)}return o}
 function upFiles(){const F=((S.mc&&S.mc.files)||[]).slice(0,8);if(!F.length)return'';
- return `<details style="margin-top:6px" ${upMsg?'open':''}><summary class="note">已上傳／讀到的檔案（${F.length}）</summary>${F.map(f=>`<div class="row" style="justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px solid var(--line,#ddd)"><span class="note" style="flex:1">${esc(f.src.replace(/^上傳：/,'⬆ ').replace(/^Drive：/,'📁 ').replace(/^網址：/,'🔗 ').replace(/^LINE：/,'💬 '))}：${[f.duty?`值班 ${f.dn} 天（${+f.duty.slice(0,4)}/${+f.duty.slice(5)}${f.how&&f.how!=='表頭'?'・依'+f.how:''}）`:'',f.lv?`休假代理 ${f.lv} 筆`:'',f.n?`會議 ${f.n} 場`:'',f.err?`⚠ 有部分沒讀到${f.retry?'，下個小時自動重讀':''}`:''].filter(Boolean).join('、')||'沒有讀到內容'}</span>${/^[uwl]:/.test(f.k)?`<button class="btn s" data-act="upDel" data-k="${esc(f.k)}">刪除</button>`:'<span class="note">刪除請移出 Drive 收件匣</span>'}</div>`).join('')}</details>`}
+ return `<details style="margin-top:6px" ${upMsg?'open':''}><summary class="note">已上傳／讀到的檔案（${F.length}）</summary>${F.map(f=>`<div class="row" style="justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px solid var(--line,#ddd)"><span class="note" style="flex:1">${esc(f.src.replace(/^上傳：/,'⬆ ').replace(/^Drive：/,'📁 ').replace(/^網址：/,'🔗 ').replace(/^LINE：/,'💬 ').replace(/^文字：/,'📋 '))}：${[f.duty?`值班 ${f.dn} 天（${+f.duty.slice(0,4)}/${+f.duty.slice(5)}${f.how&&f.how!=='表頭'?'・依'+f.how:''}）`:'',f.lv?`休假代理 ${f.lv} 筆`:'',f.n?`會議 ${f.n} 場`:'',f.err?`⚠ 有部分沒讀到${f.retry?'，下個小時自動重讀':''}`:''].filter(Boolean).join('、')||'沒有讀到內容'}</span>${/^[uwlt]:/.test(f.k)?`<button class="btn s" data-act="upDel" data-k="${esc(f.k)}">刪除</button>`:'<span class="note">刪除請移出 Drive 收件匣</span>'}</div>`).join('')}</details>`}
 function upCard(){return `<div class="card" style="margin-top:10px"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>📥 上傳班表、開會行程、研討會邀請函、會議網址</b>
  <span class="row" style="gap:6px"><select data-ch="upMo" aria-label="班表月份"><option value="">班表月份：自動判斷</option>${upMonths().map(m=>`<option value="${m}" ${upMo===m?'selected':''}>班表是 ${+m.slice(0,4)}/${+m.slice(5)}</option>`).join('')}</select><button class="btn p" data-act="upPick">選擇檔案</button><input type="file" id="upFile" data-ch="upFile" accept="application/pdf,image/*" hidden></span></div>
  <p class="note" style="margin:6px 0 0">PDF 或照片（20 MB 以內，多頁 PDF 不用拆）。AI 會讀出值班、休假代理與會議，更新這裡、📆 行事曆、晨會網站與調度板。會議的圖片／PDF 會當成行事曆附件（知道連結的人可以看）；班表、人力表不存檔。也可以直接放進 Drive「泌尿科 科務收件匣」。<b>請勿上傳有病人資料的檔案。</b></p>
  <div class="row" style="gap:6px;margin-top:6px"><input id="upUrl" type="url" placeholder="或貼上會議網址（學會、研討會、報名網頁）" style="flex:1;min-width:200px"><button class="btn" data-act="upUrl">讀取網址</button></div>
+ <details style="margin-top:6px"><summary class="note">📋 或貼上 LINE 公告文字（例：半年會預報、CCC 時間）</summary><textarea id="upTxt" rows="5" placeholder="把 LINE 公告整段貼上，AI 會讀出日期、會議與繳交期限放進行事曆（不要貼病人資料）" style="width:100%;margin-top:6px"></textarea><button class="btn" data-act="upTxt" style="margin-top:4px">辨識文字</button></details>
  ${upMsg?`<p class="note" id="upMsg" style="margin:6px 0 0">${esc(upMsg)}</p>`:''}${upFiles()}</div>`}
 /* 上傳結果的說明（行事曆 calendar.html 有同一段） */
 const upResult=(name,v)=>{const p=[],er=v.err?`（有一部分沒讀成功：${v.err}）`:'';if(v.duty)p.push(`值班 ${v.duty} 天（${v.dutyMo||'?'}）`);if(v.lv)p.push(`休假代理 ${v.lv} 筆`);if(v.n)p.push(`會議 ${v.n} 場`);
@@ -707,6 +709,13 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
  if(!/^https?:\/\//i.test(url)){alert('請貼上 http 或 https 開頭的網址');return}upMsg='讀取網頁並辨識中…（約 30 秒）';render();
  try{const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token||'',action:'meetingUrl',url,month:upMo}))});const j=await r.json();
   if(!j.ok)throw new Error(j.err==='請先登入'||j.err==='auth'?'請先登入（右上角「👤 我的帳號」）':j.err||'fail');const v=j.value||{};if(v.cal)S.mc=v.cal;upMsg=upResult(url.replace(/^https?:\/\//,'').slice(0,40),v);toast(v.n?'已讀到會議':'沒有讀到會議')}
+ catch(x){upMsg='失敗：'+String(x.message||x).slice(0,120)}render()});
+/* 貼上文字（LINE 公告）：action=meetingText */
+document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-act=upTxt]');if(!b)return;const i=$('#upTxt'),text=i?i.value.trim():'';
+ if(text.length<6){alert('請先貼上公告文字');return}upMsg='辨識文字中…（約 20 秒）';render();
+ try{const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token||'',action:'meetingText',text}))});const j=await r.json();
+  if(!j.ok)throw new Error(j.err==='請先登入'||j.err==='auth'?'請先登入（右上角「👤 我的帳號」）':j.err||'fail');const v=j.value||{};if(v.cal)S.mc=v.cal;
+  upMsg=v.n?`✓ 公告：會議／期限 ${v.n} 筆——${(v.items||[]).map(x=>`${+x.d.slice(5,7)}/${+x.d.slice(8)} ${x.title}${x.who?'（'+x.who+'）':''}`).join('；')}。讀錯的話在下方清單刪除。`:'✗ 這段文字沒有讀到會議或日期';toast(v.n?'已加進行事曆':'沒有讀到會議')}
  catch(x){upMsg='失敗：'+String(x.message||x).slice(0,120)}render()});
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-act=upDel]');if(!b)return;if(!confirm('刪除這份檔案讀到的值班、休假與會議？'))return;
  try{const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token||'',action:'calDel',k:b.dataset.k}))});const j=await r.json();

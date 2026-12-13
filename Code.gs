@@ -273,13 +273,19 @@ function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
     +'沒有的表給空陣列。不要輸出電話分機、平日的門診與刀房人力（只有「星期六住院醫師開刀房人力」要輸出，放在 sat），也不要輸出任何病人資料。';
   const pick=(ks)=>({type:'object',additionalProperties:false,required:ks,properties:Object.fromEntries(ks.map(k=>[k,AI_DOC_SCHEMA.properties[k]]))});
   const r={},errs=[];
-  try{Object.assign(r,aiCall_([doc,{type:'text',text:head
+  /* 貼上的 LINE 公告／文字（opt.text）：只讀會議與截止日，不讀班表；沒寫年份的日期取今天以後最近的那天 */
+  const txtHint=opt.text?'這是 LINE 群組貼上的公告文字。今天是 '+Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd')+'；沒寫年份的日期（例如「1/5」「01/08」）取今天以後最近的那一天（12 月貼的 1/5 是明年 1/5）。'
+    +'「@名字」是被標記的人：去掉 @，括號裡有中文名就用中文名（「@Jeremy Lin（林仁傑）」→ 林仁傑），只有英文名就照寫；「@All」不是人名。'
+    +'同一件事在不同日期分批（例如「四位 2027/01/08」「五位 2027/01/15」，或「@甲 12/29」「@乙 @丙 1/5」）就每個日期各列一筆，who＝那天的人。'
+    +'「X 月 X 日前繳交／交給我」這類期限也各列一筆，名稱寫成「（事情）繳交截止（給誰、哪一批）」，類別「其他」。名稱要看得出是什麼會議（例如「半年會預報」「CCC 報告」），沒寫時間、地點就空白；公告重複貼兩次的只列一次。\n':'';
+  try{Object.assign(r,aiCall_([doc,{type:'text',text:head+txtHint
     +'請只讀「開會行程表」、研討會邀請函或會議時程（events），以及人力表下方的休假、出國、訓練與代理說明（leaves）。\n'
     +'events：每一場會議：日期（YYYY-MM-DD，年份看文件標題）、開始與結束時間、名稱、主講人或負責人（who，人名去掉稱謂、多人用「、」）、地點、類別。'
     +'類別：本科的晨會、科務會議、Journal reading、討論會、教學等是「科內會議」；他院、聯合、線上聯合討論會是「院際會議」；研討會邀請函是「醫學會」或「課程」。\n'
     +'研討會、邀請函、演講這類有議程表的活動，整場只列一筆：名稱＝研討會主題，時間＝整場的開始到結束，who＝講者（多位用「、」），地點照原文；議程裡的 Opening、Closing、Discussion、各個講題都不要各列一筆。\n'
     +'leaves：每位請假的人一筆；代理分好幾段（例如「11/30 甲代理，12 月由乙代理」）就分成好幾筆 subs，寫清楚每段起訖日期。\n'+tail}],{schema:pick(['events','year','month','leaves'])})||{})}
   catch(e){errs.push('會議／休假：'+String(e.message||e).slice(0,100))}
+  if(opt.text){if(errs.length)throw new Error(errs[0]);return{items:aiEvents_({events:r.events}),duty:null,leaves:[],err:''}}
   try{const d=aiCall_([doc,{type:'text',text:head
     +'請只讀值班表：ward＝「外科部病房值班表」（欄位有 GS/PDS、GU/CS/CVS、NS/PS、總值、4BI、3BI…）每天一筆；er＝「泌尿外科急診值班表」每天一筆；eswl＝「碎石人力表」每天一筆（整列空白的日子不要列）。'
     +'staff＝人力表第一頁「病房工作責任表」上本月在科的人：vs＝專任主治醫師、r＝住院醫師與總醫師、np＝專科護理師（各列一次，見習醫師、實習醫師不要列；沒有這張表就給空陣列）。\n'
@@ -400,7 +406,7 @@ function meetingCalRead(){const R=calRead_(),items=[],duty={},lv={};let ts=0;
     (o.leaves||[]).forEach(l=>lv[l.name+'|'+l.from]={...l,src:o.src||k})});
   confItems_(R.conf).forEach(x=>items.push({...x,sk:'conf'}));
   /* 上傳與 Drive 讀到的檔案清單（入口、行事曆列出來可刪除；只有班表、沒有會議的檔案也列） */
-  const files=Object.keys(R).filter(k=>/^[ufwl]:/.test(k)).map(k=>{const o=R[k],D=dutyFix_(o.duty,o.src,o.ts);
+  const files=Object.keys(R).filter(k=>/^[ufwlt]:/.test(k)).map(k=>{const o=R[k],D=dutyFix_(o.duty,o.src,o.ts);
     return{k,src:o.src||k,ts:o.ts||0,n:(o.items||[]).length,err:o.err||'',retry:o.v===0&&(o.tries||0)<3,duty:D&&D.year?D.year+'-'+String(D.month).padStart(2,'0'):'',how:D?D.how||'':'',dn:D?dutyMax_(D):0,lv:(o.leaves||[]).length}}).sort((a,b)=>b.ts-a.ts);
   return{ts,ai:!!aiKey_(),files,confTs:(R.conf&&R.conf.ts)||0,tuaTs:(R.tua&&R.tua.ts)||0,acc,items,duty,leaves:Object.values(lv).sort((a,b)=>a.from<b.from?-1:1)}}
 const MTG_PDF_RE=/開會行程|會議行程|行程表|人力表|行事曆|值班|班表/;
@@ -437,7 +443,15 @@ function meetingUpload_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請
   calWrite_(k,{src:'上傳：'+name,v:4,file,...got});
   const dutyN=got.duty?['ward','er','eswl'].reduce((m,t)=>Math.max(m,(got.duty[t]||[]).length),0):0;
   return{k,n:items.length,err:got.err||'',duty:dutyN,dutyMo:got.duty?got.duty.year+'/'+got.duty.month+(got.duty.how&&got.duty.how!=='表頭'?'（依'+got.duty.how+'判斷）':''):'',lv:(got.leaves||[]).length,cal:meetingCalRead()}}
-function calDel_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');const k=String(b.k||'');if(!/^[ufwl]:/.test(k))throw new Error('只能刪除上傳、網址、LINE 或 Drive 的行程');
+/* 貼上文字（LINE 公告等）：交給 AI 辨識會議與繳交期限，存成 t:文字MD5（同一段文字重貼會蓋過） */
+function meetingText_(b,internal){if(!internal&&authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');
+  const txt=String(b.text||'').replace(/\r/g,'').trim().slice(0,8000);if(txt.length<6)throw new Error('文字太短');
+  const got=calDocRun_({type:'text',text:'以下是貼上的公告文字：\n'+txt},'LINE 公告',{text:true});
+  const first=txt.split('\n').map(s=>s.trim()).find(Boolean)||'公告';
+  const k='t:'+Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,txt).map(x=>(x+256).toString(16).slice(-2)).join('');
+  if(got.items.length)calWrite_(k,{src:'文字：'+first.slice(0,30),v:5,...got});
+  return{k,n:got.items.length,duty:0,lv:0,items:got.items,cal:meetingCalRead()}}
+function calDel_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');const k=String(b.k||'');if(!/^[ufwlt]:/.test(k))throw new Error('只能刪除上傳、網址、貼上文字、LINE 或 Drive 的行程');
   const o=calRead_()[k];if(o&&o.file&&o.file.own)attTrash_(o.file.id);calWrite_(k,null);return meetingCalRead()}
 /* 會議網址（學會、研討會、報名頁）：Apps Script 抓網頁文字交給 AI，只存辨識出的會議；網頁要登入或靠 JavaScript 才顯示內容的讀不到 */
 function meetingUrl_(b,internal){if(!internal&&authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');  // internal＝LINE 機器人呼叫if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');
@@ -706,6 +720,7 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='meetingUpload')return run(()=>meetingUpload_(b));
   if(b.action==='calDel')return run(()=>calDel_(b));
   if(b.action==='meetingUrl')return run(()=>meetingUrl_(b));
+  if(b.action==='meetingText')return run(()=>meetingText_(b));
   if(b.action==='setMany'){const it=(b.items||[]).slice(0,30).filter(x=>x&&x.key&&!PRIVATE_KEY.test(String(x.key)));return run(()=>{dataSetMany_(it.map(x=>[String(x.key),JSON.stringify(x.value)]));return it.length})}
   const k=String(b.key||'');if(!k||PRIVATE_KEY.test(k))return out({ok:false,err:'key'});
   dataSet_(k,JSON.stringify(b.value));return out({ok:true})}
