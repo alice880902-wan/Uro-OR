@@ -65,7 +65,6 @@ tr.off td{opacity:.5}
  .kpis{grid-template-columns:repeat(2,1fr);gap:8px}.kpi{padding:10px}.kpi b{font-size:22px}.kpi span{font-size:12px}.tool{min-height:0}
  table.stack thead{display:none}table.stack tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}table.stack td{border:0;padding:0}table.stack td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--mut)}table.stack input,table.stack select{width:100%}
 }
-.imodal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:9999;padding:12px}.ibox{background:var(--card,#fff);color:var(--ink,#0f262b);border-radius:16px;max-width:420px;width:100%;padding:16px 18px;font-size:15px;line-height:1.6;box-shadow:0 10px 40px rgba(0,0,0,.3)}.ihead{display:flex;gap:12px;align-items:center;margin-bottom:8px}.ihead img{border-radius:11px}.ibox ol{padding-left:22px;margin:8px 0}.ibox li{margin:4px 0}.ik{display:inline-block;border:1px solid var(--line,#ccc);border-radius:6px;padding:0 6px;font-weight:700}.inote{color:var(--mut,#587076);font-size:13px;margin:4px 0}.ishare{border-top:1px solid var(--line,#ddd);margin-top:10px;padding-top:10px}.ishare input{width:100%;font-size:13px;margin:4px 0}.ibtn{border:1px solid var(--line,#ccc);background:var(--card,#fff);color:inherit;border-radius:10px;padding:8px 14px;font:inherit;min-height:40px;margin:4px 6px 0 0;cursor:pointer}.ibtn.p{background:#0b5563;color:#fff;border-color:#0b5563}@media(min-width:700px){.imodal{align-items:center}}
 
 .hbtn{cursor:pointer;font:inherit;font-size:13px}.hbtn.on{background:#fff;color:var(--scrub)}
 h3{font-size:15px;margin:14px 0 6px;color:var(--mut);font-weight:700}
@@ -107,7 +106,6 @@ label.f{display:block;font-size:13px;color:var(--mut)}label.f input,label.f sele
 .vi{border-top:1px solid var(--line);padding:8px 0}.vi:first-of-type{border-top:0}
 .up{border-top:1px solid var(--line);padding:8px 0}
 details>summary{cursor:pointer;min-height:32px}
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:99px;z-index:10000;font-size:14px}
 .sug{background:light-dark(#fffbe6,#3a3214);border:1px solid light-dark(#e8cf73,#7a6420);border-radius:10px;padding:8px 10px;margin-top:8px}
 .sug h4{margin:6px 0 2px;font-size:12.5px;color:var(--mut)}.sl{display:flex;gap:6px;align-items:center;margin:4px 0}
 .sl .tx{flex:1;background:light-dark(#fff2a8,#5a4b10);border-radius:6px;padding:3px 7px;white-space:pre-wrap;word-break:break-word}
@@ -119,6 +117,7 @@ details>summary{cursor:pointer;min-height:32px}
 <nav class="tabs" id="tabs"></nav></header>
 <main id="app"><p class="note">載入中…</p></main>
 <script src="auth.js?v=1"></script>
+<script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
 {
 /* 泌尿科交班網站（handoff.html）。
@@ -386,13 +385,10 @@ function spPage(){const all=its('sp').sort((a,b)=>String(b.d||'').localeCompare(
 /* ---------- 版面 ---------- */
 function hdr(){$('#sub').textContent=`${md(today)}・${me?'我是 '+me:'還沒設定姓名'}`;
  $('#sync').textContent=busy?'儲存中…':S.loading?'讀取中…':S.err&&ok()?'連線失敗：'+S.err:S.at?'已更新 '+hm(S.at).split(' ')[1]:'';
- $('#tools').innerHTML=`<a class="hbtn" href="${esc((S.doc&&S.doc.url)||DOC_URL)}" target="_blank" rel="noopener">📄 黃部長交班單 ↗</a>${window.AUTH?AUTH.badge('hub.html#me'):''}${!isStand()?'<button class="hbtn" data-act="inst">📲 加到主畫面</button>':''}${ok()?'<button class="hbtn" data-act="reload">↻</button>':''}`}
+ $('#tools').innerHTML=`<a class="hbtn" href="${esc((S.doc&&S.doc.url)||DOC_URL)}" target="_blank" rel="noopener">📄 黃部長交班單 ↗</a>${window.AUTH?AUTH.badge('hub.html#me'):''}<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>${!isStand()?'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>':''}${ok()?'<button class="hbtn" data-act="reload">↻</button>':''}`}
 const isStand=()=>{try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}};
-function instModal(){const ios=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1),inApp=/Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent);
- const m=document.createElement('div');m.className='imodal';m.innerHTML=`<div class="ibox"><b style="font-size:17px">📲 加到主畫面</b>
- ${inApp?'<p>你現在在 LINE 裡開啟，請先點右下角「⋯」→「用預設瀏覽器開啟」，再按一次「加到主畫面」。</p>':ios?'<ol><li>點 Safari 下方的<b>分享</b> ⬆︎</li><li>點<b>「加入主畫面」</b></li><li>右上角<b>「新增」</b></li></ol><p class="note">主畫面 App 第一次要再登入一次；跳不出 Google 登入時，用科務入口「👤 我的帳號」的登入碼。</p>':'<ol><li>點 Chrome 右上角 ⋮</li><li>點<b>「新增至主畫面」</b>或<b>「安裝應用程式」</b></li></ol>'}
- <div class="row" style="margin-top:10px"><button class="btn" data-x>完成</button></div></div>`;document.body.appendChild(m);
- m.addEventListener('click',e=>{if(e.target===m||e.target.closest('[data-x]'))m.remove()})}
+/* 加到主畫面、分享、toast() 在共用的 site.js */
+window.SITE=Object.assign(window.SITE||{},{page:'handoff.html',title:'泌尿科交班',icon:'hub-apple-touch-icon.png?v=2',installNote:'主畫面 App 第一次要再登入一次；跳不出 Google 登入時，用科務入口「👤 我的帳號」的登入碼。'});
 function render(){hdr();const pg=page(),n=k=>its(k).length;
  $('#tabs').innerHTML=[['huang','黃部長住院',S.doc?(S.doc.cur||[]).length:''],['up','即將入院',S.doc?(S.doc.up||[]).length:''],['vs','其他主治',n('vs')||''],['dc','出院',''],['sp','特殊個案',n('sp')||'']].map(([k,v,c])=>`<a href="#${k}" ${pg===k?'aria-current="page"':''}>${v}${c!==''?` <span class="cnt">${c}</span>`:''}</a>`).join('')+'<span class="sep"></span><a class="ext" href="hub.html">🏠 科務入口</a>';
  const keep=captureForms();
@@ -422,7 +418,6 @@ async function sugOp(t,r,items,ok,quiet){busy++;hdr();try{const v=await api('sug
 async function putItem(it,okMsg){if(!it.by&&me)it.by=me;const i=S.items.findIndex(x=>x.id===it.id);if(i<0)S.items.push(it);else S.items[i]=it;render();busy++;hdr();
  try{apply(await api('put',{item:it}));if(okMsg)toast(okMsg)}catch(e){alert('沒有存成功：'+e.message);await load()}finally{busy--;render()}}
 async function delItem(id){if(!confirm('確定刪除？'))return;S.items=S.items.filter(x=>x.id!==id);render();busy++;try{apply(await api('del',{id}))}catch(e){alert('刪除失敗：'+e.message);await load()}finally{busy--;render()}}
-function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2200)}
 function askMe(){const v=prompt('你的名字（會記在你填的交班後面）',me||'');if(v!=null){me=v.trim();LS.set('home',me);render()}}
 function dcModal(title,cb){const m=document.createElement('div');m.className='imodal';m.innerHTML=`<div class="ibox"><b style="font-size:17px">🏠 ${esc(title)} 出院</b>
  <label class="f" style="margin-top:8px">出院日期<input type="date" id="dcd" value="${today}"></label><label class="f">出院後追蹤（門診、病理、拔管…）<textarea id="dcn" rows="3"></textarea></label>
@@ -431,7 +426,6 @@ function dcModal(title,cb){const m=document.createElement('div');m.className='im
 
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,k=b.dataset.k,id=b.dataset.id;
  if(a==='reload'){load(true);return}
- if(a==='inst'){instModal();return}
  if(a==='me'){askMe();return}
  if(a==='copy'){try{await navigator.clipboard.writeText(b.dataset.v);toast('已複製 '+b.dataset.v)}catch(x){prompt('複製病歷號',b.dataset.v)}return}
  if(a==='hoall'){allOpen=!allOpen;if(!allOpen)OPEN.clear();render()}
@@ -492,7 +486,6 @@ let arunT=null;function arunWatch(){clearInterval(arunT);const t0=Date.now();aru
  if(Date.now()-t0>40*6e4||(c&&st.id===c.id&&st.st!=='run')){clearInterval(arunT);if(c&&st.id===c.id&&st.st==='done')load(true);return}
  if(!document.hidden&&ok()&&!busy&&!EDIT.size&&!typing())load()},20000)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ok()&&S.at&&Date.now()-S.at>60000&&!EDIT.size&&!typing())load()});
-try{if('serviceWorker' in navigator&&/^https:/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 AUTH.init(gs.url,gs.token);let wasOk=false;
 addEventListener('auth:change',()=>{const o=ok();if(o&&!wasOk)load(true);if(!o){S.doc=null;S.items=[];S.at=0}wasOk=o;render()});
 AUTH.ready.then(()=>{wasOk=ok();if(wasOk)load();render()});render();loadVS();

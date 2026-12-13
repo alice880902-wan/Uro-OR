@@ -132,6 +132,7 @@ textarea{width:100%;min-height:110px;resize:vertical}
 <nav class="tabs" id="tabs"></nav></header>
 <main id="main"><p class="muted">載入中…</p></main><div class="tip" id="tip" role="tooltip"></div>
 <script src="auth.js?v=1"></script>
+<script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
 /* 泌尿專科讀書（study.html）：說明在 study/開發說明.md，後端在 Study.gs（POST action=study.*）。
    只放考試題目與自己的作答紀錄，不放任何病人資料。填空卡在 Anki 刷，這裡只做選擇題、模考、口試與進度。 */
@@ -155,7 +156,7 @@ const qSet=L=>{try{localStorage.setItem(QK,JSON.stringify(L.slice(-200)))}catch(
 async function flush(){const L=qGet();if(!L.length)return;const left=[];for(const x of L){try{await api('study.answer',x)}catch(e){if(!/找不到/.test(e.message))left.push(x)}}qSet(left)}
 
 function tabsHtml(){return TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+'<span class="sep"></span><a href="hub.html">科務入口</a>'}
-function head(){$('#tabs').innerHTML=tabsHtml();$('#tools').innerHTML=window.AUTH?AUTH.badge('hub.html#me'):'';
+function head(){$('#tabs').innerHTML=tabsHtml();$('#tools').innerHTML=(window.AUTH?AUTH.badge('hub.html#me'):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  $('#hsub').textContent=D&&D.exam?`距離專科考試 ${D.exam.days} 天（${D.exam.date.replace(/-/g,'/')}）`:'泌尿專科考試準備'}
 
 async function load(){if(busy)return;busy=true;err='';render();
@@ -420,7 +421,9 @@ window.addEventListener('auth:change',()=>{if(AUTH.signedIn()&&!D&&!busy){load()
 route();
 AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){load();if(tab==='prog')loadProg();if(X)tick()}else render()});
 t0=Date.now();
-try{if('serviceWorker' in navigator&&/^https:/.test(location.protocol)&&!/claude|googleusercontent/.test(location.host))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
+/* 加到主畫面、分享、toast() 在共用的 site.js */
+window.SITE=Object.assign(window.SITE||{},{page:'study.html',title:'泌尿專科讀書',icon:'study-apple-touch-icon.png?v=1'});
+function isStand(){try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}}
 </script>
 </body>
 </html>
