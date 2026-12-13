@@ -1,6 +1,6 @@
 /* 各網站共用（調度板、科務入口、晨會、行事曆、排班、癌症討論會）：📲 加到主畫面、🔗 一鍵分享、提示訊息 toast()、複製 copyText()、service worker。
    每頁在主程式裡設定：window.SITE=Object.assign(window.SITE||{},{page:'meeting.html',title:'泌尿科 晨會',icon:'meeting-apple-touch-icon.png?v=2'})；
-   分享連結和預設不同（例如排班要帶月份）時再加 shareLink:()=>網址。
+   分享連結和預設不同（例如排班要帶月份）時再加 shareLink:()=>網址；安裝視窗要多一段說明時加 installNote。
    頁面上的按鈕：<a data-inst>📲 加到主畫面</a>、<a data-share>🔗 分享</a>。
    Google 網址版（Code.gs 的 gasPage_）會把這個檔直接嵌進頁面；嵌不進去時頁面會改從 jsDelivr 載入。 */
 (function(){
@@ -48,7 +48,7 @@ function showInstall(){const ua=navigator.userAgent,inApp=/Line\/|FBAN|FBAV|Inst
   :and?`<ol><li>點 Chrome 右上角 <span class="ik">⋮</span></li><li>點<b>「新增至主畫面」</b>或<b>「安裝應用程式」</b></li><li>按<b>「安裝」</b></li></ol>`
   :`<ol><li>Chrome／Edge：網址列右邊的 <span class="ik">⊕</span> 安裝圖示，或選單 →「安裝」</li><li>手機上用 Safari／Chrome 開這個網址，再按「📲 加到主畫面」</li></ol>`;
  const m=document.createElement('div');m.className='imodal';
- m.innerHTML=`<div class="ibox"><div class="ihead">${SITE.icon?`<img src="${SITE.icon}" alt="" width="48" height="48">`:''}<div><b>加到主畫面</b><div class="inote">之後點圖示就能直接打開，像 App 一樣</div></div></div>${steps}
+ m.innerHTML=`<div class="ibox"><div class="ihead">${SITE.icon?`<img src="${SITE.icon}" alt="" width="48" height="48">`:''}<div><b>加到主畫面</b><div class="inote">之後點圖示就能直接打開，像 App 一樣</div></div></div>${steps}${SITE.installNote?`<p class="inote">${SITE.installNote}</p>`:''}
  <div class="ishare"><b>分享給大家</b><p class="inote">把這個連結貼到 LINE 群組，大家點開會自動用手機瀏覽器開啟，再按「📲 加到主畫面」即可。</p><input readonly value="${instLink()}"><button class="ibtn" data-icopy>複製安裝連結</button></div><button class="ibtn" data-iclose>關閉</button></div>`;
  document.body.appendChild(m);
  m.addEventListener('click',async e=>{if(e.target===m||e.target.closest('[data-iclose]'))m.remove();if(e.target.closest('[data-iext]'))location.href=instLink();
