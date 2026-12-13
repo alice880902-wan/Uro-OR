@@ -110,6 +110,7 @@ h2{font-size:18px;margin:0 0 8px}
 .opt.sel{border-color:var(--acc);background:var(--soft)}.opt.sel .k{background:var(--acc);color:#fff}
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:6px 14px;cursor:pointer;min-height:40px}
 .chip input{accent-color:var(--acc)}
+.chip.sel{border-color:var(--acc);background:var(--soft);color:var(--acc);font-weight:700}
 .rv{border-top:1px solid var(--line);padding:10px 0}
 .rv .qtext{font-size:15.5px;margin:4px 0 6px}
 .chat{display:flex;flex-direction:column;gap:8px;margin:8px 0}
@@ -144,7 +145,7 @@ const OK_='study:oral';
 const TOPICS=['結石','前列腺疾病含癌症','腎臟／輸尿管／膀胱腫瘤','腎上腺＆外生殖器腫瘤','生理解剖','排尿功能障礙＆女性泌尿','男性學（含生殖）','小兒泌尿','移植','感染','手術及併發症','外傷'];
 const MK='study:mock';
 const QK='study:queue';
-let tab='today',D=null,err='',busy=false,cur=0,t0=0,ans={},flagged={},P=null,pErr='',pBusy=false,topic='',PL=null,plErr='',plBusy=false,X=null,XR=null,xErr='',xBusy=false,xTimer=0,xOnlyWrong=false,OR=null,OS=null,oErr='',oBusy=false,oWarn='',rec=null;
+let tab='today',D=null,err='',busy=false,cur=0,t0=0,ans={},flagged={},P=null,pErr='',pBusy=false,topic='',PL=null,plErr='',plBusy=false,X=null,XR=null,xErr='',xBusy=false,xTimer=0,xOnlyWrong=false,MM='quiz',MY='',MI=null,OR=null,OS=null,oErr='',oBusy=false,oWarn='',rec=null;
 
 async function api(action,body){
  const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body(Object.assign({action},body||{})))});
@@ -308,36 +309,48 @@ try{X=JSON.parse(localStorage.getItem(MK)||'null')}catch(e){X=null}
 const left=()=>X?Math.max(0,Math.round((X.start+X.limit*1000-Date.now())/1000)):0;
 const clock=s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
 function tick(){clearInterval(xTimer);if(!X)return;xTimer=setInterval(()=>{const s=left();const el=$('#tleft');if(el){el.textContent=clock(s);el.parentElement.parentElement.classList.toggle('low',s<300)}if(s<=0){clearInterval(xTimer);submitMock(true)}},1000)}
-async function startMock(){const n=+(document.querySelector('input[name=mn]:checked')||{}).value||50,tp=$('#mtopic').value;xBusy=true;xErr='';render();
- try{const r=await api('study.mock',{n,topic:tp});X=Object.assign(r,{start:Date.now(),ans:{},mark:{},cur:0});XR=null;mSave();tick()}catch(e){xErr=e.message}xBusy=false;render();window.scrollTo(0,0)}
+async function loadMockInfo(){try{MI=await api('study.mockInfo');if(!MY&&MI.years.length)MY=MI.years[MI.years.length-1].year}catch(e){MI={years:[],bank:0,exam:0,sec:60}}if(tab==='mock'&&!X&&!XR)render()}
+async function startMock(){const n=+(document.querySelector('input[name=mn]:checked')||{}).value||20,tp=($('#mtopic')||{}).value||'';xBusy=true;xErr='';render();
+ try{const r=await api('study.mock',{mode:MM,year:MM==='real'?MY:'',n,topic:tp});X=Object.assign(r,{start:Date.now(),ans:{},conf:{},mark:{},cur:0});XR=null;mSave();tick()}catch(e){xErr=e.message}xBusy=false;render();window.scrollTo(0,0)}
 async function submitMock(auto){if(!X||xBusy)return;
  if(!auto){const un=X.items.filter(q=>!X.ans[q.id]).length,mk=Object.keys(X.mark).length;if(!confirm(`確定交卷？${un?`\n還有 ${un} 題沒作答（算錯）`:''}${mk?`\n${mk} 題標了待回頭`:''}`))return}
  xBusy=true;render();const used=Math.round((Date.now()-X.start)/1000);
- try{XR=await api('study.mockSubmit',{mid:X.mid,answers:X.ans,sec:Math.min(used,X.limit)});clearInterval(xTimer);X=null;mSave();P=null}
+ try{XR=await api('study.mockSubmit',{mid:X.mid,answers:X.ans,conf:X.conf||{},sec:Math.min(used,X.limit)});clearInterval(xTimer);X=null;mSave();P=null}
  catch(e){if(/找不到這次模考/.test(e.message)){X=null;mSave()}alert('交卷失敗：'+e.message+(X?'\n答案還在，可以再按一次交卷。':''))}
  xBusy=false;render();window.scrollTo(0,0)}
-function mockSetup(){return `<div class="card"><h2>📝 筆試模考</h2><p class="muted" style="margin-top:0">照題庫各主題比例（或設定分頁的主題權重）抽題，近 7 天做過的不出。考試中不顯示對錯，時間到自動交卷；交卷後答錯的題目會回到第 1 盒，明天開始複習。</p>
- <div class="row"><label class="chip"><input type="radio" name="mn" value="50" checked> 50 題</label><label class="chip"><input type="radio" name="mn" value="100"> 100 題</label></div>
- <div class="row"><label>主題 <select id="mtopic"><option value="">全部（依權重）</option>${TOPICS.map(t=>`<option>${esc(t)}</option>`).join('')}</select></label></div>
- <p class="muted">時間：每題秒數照試算表「設定」分頁（預設 60 秒）。</p>
+function mockSetup(){if(!MI&&!xBusy){MI={years:[],bank:0,exam:0,sec:60};loadMockInfo()}const info=MI||{years:[],bank:0,exam:0,sec:60};
+ const card=(k,t,d)=>`<button class="chk ${MM===k?'on':''}" data-mm="${k}"><span class="bx">${MM===k?'●':''}</span><span><b>${t}</b><br><span class="muted">${d}</span></span></button>`;
+ return `<div class="card"><h2>📝 筆試模考</h2><p class="muted" style="margin-top:0">照正式規則計分：答對 +2/3；<b>新題區</b>（第 1～120 題）答錯 −1/3、<b>考古題區</b>（第 121～150 題）答錯 −2/3；<b>可以不作答</b>（0 分），再按一次選項就取消作答。考試中不顯示對錯，時間到自動交卷（每題 ${info.sec} 秒）。</p>
+ ${card('real','真題重考','選一個年度，完整照原題號順序出')}${card('sim','仿真模考（150 題）','第 1～120 題依 12 類的題數抽新題，第 121～150 題從考古題抽 30 題；近 7 天做過的不出')}${card('quiz','小考','自選題數與類別')}
+ ${MM==='real'?(info.years.length?`<div class="row"><label>年度 <select id="myear">${info.years.map(y=>`<option value="${y.year}" ${y.year===MY?'selected':''}>${y.year} 年（題庫有 ${y.n} 題）</option>`).join('')}</select></label></div><p class="muted">已併入較新年度的重複題不會出現在舊年度，所以題數可能少於 150。</p>`:'<p class="warn">題庫還沒有考卷題目，先匯入考古題（見 study/開發說明.md「考古題匯入」）。</p>'):''}
+ ${MM==='sim'?`<p class="muted">題庫可出的題：共 ${info.bank} 題，其中考古題 ${info.exam} 題。題庫不夠時有幾題出幾題。</p>`:''}
+ ${MM==='quiz'?`<div class="row"><label class="chip"><input type="radio" name="mn" value="20" checked> 20 題</label><label class="chip"><input type="radio" name="mn" value="50"> 50 題</label></div>
+ <div class="row"><label>類別 <select id="mtopic"><option value="">全部（依權重）</option>${TOPICS.map(t=>`<option>${esc(t)}</option>`).join('')}</select></label></div>`:''}
  ${xErr?`<p class="warn">${esc(xErr)}</p>`:''}<div class="row"><button class="btn" data-act="mstart" ${xBusy?'disabled':''}>${xBusy?'抽題中…':'開始模考'}</button></div></div>`}
 function mockRun(){const q=X.items[X.cur],a=X.ans[q.id],N=X.items.length,s=left(),done=Object.keys(X.ans).length;
  return `<div class="timer ${s<300?'low':''}"><span>剩 <b id="tleft">${clock(s)}</b></span><span class="muted">已答 ${done}/${N}</span><button class="btn small" data-act="msubmit" ${xBusy?'disabled':''}>${xBusy?'交卷中…':'交卷'}</button></div>
- <div class="card"><div class="qmeta"><span>第 ${X.cur+1} / ${N} 題　<span class="tag">${esc(q.topic)}</span></span>${X.topic?`<span>主題：${esc(X.topic)}</span>`:''}</div>
+ <div class="card"><div class="qmeta"><span>第 ${X.cur+1} / ${N} 題　<span class="tag">${esc(q.topic)}</span></span><span>${q.zone==='考古題'?'考古題區（錯 −2/3）':'新題區（錯 −1/3）'}${X.topic?`｜${esc(X.topic)}`:''}</span></div>
  <div class="qtext">${esc(q.q)}</div>${q.opts.map((o,k)=>{const L='ABCDE'[k];return `<button class="opt ${a===L?'sel':''}" data-mopt="${L}"><span class="k">${L}</span><span>${esc(String(o).replace(/^[A-E][.．、)）]\s*/,''))}</span></button>`}).join('')}
+ ${a?`<div class="row" style="margin-top:6px"><span class="muted">把握：</span>${[['sure','確定'],['two','刪去 2 個'],['guess','猜']].map(c=>`<button class="chip ${X.conf&&X.conf[q.id]===c[0]?'sel':''}" style="font:inherit;background:var(--card);color:inherit" data-mconf="${c[0]}">${c[1]}</button>`).join('')}</div>`:'<p class="muted" style="margin:6px 0 0">不確定可以不作答（0 分）。</p>'}
  <div class="row"><button class="btn ghost small" data-act="mprev" ${X.cur?'':'disabled'}>← 上一題</button><button class="btn ghost small" data-act="mmark">${X.mark[q.id]?'🔖 取消待回頭':'🔖 待回頭'}</button><button class="btn small" data-act="mnext" ${X.cur+1<N?'':'disabled'}>下一題 →</button></div></div>
  <div class="card"><h2 style="font-size:15px">題號（🔖 底線＝待回頭）</h2><div class="grid">${X.items.map((x,i)=>`<button data-mgo="${i}" class="${X.ans[x.id]?'done':''} ${X.mark[x.id]?'mark':''} ${i===X.cur?'now':''}" aria-label="第 ${i+1} 題">${i+1}</button>`).join('')}</div>
  ${Object.keys(X.mark).length?`<button class="btn ghost small" data-act="mgomark">跳到下一個待回頭</button>`:''}</div>`}
 function mockResult(){const R=XR,mm=Math.floor(R.used/60),ss=R.used%60;const L=R.review.filter(x=>!xOnlyWrong||!x.correct);
- return `<div class="card center"><div class="big t">${R.score}<span style="font-size:20px"> 分</span></div><p>答對 <b class="t">${R.ok}</b> / ${R.n} 題｜用時 <b class="t">${mm} 分 ${ss} 秒</b></p><p class="muted">答錯與未作答的題目已回到第 1 盒，明天開始複習。分數記在「進度」分頁。</p>
+ const zr=(t,z)=>`<tr><td>${t}</td><td class="n">${z.n}</td><td class="n">${z.ok}</td><td class="n">${z.wrong}</td><td class="n">${z.skip}</td><td class="n"><b>${z.pts}</b> / ${z.max}</td></tr>`;
+ const G=R.guess,cf=R.conf;
+ return `<div class="card center"><div class="muted">${{real:'真題重考'+(R.year?' '+R.year+' 年':''),sim:'仿真模考',quiz:'小考'}[R.mode]||''}</div><div class="big t">${R.score}<span style="font-size:20px"> 分</span></div><p>得 <b class="t">${R.raw}</b> / ${R.max} 分（換算 100 分制）｜答對 <b class="t">${R.ok}</b>、答錯 <b class="t">${R.wrong}</b>、不作答 <b class="t">${R.skip}</b>｜用時 <b class="t">${mm} 分 ${ss} 秒</b></p><p class="muted">答錯與未作答的題目已回到第 1 盒，明天開始複習。分數記在「進度」分頁。</p>
  <div class="row" style="justify-content:center"><button class="btn" data-act="mnew">再考一次</button><a class="btn ghost" href="#prog">看進度</a></div></div>
- <div class="card"><h2>各主題得分</h2><table class="chl"><tr><th>主題</th><th>答對</th><th>得分</th></tr>${R.topics.map(t=>`<tr><td>${esc(t.topic)}</td><td class="n">${t.ok}/${t.n}</td><td class="n ${t.score<60?'low':''}">${t.score}</td></tr>`).join('')}</table></div>
- <div class="card"><h2>逐題檢討</h2><label class="chip"><input type="checkbox" data-act="monlywrong" ${xOnlyWrong?'checked':''}> 只看答錯（${R.n-R.ok} 題）</label>
- ${L.map(x=>{const i=R.review.indexOf(x);return `<div class="rv"><div class="qmeta"><span>第 ${i+1} 題　<span class="tag">${esc(x.topic)}</span></span><span class="${x.correct?'':'low'}">${x.correct?'✓ 答對':x.choice?`✗ 你選 ${esc(x.choice)}`:'✗ 未作答'}</span></div>
+ <div class="card"><h2>新題區與考古題區</h2><table class="chl"><tr><th>區</th><th>題</th><th>對</th><th>錯</th><th>空</th><th>得分</th></tr>${zr('新題區（錯 −1/3）',R.zones.new)}${zr('考古題區（錯 −2/3）',R.zones.old)}</table></div>
+ ${cf.length?`<div class="card"><h2>猜題策略分析</h2><table class="chl"><tr><th>把握</th><th>題數</th><th>答對</th><th>正確率</th></tr>${cf.map(c=>`<tr><td>${esc(c.label)}</td><td class="n">${c.n}</td><td class="n">${c.ok}</td><td class="n ${c.acc<50?'low':''}">${c.acc}%</td></tr>`).join('')}</table>
+ ${G.n?`<p style="margin:8px 0 0">標「猜」的 ${G.n} 題共得 <b class="t">${G.pts}</b> 分；如果這些都不作答，總分會從 ${R.score} 變成 <b class="t">${G.scoreIfSkipped}</b>（${G.delta>=0?'多':'少'} ${Math.abs(G.delta)} 分）。</p>`:'<p class="muted" style="margin:8px 0 0">這次沒有標「猜」的題。</p>'}
+ <p class="muted" style="margin:6px 0 0">參考：新題區亂猜的期望值是負的；能刪掉 2 個選項時剛好打平，刪掉 3 個才划算。考古題區（錯 −2/3）要有一半以上把握才值得答。</p></div>`:''}
+ <div class="card"><h2>各類得分</h2><table class="chl"><tr><th>類別</th><th>答對</th><th>正確率</th></tr>${R.topics.map(t=>`<tr><td>${esc(t.topic)}</td><td class="n">${t.ok}/${t.n}</td><td class="n ${t.score<60?'low':''}">${t.score}%</td></tr>`).join('')}</table></div>
+ <div class="card"><h2>逐題檢討</h2><label class="chip"><input type="checkbox" data-act="monlywrong" ${xOnlyWrong?'checked':''}> 只看答錯或沒答（${R.n-R.ok} 題）</label>
+ ${L.map(x=>{const i=R.review.indexOf(x);return `<div class="rv"><div class="qmeta"><span>第 ${i+1} 題　<span class="tag">${esc(x.topic)}</span>${x.zone==='考古題'?' <span class="tag">考古題區</span>':''}</span><span class="${x.correct?'':'low'}">${x.correct?'✓ 答對':x.choice?`✗ 你選 ${esc(x.choice)}`:'— 未作答'}${x.conf?`（${{sure:'確定',two:'刪去 2 個',guess:'猜'}[x.conf]}）`:''}</span></div>
  <div class="qtext">${esc(x.q)}</div>${x.opts.map((o,k)=>{const Lt='ABCDE'[k];return `<div class="opt ${Lt===x.ans?'right':Lt===x.choice?'wrong':''}" style="cursor:default"><span class="k">${Lt}</span><span>${esc(String(o).replace(/^[A-E][.．、)）]\s*/,''))}</span></div>`}).join('')}
  ${expHtml(x)}${srcHtml(x)}</div>`}).join('')||'<p class="muted">全部答對 🎉</p>'}</div>`}
 function mockView(){const g=gate();if(g&&!D)return g;if(XR)return mockResult();if(X)return mockRun();return mockSetup()}
-function mPick(L){if(!X)return;const q=X.items[X.cur];if('ABCDE'.indexOf(L)>=q.opts.length)return;X.ans[q.id]=X.ans[q.id]===L?undefined:L;if(!X.ans[q.id])delete X.ans[q.id];mSave();render()}
+function mPick(L){if(!X)return;const q=X.items[X.cur];if('ABCDE'.indexOf(L)>=q.opts.length)return;X.ans[q.id]=X.ans[q.id]===L?undefined:L;if(!X.ans[q.id]){delete X.ans[q.id];if(X.conf)delete X.conf[q.id]}mSave();render()}
 function mGo(i){X.cur=Math.max(0,Math.min(X.items.length-1,i));mSave();render()}
 
 // ---------- 口試模擬 ----------
@@ -408,6 +421,8 @@ document.addEventListener('click',e=>{const o=e.target.closest('[data-opt]');if(
  const ex=e.target.closest('[data-explain]');if(ex){explainItem(ex.dataset.explain);return}
  const rd=e.target.closest('[data-read]');if(rd){if(!plBusy)toggleRead(+rd.dataset.read,rd.dataset.on!=='1');return}
  const mo=e.target.closest('[data-mopt]');if(mo){mPick(mo.dataset.mopt);return}
+ const mc=e.target.closest('[data-mconf]');if(mc){const q=X.items[X.cur];X.conf=X.conf||{};X.conf[q.id]=mc.dataset.mconf;mSave();render();return}
+ const mm=e.target.closest('[data-mm]');if(mm){MM=mm.dataset.mm;render();return}
  const mg=e.target.closest('[data-mgo]');if(mg){mGo(+mg.dataset.mgo);return}
  const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;
  if(k==='next'){cur++;t0=Date.now();render();window.scrollTo({top:0,behavior:'smooth'})}
@@ -419,7 +434,7 @@ document.addEventListener('click',e=>{const o=e.target.closest('[data-opt]');if(
  else if(k==='mprev')mGo(X.cur-1);else if(k==='mnext')mGo(X.cur+1);
  else if(k==='mmark'){const id=X.items[X.cur].id;if(X.mark[id])delete X.mark[id];else X.mark[id]=1;mSave();render()}
  else if(k==='mgomark'){const n=X.items.length;for(let j=1;j<=n;j++){const i=(X.cur+j)%n;if(X.mark[X.items[i].id]){mGo(i);break}}}
- else if(k==='mnew'){XR=null;render()}
+ else if(k==='mnew'){XR=null;MI=null;render()}
  else if(k==='ostart')startOral();else if(k==='osend')sendOral();else if(k==='mic')mic();
  else if(k==='onew'){OS=null;render()}
  else if(k==='oquit'){if(confirm('放棄這場口試？不會記錄分數。')){stopMic();OR=null;oSave();render()}}
@@ -434,6 +449,7 @@ document.addEventListener('keydown',e=>{if(tab==='mock'&&X&&!/INPUT|TEXTAREA|SEL
  if(e.key==='Enter'&&ans[it.id]){cur++;t0=Date.now();render()}
  if(e.key===' '&&e.target.closest&&e.target.closest('[data-act=anki]')){e.preventDefault();toggleAnki()}});
 function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&!P&&AUTH.signedIn())loadProg();if(tab==='plan'&&!PL&&AUTH.signedIn())loadPlan()}
+document.addEventListener('change',e=>{if(e.target.id==='myear'){MY=e.target.value}});
 document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.target.value;if(oWarn){oWarn=''}clearTimeout(window._od);window._od=setTimeout(oSave,500)}});
 // 圖表的滑過提示
 document.addEventListener('pointerover',e=>{const g=e.target.closest&&e.target.closest('[data-tip]'),t=$('#tip');if(!t)return;if(!g){t.style.display='none';return}t.textContent=g.dataset.tip;t.style.display='block';const r=g.getBoundingClientRect();t.style.left=Math.min(innerWidth-t.offsetWidth-6,Math.max(6,r.left+r.width/2-t.offsetWidth/2))+'px';t.style.top=Math.max(6,r.top-t.offsetHeight-6)+'px'});
