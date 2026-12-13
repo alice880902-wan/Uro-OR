@@ -133,6 +133,14 @@ td.cl{cursor:pointer}td.cl:hover .st{outline:2px solid var(--scrub)}
  table.stack thead{display:none}table.stack tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}table.stack td{border:0;padding:0}table.stack td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--mut)}
 }
 @media(min-width:700px){.imodal{align-items:center}}
+/* 手機月曆：格子太窄放不下活動名稱，改成分類顏色的小圓點；點那一天，下面列出完整活動並自動捲過去 */
+@media (max-width:700px){
+ .mc{flex-direction:row;flex-wrap:wrap;align-content:flex-start;gap:3px;min-height:56px;padding:3px}
+ .mc .dn{flex:none;margin-right:100%}
+ .mc .pill{flex:none;width:9px;height:9px;padding:0!important;border:0;border-radius:50%;background:var(--c);font-size:0!important;pointer-events:none}
+ .mc .more{display:none}
+ .mc .lvx{width:100%}
+}
 @media print{header,.bar .seg,.cats,.foot,.hside{display:none}body{background:#fff}}
 </style>
 </head>
@@ -600,7 +608,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  e.stopPropagation();
  if(k==='edit'){edit=!edit;LS.set('calEdit',edit);if(!edit&&page()==='setup')location.hash='#month';render()}
  else if(k==='nav'){const n=+b.dataset.n,pg=page();if(!n){cur=today;sel=today}else if(pg==='month'){cur=addM(cur,n);sel=cur.slice(0,7)===today.slice(0,7)?today:cur}else cur=addD(cur,n*(pg==='week'?7:pg==='att'?56:42));render()}
- else if(k==='day'){sel=b.dataset.d;if(sel.slice(0,7)!==cur.slice(0,7))cur=sel;render()}
+ else if(k==='day'){sel=b.dataset.d;if(sel.slice(0,7)!==cur.slice(0,7))cur=sel;render();if(matchMedia('(max-width:700px)').matches){const h=document.querySelector('.dayh');if(h)h.scrollIntoView({behavior:'smooth',block:'start'})}}
  else if(k==='open'){openKey=b.dataset.k;render()}
  else if(k==='attlink'){const o=findOcc(b.dataset.k);if(o)copyText(`${md(o.date)} ${o.title}\n請點連結，選自己的名字回覆出席：\n${attLink(o)}`).then(ok=>toast(ok?'✓ 已複製，貼到 LINE 群組':'複製失敗'))}
  else if(k==='attcopy'){const o=findOcc(b.dataset.k);if(o)copyText(attText(o)).then(ok=>toast(ok?'✓ 已複製名單，貼到 LINE 群組':'複製失敗'))}
