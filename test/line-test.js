@@ -119,7 +119,7 @@ assert.strictEqual(ctx.T.studyLineDaily(), 0);
 sent.length = 0;
 assert.strictEqual(ctx.T.studyLineWeekly(), 1);
 const w = sent[0].body.messages[0].text;
-assert.ok(/作答 4 題，正確率 50%/.test(w) && /最弱主題：攝護腺癌 50%/.test(w) && /上次模考：72 分/.test(w) && /高優先未讀/.test(w), w);
+assert.ok(/作答 4 題，正確率 50%/.test(w) && /最弱主題：前列腺疾病含癌症 50%/.test(w) && /上次模考：72 分/.test(w) && /高優先未讀/.test(w), w);
 // 關掉 → 不再送
 assert.ok(/已關閉/.test(reply(hook([text('讀書提醒 關', dm)]))));
 props.STUDY_LINE_SENT_daily = '{}';

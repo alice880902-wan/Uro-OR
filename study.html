@@ -141,7 +141,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const TABS=[['today','今日'],['plan','計畫'],['mock','模考'],['oral','口試'],['prog','進度']];
 const OK_='study:oral';
-const TOPICS=['攝護腺癌','BPH','膀胱癌','腎腫瘤','UTUC','結石','排尿障礙','小兒','男科','感染','外傷','睪丸／陰莖／腎上腺腫瘤','腎生理與梗阻','移植','基礎與診斷','手術基本原則','其他'];
+const TOPICS=['結石','前列腺疾病含癌症','腎臟／輸尿管／膀胱腫瘤','腎上腺＆外生殖器腫瘤','生理解剖','排尿功能障礙＆女性泌尿','男性學（含生殖）','小兒泌尿','移植','感染','手術及併發症','外傷'];
 const MK='study:mock';
 const QK='study:queue';
 let tab='today',D=null,err='',busy=false,cur=0,t0=0,ans={},flagged={},P=null,pErr='',pBusy=false,topic='',PL=null,plErr='',plBusy=false,X=null,XR=null,xErr='',xBusy=false,xTimer=0,xOnlyWrong=false,OR=null,OS=null,oErr='',oBusy=false,oWarn='',rec=null;

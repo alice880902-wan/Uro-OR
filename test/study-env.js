@@ -44,7 +44,7 @@ function makeEnv(opt) {
     emails_: s => String(s || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase()).filter(x => /@/.test(x))
   };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(root, 'Study.gs'), 'utf8') + '\nthis.STUDY_TABS=STUDY_TABS;this.STUDY_CAMPBELL=STUDY_CAMPBELL;this.STUDY_BOX_DAYS=STUDY_BOX_DAYS;', ctx, { filename: 'Study.gs' });
+  vm.runInContext(fs.readFileSync(path.join(root, 'Study.gs'), 'utf8') + '\nthis.STUDY_TABS=STUDY_TABS;this.STUDY_CAMPBELL=STUDY_CAMPBELL;this.STUDY_BOX_DAYS=STUDY_BOX_DAYS;this.STUDY_CATS=STUDY_CATS;', ctx, { filename: 'Study.gs' });
   ctx.setToday = d => { today = d; };
   ctx.sheets = sheets;
   ctx.props = props;
