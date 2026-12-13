@@ -283,7 +283,7 @@ function startNextJob_(sp) {
     info: picked.info,
     classDate: picked.classDate,
     slidesIds: picked.slidesIds,
-    meta: { title: meta.title || '', speaker: meta.speaker || '', tags: meta.tags || [], email: meta.email || '' },
+    meta: { title: meta.title || '', speaker: meta.speaker || '', tags: meta.tags || [], email: meta.email || '', redo: !!meta.redo },
     fails: 0
   };
   saveJob_(sp, job);

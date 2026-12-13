@@ -253,6 +253,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2026.12.13-10',d:'2026-12-13',t:'📝 筆記：在入口選要重跑哪些、章節 PDF 不再被當成投影片',s:['科務入口'],i:['管理員在「📝 筆記」多了「🔁 重跑已處理的檔案」：列出處理過的檔案，可以篩選檔名，按「🔁 重跑」或「♻️ 整章重做」就好，不用再去雲端硬碟搬檔案','整章重做會先把 Notion 舊內容備份到章節頁裡的「📦【備份】」子頁，再整章重寫','檔名像「Chapter (15).pdf」的教科書章節，就算選成「只有投影片」或 AI 誤判，也照教科書處理（寫進對應章節，不會跑到課程筆記資料庫）']},
  {v:'2026.12.13-9',d:'2026-12-13',t:'📝 筆記：從自己的雲端硬碟選檔案',s:['科務入口'],i:['上傳區的「📂 從我的雲端硬碟選」會打開你自己的 Google 雲端硬碟（也看得到別人共用給你的），點選要整理的檔案就好，可以一次選很多個','第一次會請你允許「只讀取你選的檔案」；你的檔案如果程式讀不到，會暫時共用給程式帳號、複製完立刻取消共用，不行再改成下載後上傳','原本的「科內共用資料夾」瀏覽改成管理員有設定時才出現']},
  {v:'2026.12.13-8',d:'2026-12-13',t:'交班網站：手機上確認 A+ 黃底建議',s:['交班','院內小工具'],i:['黃部長住院頁最上面顯示「🟨 A+ 建議待確認：幾位、幾行」，可以全部接受','每位病人卡片列出 A+ 交班小幫手黃底寫進來的行，逐條 ✅ 接受（去黃底）或 ✕ 拒絕（刪掉）','不用再開 Google 文件側邊欄或連進跑外掛的電腦']},
  {v:'2026.12.13-7',d:'2026-12-13',t:'📝 筆記：直接點選雲端硬碟的檔案',s:['科務入口'],i:['上傳區新增「📂 從雲端硬碟選檔案」：點資料夾進去、勾選要整理的檔案就好，不用再貼連結；可以「全選還沒做過的」','做過的章節標「✓ 做過」、已經排隊的標「排隊中」；PDF 用捷徑加入，原檔不會被移動','只能瀏覽管理員開放的資料夾（例如 Campbell）']},
@@ -506,7 +507,10 @@ function notesPage(){const wrap=h=>`<div id="nt-root" data-k="${window.AUTH?(AUT
   <div class="row"><button class="btn" data-nt="act" data-a="process_now">🚀 立即處理新檔</button><button class="btn" data-nt="act" data-a="reconcile_latest">🎯 統整最近上課日</button>
    <input type="date" id="nt-rdate" value="${today}"><button class="btn" data-nt="act" data-a="reconcile_date">統整這一天</button>
    <button class="btn" data-nt="act" data-a="reset_pause">🔓 解除自動暫停</button><button class="btn" data-nt="act" data-a="update_now">⬇️ 立即更新程式</button></div>
-  <p id="nt-amsg" class="note" style="margin-top:8px;white-space:pre-wrap"></p></section>`:''}`)}
+  <p id="nt-amsg" class="note" style="margin-top:8px;white-space:pre-wrap"></p></section>
+ <section class="card" style="margin-top:14px"><h2>🔁 重跑已處理的檔案 <small>管理員</small><button class="btn s" data-nt="rec" style="margin-left:auto">📋 載入清單</button></h2>
+  <p class="note">不用去雲端硬碟搬檔案：選要重新整理的檔案。「🔁 重跑」照平常的規則（Notion 已有筆記時自動判斷補強或重做）；「♻️ 整章重做」會先把 Notion 舊內容完整備份到章節頁裡的「📦【備份】」子頁，再整章重寫。</p>
+  <input id="nt-recq" placeholder="篩選檔名，例如 Chapter (15)" style="width:100%;max-width:320px;margin:4px 0 8px;display:none"><div id="nt-rec"></div></section>`:''}`)}
 /* 📂 從我的雲端硬碟選：Google Picker 開使用者自己的雲端硬碟（drive.file：程式只能讀使用者選的檔案）
    選好之後：① 程式帳號本來就讀得到 → 伺服器直接複製；② 暫時共用給程式帳號（不寄通知）→ 複製 → 立刻取消共用；
    ③ 不能共用（例如機構限制）→ 瀏覽器下載再上傳。需要課程筆記 Apps Script 的指令碼屬性 PICKER_API_KEY（專案編號預設取 OAuth client ID 開頭的數字，不同時才設 PICKER_APP_ID）
@@ -558,6 +562,12 @@ async function ntBrowse(folder){const el=$('#nt-br');if(!el)return;el.style.disp
      return `<label style="display:block;padding:2px 0;${ok?'':'opacity:.45'}"><input type="checkbox" data-nt="pick" data-id="${esc(f.id)}" data-n="${esc(f.name)}" data-fresh="${ok&&!f.done&&!f.queued?1:''}" ${on?'checked':''} ${ok?'':'disabled'}> ${esc(f.name)} <span class="note">${(f.size/1048576).toFixed(1)} MB</span>${f.queued?' <span class="chip a">排隊中</span>':f.done?' <span class="chip g">✓ 做過</span>':''}</label>`}).join('')
    +(!v.folders.length&&!v.files.length?'<p class="note">這個資料夾是空的。</p>':'')}
  catch(e){el.innerHTML=`<span class="chip r">${esc(e.message)}</span>`}}
+let ntRecent=[];
+function ntRecRender(){const el=$('#nt-rec');if(!el)return;const q=(($('#nt-recq')||{}).value||'').trim().toLowerCase();
+ const list=ntRecent.filter(f=>!q||f.name.toLowerCase().includes(q));
+ el.innerHTML=list.length?`<table style="width:100%;border-collapse:collapse">${list.map(f=>`<tr style="border-top:1px solid var(--line)"><td style="padding:6px 4px">${{pdf:'📖',audio:'🎙️',slides:'📊'}[f.kind]||'📄'} ${esc(f.name)} <span class="note">${f.where==='done'?'（資料夾捷徑，原檔在原處）':esc(f.at)}</span></td>
+  <td style="white-space:nowrap;text-align:right;padding:6px 4px">${f.queued?'<span class="chip g">✓ 已排進處理</span>':`<button class="btn s" data-nt="rr" data-id="${esc(f.id)}" data-m="auto">🔁 重跑</button>${f.kind==='pdf'?` <button class="btn s" data-nt="rr" data-id="${esc(f.id)}" data-m="redo">♻️ 整章重做</button>`:''}`}</td></tr>`).join('')}</table>`
+  :`<p class="note">${ntRecent.length?'沒有符合的檔案。':'「已處理」資料夾裡沒有檔案。'}</p>`}
 function ntToggle(){const t=(document.querySelector('[name=nt-type]:checked')||{}).value||'rec';document.querySelectorAll('[data-ntx]').forEach(e=>{e.style.display=e.dataset.ntx.split(' ').includes(t)?'':'none'})}
 async function ntStatus(){const el=$('#nt-st');if(!el)return;try{const s=await ntApi('status');
  el.innerHTML=(s.paused?`<p><span class="chip r">⛔ 自動暫停中（${esc(s.pausedAt)}）</span>${s.lastError?`<br><span class="note">${esc(s.lastError)}</span>`:''}</p>`:s.until?`<p><span class="chip a">⏸ AI 額度用完，${esc(s.until)} 後自動接續</span></p>`:'')
@@ -591,12 +601,17 @@ async function ntSubmit(){if(ntBusy)return;const t=document.querySelector('[name
   ntStatus()}
  catch(e){msg.innerHTML=`<span class="chip r">上傳失敗：${esc(e.message)}</span>`}
  finally{ntBusy=false;onbeforeunload=null}}
+document.addEventListener('input',e=>{if(e.target.id==='nt-recq')ntRecRender()});
 document.addEventListener('change',e=>{const d=e.target.dataset||{};
  if(d.nt==='type'){ntToggle();ntPick=[];ntPickedRender();const br=$('#nt-br');if(br&&br.style.display!=='none')ntBrowse(br.dataset.f)}
  if(d.nt==='pick'){ntPick=ntPick.filter(x=>x.id!==d.id);if(e.target.checked)ntPick.push({id:d.id,name:d.n});ntPickedRender()}});
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-nt]');if(!b||b.tagName==='INPUT')return;const k=b.dataset.nt;
  if(b.tagName==='A')e.preventDefault();
  if(k==='gp')return ntPicker();
+ if(k==='rec'){const el=$('#nt-rec');el.innerHTML='<span class="note">讀取中…</span>';try{ntRecent=(await ntApi('recent')).files;const q=$('#nt-recq');if(q)q.style.display='';ntRecRender()}catch(x){el.innerHTML=`<span class="chip r">${esc(x.message)}</span>`}return}
+ if(k==='rr'){const f=ntRecent.find(x=>x.id===b.dataset.id),redo=b.dataset.m==='redo';if(!f)return;
+  if(redo&&!confirm(`「${f.name}」整章重做：Notion 上這章的舊內容會先備份到章節頁裡的「📦【備份】」子頁，再整章重寫。確定？`))return;
+  b.disabled=true;try{await ntApi('rerun',{id:f.id,mode:redo?'redo':'auto'});f.queued=true;ntRecRender();ntStatus()}catch(x){b.disabled=false;alert('重跑失敗：'+x.message)}return}
  if(k==='br'){const br=$('#nt-br');if(br.style.display==='none')ntBrowse(br.dataset.f||'');else br.style.display='none';return}
  if(k==='bf')return ntBrowse(b.dataset.f);
  if(k==='ball'){document.querySelectorAll('#nt-br input[data-fresh="1"]').forEach(c=>{if(!c.checked&&ntPick.length<30){c.checked=true;ntPick.push({id:c.dataset.id,name:c.dataset.n})}});ntPickedRender();return}
