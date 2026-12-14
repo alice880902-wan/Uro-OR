@@ -133,6 +133,7 @@ textarea{width:100%;min-height:110px;resize:vertical}
 <nav class="tabs" id="tabs"></nav></header>
 <main id="main"><p class="muted">載入中…</p></main><div class="tip" id="tip" role="tooltip"></div>
 <script src="auth.js?v=1"></script>
+<script src="study-bonus.js?v=1"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
 /* 泌尿專科讀書（study.html）：說明在 study/開發說明.md，後端在 Study.gs（POST action=study.*）。
@@ -140,7 +141,7 @@ textarea{width:100%;min-height:110px;resize:vertical}
 const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const TABS=[['today','今日'],['plan','計畫'],['mock','模考'],['oral','口試'],['prog','進度']];
+const TABS=[['today','今日'],['plan','計畫'],['mock','模考'],['oral','口試'],['prog','進度'],['bonus','加分']];
 const OK_='study:oral';
 const TOPICS=['結石','前列腺疾病含癌症','腎臟／輸尿管／膀胱腫瘤','腎上腺＆外生殖器腫瘤','生理解剖','排尿功能障礙＆女性泌尿','男性學（含生殖）','小兒泌尿','移植','感染','手術及併發症','外傷'];
 const MK='study:mock';
@@ -402,7 +403,7 @@ function oralResult(){const S=OS,st=['鑑別診斷','檢查','判讀與分期','
 function oralView(){const g=gate();if(g&&!D)return g;if(OS)return oralResult();if(OR)return oralRun();return oralSetup()}
 
 
-function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():tab==='plan'?planView():oralView()}
+function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():tab==='plan'?planView():tab==='bonus'?bonusView():oralView()}
 
 function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=L===it.ans,sec=Math.round((Date.now()-t0)/1000);
  ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();render();
@@ -448,6 +449,49 @@ document.addEventListener('keydown',e=>{if(tab==='mock'&&X&&!/INPUT|TEXTAREA|SEL
  if(m&&!ans[it.id]&&'ABCDE'.indexOf(m)<it.opts.length){pick(m);return}
  if(e.key==='Enter'&&ans[it.id]){cur++;t0=Date.now();render()}
  if(e.key===' '&&e.target.closest&&e.target.closest('[data-act=anki]')){e.preventDefault();toggleAnki()}});
+
+/* ===== 加分試算（甄審附件4）：只存在本機 ===== */
+const BK='study:bonus';
+let BS=(()=>{try{const j=JSON.parse(localStorage.getItem(BK));if(j&&j.pts&&j.items)return j}catch(e){}return BONUS.defaults()})();
+const bSave=()=>{try{localStorage.setItem(BK,JSON.stringify(BS))}catch(e){}};
+function bonusView(){
+ const S=BONUS.SEC,R=BONUS.calc(BS),sel=(opts,v,a)=>`<select ${a}>${opts.map((o,i)=>`<option value="${i}" ${i===+v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+ const noPts=!JSON.stringify(BS.pts).match(/[1-9]/);
+ const ptsRow=(sec,labels,arr,kind)=>labels.map((l,i)=>`<label class="muted" style="display:inline-block;margin:2px 10px 2px 0">${esc(l)} <input type="number" step="0.01" min="0" style="width:70px" value="${arr[i]}" data-b="pts" data-s="${sec}" data-k="${kind===undefined?'':kind}" data-i="${i}"></label>`).join('');
+ const rowHtml=(it,ix)=>{const r=R.rows[ix],j=it.sec==='journal';
+  return `<div class="card" style="padding:10px"><b>${esc(S[it.sec].name)}</b> <span class="muted">→ ${r.used!==r.pts?r.used+'（原 '+r.pts+'）':r.pts} 分</span>
+  <div style="margin:6px 0"><input placeholder="篇名" value="${esc(it.title||'')}" data-b="f" data-ix="${ix}" data-f="title" style="width:100%"></div>
+  ${j?`<div>${sel(S.journal.kinds,it.kind,`data-b="f" data-ix="${ix}" data-f="kind"`)} ${sel(S.journal.cats,it.cat,`data-b="f" data-ix="${ix}" data-f="cat"`)} 共同作者人數 <input type="number" min="1" style="width:56px" value="${it.authors||1}" data-b="f" data-ix="${ix}" data-f="authors"></div>`
+  :`<div>${sel(S[it.sec].modes,it.mode,`data-b="f" data-ix="${ix}" data-f="mode"`)} ${it.sec!=='intl'?`<input placeholder="會議名稱" value="${esc(it.meet||'')}" data-b="f" data-ix="${ix}" data-f="meet" style="width:9em"> <input placeholder="年" value="${esc(it.year||'')}" data-b="f" data-ix="${ix}" data-f="year" style="width:4em">`:''}</div>`}
+  <div style="margin-top:6px"><label><input type="checkbox" ${it.dup?'checked':''} data-b="c" data-ix="${ix}" data-f="dup"> 重複送審（不計分）</label>
+  ${j?'':`<label style="margin-left:10px"><input type="checkbox" ${it.half?'checked':''} data-b="c" data-ix="${ix}" data-f="half"> 與期刊同一篇（折半）</label>`}
+  <button class="btn ghost small" style="float:right" data-b="del" data-ix="${ix}">刪除</button></div></div>`};
+ const secBlock=s=>`<h3>${esc(S[s].name)} <span class="muted">小計 ${R.secs[s].capped}${R.secs[s].capped!==R.secs[s].raw?'（上限前 '+R.secs[s].raw+'）':''}</span></h3>
+  ${R.rows.map((r,ix)=>BS.items[ix].sec===s?rowHtml(BS.items[ix],ix):'').join('')}
+  <button class="btn ghost small" data-b="add" data-s="${s}">＋ 新增一筆</button>`;
+ return `<div class="card"><h2>筆試加分試算</h2>
+  <div class="big center" style="font-size:40px">${R.total} <span class="muted" style="font-size:16px">/ ${BS.caps.total||'無'} 分</span></div>
+  <p class="muted">依「論文發表清單及自評分數表」規則計算；最終加分以資格審核委員認定為準。資料只存在這支手機／電腦的瀏覽器。</p></div>
+ ${noPts?'<div class="card warn">先到最下面的「各項分數與上限」，照 115 年甄審簡章填入每一類的分數，再開始記錄。</div>':''}
+ ${['journal','intl','other','local'].map(secBlock).join('')}
+ <details class="card" ${noPts?'open':''}><summary><b>各項分數與上限（照簡章填）</b></summary>
+  <p><b>期刊</b>（共同作者加分會除以人數）</p>
+  ${S.journal.kinds.map((k,ki)=>`<div>${esc(k)}：${ptsRow('journal',S.journal.cats,BS.pts.journal[ki],ki)}</div>`).join('')}
+  <p><b>國際（AUA、EAU）</b></p>${ptsRow('intl',S.intl.modes,BS.pts.intl)}
+  <p><b>其它國際會議</b></p>${ptsRow('other',S.other.modes,BS.pts.other)}
+  <p><b>國內會議</b></p>${ptsRow('local',S.local.modes,BS.pts.local)}
+  <p><b>上限</b>（0＝不設）</p>
+  ${[['total','筆試加分總上限'],['other','其它國際會議上限'],['otherMeeting','其它國際：同一次會議上限'],['local','國內會議上限'],['localMeeting','國內：同一次會議上限']].map(([k,l])=>`<label class="muted" style="display:inline-block;margin:2px 10px 2px 0">${l} <input type="number" step="0.01" min="0" style="width:70px" value="${BS.caps[k]||0}" data-b="cap" data-k="${k}"></label>`).join('')}
+ </details>`}
+document.addEventListener('change',e=>{const d=e.target.dataset||{};if(!d.b||tab!=='bonus')return;const it=BS.items[+d.ix],v=e.target.value;
+ if(d.b==='pts'){const a=d.s==='journal'?BS.pts.journal[+d.k]:BS.pts[d.s];a[+d.i]=parseFloat(v)||0}
+ else if(d.b==='cap')BS.caps[d.k]=parseFloat(v)||0;
+ else if(d.b==='c')it[d.f]=e.target.checked;
+ else if(d.b==='f')it[d.f]=['title','meet','year'].includes(d.f)?v:parseInt(v,10)||0;
+ bSave();render()});
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-b]');if(!b||tab!=='bonus')return;const d=b.dataset;
+ if(d.b==='add'){BS.items.push(d.s==='journal'?{sec:'journal',kind:0,cat:0,authors:1}:{sec:d.s,mode:0});bSave();render()}
+ else if(d.b==='del'&&confirm('刪除這一筆？')){BS.items.splice(+d.ix,1);bSave();render()}});
 function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&!P&&AUTH.signedIn())loadProg();if(tab==='plan'&&!PL&&AUTH.signedIn())loadPlan()}
 document.addEventListener('change',e=>{if(e.target.id==='myear'){MY=e.target.value}});
 document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.target.value;if(oWarn){oWarn=''}clearTimeout(window._od);window._od=setTimeout(oSave,500)}});
