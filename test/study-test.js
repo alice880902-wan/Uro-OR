@@ -451,7 +451,7 @@ t('計畫 API：標讀完寫已讀與日期、取消、調整目標、今日分�
 t('考古題欄位：題目分頁多 5 欄、讀得懂；產生解析只呼叫一次並存回', () => {
   const Ex = makeEnv();
   Ex.studySetup();
-  assert.deepStrictEqual(plain(Ex.sheets['題目'].data[0].slice(14)), ['年度', '原題號', '區段', '出現年度', '釋疑']);
+  assert.deepStrictEqual(plain(Ex.sheets['題目'].data[0].slice(14)), ['年度', '原題號', '區段', '出現年度', '釋疑', '擁有者']);
   Ex.sheets['題目'].data.push(['ex-1', 'mcq', '', '', '結石', '假考題？', JSON.stringify(['甲', '乙', '丙', '丁', '戊']), 'B', '', '', '考古題 111', '2026-12-13', '啟用', '', '111', 5, '新題', '106,111', '是']);
   Ex.sheets['題目'].data.push(['ex-2', 'mcq', '', '', '結石', '答案不明？', JSON.stringify(['甲', '乙']), '', '', '', '考古題 111', '2026-12-13', '待查', '沒讀到答案', '111', 6, '新題', '111', '否']);
   Ex.sheets['必背'].data.push([95, '結石治療', '小於 5 mm 多可自行排出', 3, '假書']);
@@ -562,6 +562,76 @@ t('模考 API：仿真與真題重考的模式、年度清單、正式計分寫�
 t('沒設 STUDY_SHEET_ID 給清楚的錯誤', () => {
   const X = makeEnv({ props: { STUDY_SHEET_ID: '' } });
   assert.throws(() => X.api('me', 'today'), /STUDY_SHEET_ID/);
+});
+
+// ---------- 個人題庫（只有本人看得到） ----------
+const mkRow = (id, owner, q) => [id, 'mcq', '', '', '結石', q || id, JSON.stringify(['甲', '乙', '丙', '丁', '戊']), 'B', '', '', '公用', '2026-12-01', '啟用', '', '', '', '', '', '', owner || ''];
+t('個人題庫：上傳後只有本人看得到今日題目、模考、統計；別人與公用題庫互不影響', () => {
+  const E = makeEnv();
+  E.studySetup();
+  E.sheets['題目'].data.push(mkRow('pub1', '', '公用題一'));
+  const up = E.api('me', 'upload', { kind: 'mcq', rows: [
+    { q: '個人題一？', opts: ['(A) 甲', 'B. 乙', '丙', '丁', '戊'], ans: 'c', topic: '結石', year: '114', no: 125, exp: '' },
+    { q: '個人題二（沒答案）', opts: ['甲', '乙', '丙', '丁', '戊'], ans: '送分', topic: '亂寫的主題' },
+    { q: '個人題一？', opts: ['甲', '乙'], ans: 'A' },
+    { q: '', opts: ['甲', '乙'], ans: 'A' },
+    { q: '只有一個選項', opts: ['甲'], ans: 'A' },
+    { q: '病歷號 12345678 的病人', opts: ['甲', '乙'], ans: 'A' }] });
+  assert.strictEqual(up.added, 2); assert.strictEqual(up.review, 1); assert.strictEqual(up.noTopic, 1);
+  assert.strictEqual(up.badN, 4, '重複、空題目、選項不足、病歷號都擋下');
+  assert.ok(up.bad.some(x => /病歷號/.test(x.why)));
+  const row = E.sheets['題目'].data.find(r => r[5] === '個人題一？');
+  assert.strictEqual(row[19], 'r3@example.com'); assert.strictEqual(row[7], 'C'); assert.strictEqual(row[16], '考古題', '題號 > 120 是考古題區');
+  assert.deepStrictEqual(plain(JSON.parse(row[6])), ['甲', '乙', '丙', '丁', '戊'], '選項前面的 (A)、B. 會去掉');
+  // 本人看得到，別人看不到
+  const mine = E.api('me', 'today', {}), other = E.api('other', 'today', {});
+  assert.strictEqual(mine.bank, 2, '公用 1＋個人 1（沒答案的待查不出）');
+  assert.strictEqual(other.bank, 1, '別人只看得到公用題庫');
+  assert.ok(!other.items.concat(other.items).some(x => /個人題/.test(x.q)));
+  assert.strictEqual(E.api('other', 'mockInfo').bank, 1);
+  assert.strictEqual(E.api('me', 'mockInfo').bank, 2);
+  const pid = row[0];
+  assert.throws(() => E.api('other', 'answer', { id: pid, choice: 'C' }), /找不到這題/);
+  assert.throws(() => E.api('other', 'flag', { id: pid, reason: 'x' }), /找不到這題/);
+  assert.throws(() => E.api('other', 'explain', { id: pid }), /找不到這題/);
+  assert.strictEqual(E.api('me', 'answer', { id: pid, choice: 'C' }).correct, true);
+  // 重傳同一題＝更新，不重複
+  const up2 = E.api('me', 'upload', { kind: 'mcq', rows: [{ q: '個人題一？', opts: ['甲', '乙', '丙', '丁', '戊'], ans: 'D' }] });
+  assert.strictEqual(up2.added, 0); assert.strictEqual(up2.updated, 1);
+  assert.strictEqual(E.api('me', 'bank').mcq, 2); assert.strictEqual(E.api('other', 'bank').mcq, 0);
+  // 刪除只刪自己的
+  E.api('other', 'upload', { kind: 'mcq', rows: [{ q: '別人的題', opts: ['甲', '乙'], ans: 'A' }] });
+  const del = E.api('me', 'bankDelete', { kind: 'all' });
+  assert.strictEqual(del.mcq, 2);
+  assert.strictEqual(E.api('other', 'bank').mcq, 1, '別人的還在');
+  assert.ok(E.sheets['題目'].data.some(r => r[0] === 'pub1'), '公用題還在');
+  assert.strictEqual(E.api('me', 'today', {}).bank, 1);
+});
+
+t('個人口試題庫：只有本人用，口試依據會放進「考官曾問過」', () => {
+  const E = makeEnv();
+  E.studySetup();
+  E.sheets['必背'].data.push(['', '假項目', '假內容', '', '']);
+  E.sheets['題目'].data.push(mkRow('pub1', '', '公用題一'));
+  const up = E.api('me', 'upload', { kind: 'oral', rows: [{ q: '個人口試題：結石合併敗血症怎麼處理？', pts: '先引流', topic: '結石', year: '113' }, { q: '個人口試題：結石合併敗血症怎麼處理？' }] });
+  assert.strictEqual(up.added, 1); assert.strictEqual(up.badN, 1);
+  assert.strictEqual(E.api('me', 'bank').oral, 1); assert.strictEqual(E.api('other', 'bank').oral, 0);
+  const seen = [];
+  E.aiCall_ = (parts) => { seen.push(parts[0].text); throw new Error('stop'); };
+  assert.throws(() => E.api('me', 'oral', { topic: '結石' }), /stop/);
+  assert.ok(/考官曾問過：個人口試題/.test(seen[0]), '本人的口試題進了依據');
+  seen.length = 0;
+  assert.throws(() => E.api('other', 'oral', { topic: '結石' }), /stop/);
+  assert.ok(!/個人口試題/.test(seen[0]), '別人的依據不含這題');
+  assert.strictEqual(E.api('me', 'bankDelete', { kind: 'oral' }).oral, 1);
+  assert.strictEqual(E.api('me', 'bank').oral, 0);
+});
+
+t('個人題庫：一次上傳超過上限擋下、空的擋下', () => {
+  const E = makeEnv();
+  E.studySetup();
+  assert.throws(() => E.api('me', 'upload', { kind: 'mcq', rows: [] }), /沒有收到/);
+  assert.throws(() => E.api('me', 'upload', { kind: 'mcq', rows: new Array(1501).fill({ q: 'x' }) }), /最多上傳/);
 });
 
 console.log(`\n全部通過（${n} 項）`);

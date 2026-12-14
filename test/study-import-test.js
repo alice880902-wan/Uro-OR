@@ -101,4 +101,14 @@ t('網頁轉出的排版：1\\. Ｃ 題目、答案後接數字、多答案、�
   assert.strictEqual(L[0].opts.length, 5);
 });
 
+t('--personal：輸出個人題庫格式，網站的 CSV 解析讀得回來', () => {
+  const B = require('../study-bank.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exams-'));
+  fs.writeFileSync(path.join(dir, 'a.txt'), EXAM);
+  X.run(path.join(dir, 'p.csv'), ['exam:111:' + path.join(dir, 'a.txt')], '2026-12-13', true);
+  const r = B.mcqFromCsv(fs.readFileSync(path.join(dir, 'p.csv'), 'utf8'));
+  assert.strictEqual(r.err, ''); assert.ok(r.rows.length >= 2);
+  assert.ok(r.rows.every(x => x.q && x.opts.length >= 2 && x.year === '111'));
+});
+
 console.log(`\n全部通過（${n} 項）`);

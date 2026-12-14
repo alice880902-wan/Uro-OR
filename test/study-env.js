@@ -13,7 +13,8 @@ function fakeSheet(name) {
       const rg = {
         getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => { const row = data[r - 1 + i] || []; return row[c - 1 + j] == null ? '' : row[c - 1 + j]; })),
         setValues: v => { assert.strictEqual(v.length, nr, name + ' setValues 列數'); v.forEach((row, i) => { assert.strictEqual(row.length, nc, name + ' setValues 欄數'); const d = data[r - 1 + i] = data[r - 1 + i] || []; row.forEach((x, j) => { d[c - 1 + j] = x; }); }); return rg; },
-        setFontWeight: () => rg, insertCheckboxes: () => rg
+        setFontWeight: () => rg, insertCheckboxes: () => rg,
+        clearContent: () => { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (data[r - 1 + i]) data[r - 1 + i][c - 1 + j] = ''; return rg; }
       };
       return rg;
     },

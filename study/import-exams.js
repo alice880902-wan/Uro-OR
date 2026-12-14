@@ -4,6 +4,7 @@
 //   node study/import-exams.js 輸出.csv exam:110:110.txt exam:111:111.txt exam:110f:110釋疑後.txt bank:108題庫.txt
 //   exam:年度:檔案   年度考卷（年度後面加 f＝釋疑後版本，例如 110f）
 //   bank:檔案        108 年考古題庫（每題有 答案／年度／類別／參考資料）
+//   --personal       輸出「個人題庫格式」（網站「題庫」分頁上傳用，只有你自己看得到），不加＝管理者匯入公用題庫試算表用
 // 輸出的 CSV 欄位和題庫試算表「題目」分頁的前 19 欄一樣，匯入到「題目」分頁最後（檔案 → 匯入 → 附加到工作表）。
 // 規格見 study/規格.md 4B；說明見 study/開發說明.md「考古題匯入」。測試：node test/study-import-test.js（假資料）。
 const fs = require('fs');
@@ -132,7 +133,15 @@ function summary(items, rows) {
   return `共 ${rows.length} 題（去重前 ${items.length}）｜各年度：${Object.keys(by).sort().map(y => y + ' 年 ' + by[y]).join('、')}｜待查 ${rows.filter(r => r[12] === '待查').length}（看「待查原因」欄）｜類別待確認 ${rows.filter(r => r[4] === '待確認').length}`;
 }
 
-function run(out, specs, date) {
+// 個人題庫格式（網站「題庫」分頁上傳用）：題目,A,B,C,D,E,答案,主題,年度,題號,解析,來源
+function toPersonal(items) {
+  const H = ['題目', 'A', 'B', 'C', 'D', 'E', '答案', '主題', '年度', '題號', '解析', '來源'];
+  const rows = items.map(it => [it.q, it.opts[0] || '', it.opts[1] || '', it.opts[2] || '', it.opts[3] || '', it.opts[4] || '', it.answer || it.ansRaw || '',
+    it.cat === '待確認' ? '' : it.cat, it.year, it.no, it.exp, it.src]);
+  return '﻿' + [H].concat(rows).map(r => r.map(csvCell).join(',')).join('\n') + '\n';
+}
+
+function run(out, specs, date, personal) {
   let items = [];
   specs.forEach(sp => {
     const m = sp.match(/^(exam|bank):(?:(\d{2,3}f?):)?(.+)$/);
@@ -141,15 +150,17 @@ function run(out, specs, date) {
     if (m[1] === 'exam') { if (!m[2]) throw new Error('exam 要寫年度：exam:110:檔案'); items = items.concat(parseExam(text, m[2])); }
     else items = items.concat(parseBank(text));
   });
-  const rows = dedupe(items).map(i => toRow(i, date));
-  fs.writeFileSync(out, toCsv(rows));
+  const dd = dedupe(items);
+  const rows = dd.map(i => toRow(i, date));
+  fs.writeFileSync(out, personal ? toPersonal(dd) : toCsv(rows));
   return summary(items, rows);
 }
 
-module.exports = { CATS, HEADER, catOfNo, catNorm, splitBlocks, parseBlock, parseExam, parseBank, dedupe, toRow, toCsv, run };
+module.exports = { toPersonal, CATS, HEADER, catOfNo, catNorm, splitBlocks, parseBlock, parseExam, parseBank, dedupe, toRow, toCsv, run };
 
 if (require.main === module) {
-  const a = process.argv.slice(2);
+  const personal = process.argv.indexOf('--personal') >= 0;
+  const a = process.argv.slice(2).filter(x => x !== '--personal');
   if (a.length < 2) { console.error('用法：node study/import-exams.js 輸出.csv exam:110:110.txt [exam:110f:…] [bank:108.txt]\n（先用 pdftotext -layout 把 PDF 轉成文字）'); process.exit(1); }
-  console.log(run(a[0], a.slice(1), new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)));
+  console.log(run(a[0], a.slice(1), new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10), personal));
 }

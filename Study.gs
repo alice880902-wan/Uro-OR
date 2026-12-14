@@ -67,7 +67,8 @@ const STUDY_ORAL_EVAL_SCHEMA = { type: 'object', additionalProperties: false, re
 
 // 各分頁的欄位（第一次執行時自動建立）。「題目」「必背」的前面幾欄要和 notes/Lib.gs 的 STUDY_QUIZ_HEADERS 一致
 const STUDY_TABS = {
-  '題目': ['id', '類型', '章號', '章名', '主題', '題目', '選項', '答案', '解析', '頁碼', '來源', '建立日期', '狀態', '待查原因', '年度', '原題號', '區段', '出現年度', '釋疑'],
+  '題目': ['id', '類型', '章號', '章名', '主題', '題目', '選項', '答案', '解析', '頁碼', '來源', '建立日期', '狀態', '待查原因', '年度', '原題號', '區段', '出現年度', '釋疑', '擁有者'],
+  '口試題庫': ['擁有者', '類別', '題目', '要點', '出處', '年份', '建立日期'],
   '必背': ['章號', '項目', '內容', '頁碼', '來源'],
   '章節': ['章號', '章名', '主題', '優先級', '已讀', '已匯入 Anki', '考點卡題數', '近 30 天正確率', '筆記連結', '讀完日期'],
   '狀態': ['使用者', '題目 id', '盒號', '下次日期', '作答次數', '答對次數'],
@@ -305,7 +306,12 @@ function studyQ_(r) {
   return { id: String(r[0] || ''), type: String(r[1] || '').trim(), ch: +r[2] || 0, chName: String(r[3] || ''), topic: String(r[4] || ''), q: String(r[5] || ''),
     opts: Array.isArray(opts) ? opts.map(String) : [], ans: String(r[7] || '').trim().toUpperCase(), exp: String(r[8] || ''), pg: +r[9] || 0,
     src: String(r[10] || ''), status: String(r[12] || '啟用').trim() || '啟用',
-    year: String(r[14] || '').trim(), no: +r[15] || 0, zone: String(r[16] || '').trim(), seen: String(r[17] == null ? '' : r[17]).split(/[,，\s]+/).filter(Boolean), disputed: studyYes_(r[18]) };
+    year: String(r[14] || '').trim(), no: +r[15] || 0, zone: String(r[16] || '').trim(), seen: String(r[17] == null ? '' : r[17]).split(/[,，\s]+/).filter(Boolean), disputed: studyYes_(r[18]), owner: String(r[19] || '').trim().toLowerCase() };
+}
+// 這個人看得到的題目：公用題庫（擁有者空白）＋自己上傳的個人題庫。別人上傳的題目永遠看不到
+function studyQs_(ss, email) {
+  const me = em_(email);
+  return studyTab_(ss, '題目').rows.map(studyQ_).filter(q => q.id && (!q.owner || q.owner === me));
 }
 function studyCh_(r) {
   return { ch: +r[0] || 0, name: String(r[1] || ''), topic: String(r[2] || ''), pri: String(r[3] || '低').trim() || '低', read: studyYes_(r[4]), anki: studyYes_(r[5]), link: String(r[8] || ''), doneOn: studyD_(r[9]) };
@@ -467,7 +473,7 @@ function studyUser_(sess) {
 
 // 讀出這個使用者算今日題目需要的資料
 function studyLoad_(ss, email, today) {
-  const qs = studyTab_(ss, '題目').rows.map(studyQ_).filter(q => q.id);
+  const qs = studyQs_(ss, email);
   const chMap = {};
   studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
   const st = {};
@@ -507,6 +513,9 @@ function studyApi_(b) {
   if (op === 'plan') return studyPlanApi_(email);
   if (op === 'read') return studyReadApi_(email, b);
   if (op === 'planSet') return studyPlanSet_(email, b);
+  if (op === 'bank') return studyBankInfo_(email);
+  if (op === 'upload') return studyUpload_(email, b);
+  if (op === 'bankDelete') return studyBankDelete_(email, b);
   if (op === 'oral') return studyOralStart_(email, b);
   if (op === 'oralAnswer') return studyOralAnswer_(email, b);
   throw new Error('未知的動作：' + op);
@@ -554,7 +563,7 @@ function studyAnswer_(email, b) {
   return studyLock_(() => {
     const ss = studySS_();
     const today = studyToday_();
-    const q = studyTab_(ss, '題目').rows.map(studyQ_).find(x => x.id === id);
+    const q = studyQs_(ss, email).find(x => x.id === id);
     if (!q) throw new Error('找不到這題（可能已被刪除）');
     const correct = !!choice && choice === q.ans;
     ss.getSheetByName('作答').appendRow([studyNow_(), email, id, mode, choice, correct ? '對' : '錯', sec]);
@@ -600,7 +609,7 @@ function studyFlag_(email, b) {
     const ss = studySS_();
     const T = studyTab_(ss, '題目');
     const i = T.rows.findIndex(r => String(r[0]) === id);
-    if (i < 0) throw new Error('找不到這題');
+    if (i < 0 || (String(T.rows[i][19] || '').trim() && em_(T.rows[i][19]) !== em_(email))) throw new Error('找不到這題');
     T.sh.getRange(i + 2, 13, 1, 2).setValues([['待查', `${studyToday_()} ${email.split('@')[0]}：${why || '（沒寫原因）'}`]]);
     return true;
   });
@@ -682,7 +691,7 @@ function studyWeek_(email) {
   const today = studyToday_();
   const from = studyAddDays_(today, -6);
   const qMap = {};
-  studyTab_(ss, '題目').rows.map(studyQ_).forEach(q => { qMap[q.id] = q; });
+  studyQs_(ss, email).forEach(q => { qMap[q.id] = q; });
   const chMap = {};
   const chs = studyTab_(ss, '章節').rows.map(studyCh_);
   chs.forEach(c => { if (c.ch) chMap[c.ch] = c; });
@@ -898,7 +907,7 @@ function studyProgressApi_(email) {
   const all = studyTail_(ss, '作答', 20000);
   const mine = all.filter(r => em_(r[1]) === email);
   const mocks = studyTab_(ss, '模考').rows.filter(r => em_(r[1]) === email);
-  try { studyFillChapters_(ss, D.qs, all, today); } catch (e) { console.log('章節統計失敗', e); }
+  try { studyFillChapters_(ss, D.qs.filter(q => !q.owner), all, today); } catch (e) { console.log('章節統計失敗', e); }
   return studyProgress_({ qs: D.qs, ch: chs, answers: mine, days: D.days, mocks: mocks, set: D.set, today: today });
 }
 
@@ -1032,7 +1041,7 @@ function studyMockScore_(items, answers, chMap, conf) {
 // 可選的模考內容：各年度考卷在題庫有幾題、題庫可出題數
 function studyMockInfo_(email) {
   const ss = studySS_();
-  const qs = studyTab_(ss, '題目').rows.map(studyQ_).filter(q => q.id && studyUsable_(q));
+  const qs = studyQs_(ss, email).filter(studyUsable_);
   const Y = {};
   qs.forEach(q => { if (q.year && q.no > 0) Y[q.year] = (Y[q.year] || 0) + 1; });
   const set = studySettings_(studyTab_(ss, '設定').rows[0]);
@@ -1079,7 +1088,7 @@ function studyMockSubmit_(email, b) {
     const ss = studySS_();
     const today = studyToday_();
     const qMap = {}, chMap = {};
-    studyTab_(ss, '題目').rows.map(studyQ_).forEach(q => { qMap[q.id] = q; });
+    studyQs_(ss, email).forEach(q => { qMap[q.id] = q; });
     studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
     const items = [];
     M.ids.forEach((id, i) => { if (qMap[id]) items.push(Object.assign({}, qMap[id], { zone: M.z && M.z[i] ? '考古題' : '新題' })); });
@@ -1214,11 +1223,12 @@ function studyOralStart_(email, b) {
   const today = studyToday_();
   const chMap = {};
   studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
-  const qs = studyTab_(ss, '題目').rows.map(studyQ_).filter(studyUsable_);
+  const qs = studyQs_(ss, email).filter(studyUsable_);
+  const myOral = studyOralBank_(ss, email);
   const facts = studyTab_(ss, '必背').rows.map(r => ({ ch: +r[0] || 0, item: String(r[1] || ''), content: String(r[2] || ''), pg: +r[3] || 0, src: String(r[4] || '') })).filter(f => f.item || f.content);
   const topicOf = x => studyTopic_(x, chMap);
   const avail = [];
-  facts.concat(qs).forEach(x => { const t = topicOf(x); if (avail.indexOf(t) < 0) avail.push(t); });
+  facts.concat(qs).concat(myOral).forEach(x => { const t = topicOf(x); if (avail.indexOf(t) < 0) avail.push(t); });
   let weak = [];
   if (!b.topic) {
     const qMap = {};
@@ -1228,6 +1238,8 @@ function studyOralStart_(email, b) {
   const topic = studyOralTopic_(b.topic ? String(b.topic) : '', avail, weak);
   if (!topic) throw new Error(b.topic ? '題庫裡還沒有「' + b.topic + '」的必背或考題，換個主題' : '題庫還沒有必背或考題，無法出口試題');
   const mat = studyOralMaterial_(facts.filter(f => topicOf(f) === topic), qs.filter(q => topicOf(q) === topic));
+  // 使用者自己上傳的口試題：當成「考官曾經問過的題目」放進依據（最多 8 題）
+  studyShuffle_(myOral.filter(o => topicOf(o) === topic)).slice(0, 8).forEach(o => mat.push({ id: 'S' + (mat.length + 1), text: '考官曾問過：' + o.q + (o.pts ? '。要點：' + o.pts : ''), src: '個人口試題' + (o.year ? ' ' + o.year : '') + (o.src ? ' ' + o.src : ''), ch: 0 }));
   const prompt = STUDY_ORAL_CASE_PROMPT.replace('{{topic}}', topic).replace('{{material}}', mat.map(x => `[${x.id}] ${x.text}（出處：${x.src || '—'}）`).join('\n'));
   const c = studyOralParse_(aiCall_([{ type: 'text', text: prompt }], { schema: STUDY_ORAL_CASE_SCHEMA, max: 8000, effort: 'medium' }), mat);
   const oid = 'o' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
@@ -1373,7 +1385,7 @@ function studyExplain_(email, b) {
   const ss = studySS_();
   const T = studyTab_(ss, '題目');
   const i = T.rows.findIndex(r => String(r[0]) === id);
-  if (i < 0) throw new Error('找不到這題');
+  if (i < 0 || (String(T.rows[i][19] || '').trim() && em_(T.rows[i][19]) !== em_(email))) throw new Error('找不到這題');
   const q = studyQ_(T.rows[i]);
   if (q.exp) return { exp: q.exp, cached: true };
   if (!studyUsable_(q)) throw new Error('這題的答案或選項不完整，不能產生解析');
@@ -1394,5 +1406,138 @@ function studyExplain_(email, b) {
     const j = T2.rows.findIndex(x => String(x[0]) === id);
     if (j >= 0 && !String(T2.rows[j][8] || '').trim()) { T2.sh.getRange(j + 2, 9, 1, 1).setValues([[exp]]); return { exp: exp }; }
     return { exp: String((T2.rows[j] || [])[8] || exp), cached: true };
+  });
+}
+
+
+// ---------- 個人題庫（使用者自己上傳，只有本人看得到） ----------
+// 筆試題寫進「題目」分頁，「擁有者」欄填上傳者的 email；口試題寫進「口試題庫」分頁。
+// 所有讀題的地方都走 studyQs_／studyOralBank_，只會看到公用題庫＋自己的，別人的看不到、也不會算進任何人的統計。
+const STUDY_UP_MAX = 1500, STUDY_UP_TOTAL = 5000;
+function studyHash_(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); }
+function studyNorm_(s) { return String(s || '').replace(/[\s\u3000]+/g, '').replace(/[，。、；：？！（）()「」『』,.;:?!"'\-]/g, ''); }
+function studyCatName_(t) {
+  const s = String(t || '').trim();
+  if (!s) return '';
+  for (let i = 0; i < STUDY_CATS.length; i++) if (STUDY_CATS[i][0] === s) return s;
+  if (STUDY_TOPIC_MAP[s]) return STUDY_TOPIC_MAP[s];
+  const k = studyNorm_(s);
+  for (let i = 0; i < STUDY_CATS.length; i++) if (studyNorm_(STUDY_CATS[i][0]).indexOf(k) === 0 || k.indexOf(studyNorm_(STUDY_CATS[i][0])) === 0) return STUDY_CATS[i][0];
+  return '';
+}
+function studyOralBank_(ss, email) {
+  const me = em_(email);
+  return studyTab_(ss, '口試題庫').rows.filter(r => em_(r[0]) === me && String(r[2] || '').trim())
+    .map(r => ({ topic: String(r[1] || ''), q: String(r[2] || ''), pts: String(r[3] || ''), src: String(r[4] || ''), year: String(r[5] || ''), ch: 0 }));
+}
+
+// 檢查上傳的列：回傳 { rows: 可寫入的列, bad: [{no, why}] }。mcq 列＝{ q, opts[], ans, topic, year, no, exp, src }
+function studyUploadCheck_(kind, list) {
+  const rows = [], bad = [], seen = {};
+  (list || []).forEach((x, i) => {
+    const no = i + 1;
+    const q = String((x && x.q) || '').replace(/\s+/g, ' ').trim();
+    if (!q) { bad.push({ no, why: '沒有題目' }); return; }
+    if (q.length > 3000) { bad.push({ no, why: '題目太長' }); return; }
+    const text = kind === 'mcq' ? q + ' ' + ((x.opts || []).join(' ')) : q + ' ' + String(x.pts || '');
+    const pv = studyPrivacy_(text);
+    if (pv.length) { bad.push({ no, why: '疑似含' + pv.join('、') + '，沒有上傳' }); return; }
+    const key = studyNorm_(q).slice(0, 60);
+    if (seen[key]) { bad.push({ no, why: '和第 ' + seen[key] + ' 列重複' }); return; }
+    seen[key] = no;
+    if (kind === 'mcq') {
+      const opts = (x.opts || []).map(o => String(o || '').replace(/^\s*[(（]?[A-Ea-e][)）.．、]\s*/, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+      if (opts.length < 2 || opts.length > 5) { bad.push({ no, why: '選項要 2～5 個（現在 ' + opts.length + '）' }); return; }
+      const raw = String(x.ans || '').trim().toUpperCase();
+      const ans = /^[A-E]$/.test(raw) && 'ABCDE'.indexOf(raw) < opts.length ? raw : '';
+      rows.push({ q, opts, ans, ansRaw: raw, topic: studyCatName_(x.topic), topicRaw: String(x.topic || ''), year: String(x.year || '').trim().slice(0, 8), no: +x.no || 0, exp: String(x.exp || '').trim().slice(0, 2000), src: String(x.src || '').trim().slice(0, 100) });
+    } else {
+      rows.push({ q, pts: String(x.pts || '').replace(/\s+/g, ' ').trim().slice(0, 1500), topic: studyCatName_(x.topic), topicRaw: String(x.topic || ''), year: String(x.year || '').trim().slice(0, 8), src: String(x.src || '').trim().slice(0, 100) });
+    }
+  });
+  return { rows, bad };
+}
+
+function studyUpload_(email, b) {
+  const kind = b.kind === 'oral' ? 'oral' : 'mcq';
+  const list = Array.isArray(b.rows) ? b.rows : [];
+  if (!list.length) throw new Error('沒有收到任何題目');
+  if (list.length > STUDY_UP_MAX) throw new Error('一次最多上傳 ' + STUDY_UP_MAX + ' 題，請分成幾個檔案');
+  const chk = studyUploadCheck_(kind, list);
+  return studyLock_(() => {
+    const ss = studySS_();
+    const me = em_(email), today = studyToday_();
+    let added = 0, updated = 0, review = 0;
+    if (kind === 'mcq') {
+      const T = studyTab_(ss, '題目');
+      const mineIdx = {};
+      let mineN = 0;
+      T.rows.forEach((r, i) => { if (em_(r[19]) === me) { mineIdx[String(r[0])] = i; mineN++; } });
+      const add = [];
+      chk.rows.forEach(x => {
+        const id = 'u' + studyHash_(me + '|' + studyNorm_(x.q).slice(0, 60));
+        const status = x.ans ? '啟用' : '待查';
+        const why = x.ans ? '' : (x.ansRaw ? '答案「' + x.ansRaw + '」不是單一字母（送分或更正？）' : '沒有答案');
+        if (!x.ans) review++;
+        const zone = x.no > 120 ? '考古題' : (x.no > 0 ? '新題' : '');
+        const row = [id, 'mcq', '', '', x.topic, x.q, JSON.stringify(x.opts), x.ans, x.exp, '', x.src || '個人題庫', today, status, why, x.year, x.no || '', zone, x.year, '', me];
+        if (id in mineIdx) { T.sh.getRange(mineIdx[id] + 2, 1, 1, row.length).setValues([row]); updated++; }
+        else add.push(row);
+      });
+      if (mineN + add.length > STUDY_UP_TOTAL) throw new Error('個人題庫最多 ' + STUDY_UP_TOTAL + ' 題，請先刪掉一些再上傳');
+      if (add.length) T.sh.getRange(T.sh.getLastRow() + 1, 1, add.length, add[0].length).setValues(add);
+      added = add.length;
+    } else {
+      const T = studyTab_(ss, '口試題庫');
+      const have = {};
+      let mineN = 0;
+      T.rows.forEach((r, i) => { if (em_(r[0]) === me) { have[studyNorm_(r[2]).slice(0, 60)] = i; mineN++; } });
+      const add = [];
+      chk.rows.forEach(x => {
+        const row = [me, x.topic, x.q, x.pts, x.src, x.year, today];
+        const k = studyNorm_(x.q).slice(0, 60);
+        if (k in have) { T.sh.getRange(have[k] + 2, 1, 1, row.length).setValues([row]); updated++; }
+        else add.push(row);
+      });
+      if (mineN + add.length > STUDY_UP_TOTAL) throw new Error('個人口試題庫最多 ' + STUDY_UP_TOTAL + ' 題，請先刪掉一些再上傳');
+      if (add.length) T.sh.getRange(T.sh.getLastRow() + 1, 1, add.length, add[0].length).setValues(add);
+      added = add.length;
+    }
+    const noTopic = chk.rows.filter(x => !x.topic).length;
+    return { kind: kind, added: added, updated: updated, review: review, noTopic: noTopic, bad: chk.bad.slice(0, 30), badN: chk.bad.length };
+  });
+}
+
+function studyBankInfo_(email) {
+  const ss = studySS_();
+  const me = em_(email);
+  const mine = studyTab_(ss, '題目').rows.map(studyQ_).filter(q => q.owner === me);
+  const oral = studyOralBank_(ss, me);
+  const years = {};
+  mine.forEach(q => { if (q.year) years[q.year] = (years[q.year] || 0) + 1; });
+  return { mcq: mine.length, usable: mine.filter(studyUsable_).length, review: mine.filter(q => q.status === '待查').length, oral: oral.length,
+    years: Object.keys(years).sort().map(y => ({ year: y, n: years[y] })), max: STUDY_UP_TOTAL };
+}
+
+// 刪除自己上傳的題目（不會動公用題庫，也不會動別人的）。kind: mcq／oral／all
+function studyBankDelete_(email, b) {
+  const kind = b.kind === 'oral' ? 'oral' : b.kind === 'mcq' ? 'mcq' : 'all';
+  return studyLock_(() => {
+    const ss = studySS_();
+    const me = em_(email);
+    const out = { mcq: 0, oral: 0 };
+    const wipe = (tab, col) => {
+      const T = studyTab_(ss, tab);
+      const keep = T.rows.filter(r => em_(r[col]) !== me);
+      const gone = T.rows.length - keep.length;
+      if (!gone) return 0;
+      const w = STUDY_TABS[tab].length;
+      T.sh.getRange(2, 1, T.rows.length, w).clearContent();
+      if (keep.length) T.sh.getRange(2, 1, keep.length, w).setValues(keep);
+      return gone;
+    };
+    if (kind !== 'oral') out.mcq = wipe('題目', 19);
+    if (kind !== 'mcq') out.oral = wipe('口試題庫', 0);
+    return out;
   });
 }
