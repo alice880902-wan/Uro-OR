@@ -14,7 +14,7 @@ S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="行事曆"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="calendar.webmanifest"><link rel="apple-touch-icon" href="calendar-apple-touch-icon.png?v=2"><link rel="icon" type="image/png" href="calendar-favicon.png?v=2"><meta name="theme-color" content="#4b3b8f"><meta property="og:title" content="泌尿科 科內行事曆"><meta property="og:description" content="晨會、癌症討論會、Seminar、學會與科內活動・每個人是否參加"><meta property="og:image" content="og-calendar.png?v=2"><meta property="og:type" content="website">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="行事曆"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="calendar.webmanifest"><link rel="apple-touch-icon" href="calendar-apple-touch-icon.png?v=3"><link rel="icon" type="image/png" href="calendar-favicon.png?v=3"><meta name="theme-color" content="#4b3b8f"><meta property="og:title" content="泌尿科 科內行事曆"><meta property="og:description" content="晨會、癌症討論會、Seminar、學會與科內活動・每個人是否參加"><meta property="og:image" content="og-calendar.png?v=3"><meta property="og:type" content="website">
 <title>泌尿科 科內行事曆</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
@@ -708,7 +708,7 @@ load();setInterval(()=>{if(!document.hidden&&!saving&&!form&&!openKey)load()},12
 if(window.AUTH){AUTH.init(gs.url,gs.token);addEventListener('auth:change',()=>{const pm=AUTH.prefs().me;if(pm&&!LS.get('calMe'))me=pm;render()})}
 
 /* 加到主畫面、分享、toast()、copyText() 在共用的 site.js */
-window.SITE=Object.assign(window.SITE||{},{page:'calendar.html',title:'泌尿科 科內行事曆',icon:'calendar-apple-touch-icon.png?v=2'});
+window.SITE=Object.assign(window.SITE||{},{page:'calendar.html',title:'泌尿科 科內行事曆',icon:'calendar-apple-touch-icon.png?v=3'});
 }
 </script>
 </body>
