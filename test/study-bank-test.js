@@ -28,4 +28,14 @@ t('影像：欄位別名、必填、範本讀得回來', () => {
   const r=B.imgFromCsv(B.imgTemplate());assert.strictEqual(r.err,'');assert.strictEqual(r.rows.length,1);assert.strictEqual(r.rows[0].kind,'CT');assert.ok(r.rows[0].url.startsWith('https://'));
   assert.ok(/缺少欄位：答案/.test(B.imgFromCsv('圖片連結\nhttps://a.b/c.png').err));
 });
+t('NotebookLM：出題指令有欄位與 12 類、貼回 CSV 區塊或 Markdown 表格都讀得到', () => {
+  const p=B.nblmPrompt('mcq',99,'結石');assert.ok(/50 題/.test(p)&&/題目,A,B,C,D,E,答案,主題,解析,出處/.test(p)&&/主題限定「結石」/.test(p)&&/外傷/.test(p));
+  assert.ok(/類別,題目,要點,出處/.test(B.nblmPrompt('oral',10,'')));
+  let r=B.mcqFromCsv(B.pasteToCsv('好的，以下是題目：\n```csv\n題目,A,B,C,D,E,答案,主題,解析,出處\n"假題，有逗號？",甲,乙,丙,丁,戊,B,結石,因為乙,EAU 2026 p.3\n```\n希望有幫助'));
+  assert.strictEqual(r.err,'');assert.deepStrictEqual([r.rows[0].q,r.rows[0].ans,r.rows[0].src],['假題，有逗號？','B','EAU 2026 p.3']);
+  r=B.mcqFromCsv(B.pasteToCsv('| 題目 | A | B | 答案 | 出處 |\n|---|---|---|---|---|\n| 假題？ | 甲 | 乙<br>續 | A | AUA p.1 |\n'));
+  assert.strictEqual(r.err,'');assert.deepStrictEqual([r.rows[0].q,r.rows[0].opts,r.rows[0].ans],['假題？',['甲','乙 續'],'A']);
+  r=B.oralFromCsv(B.pasteToCsv('以下：\n類別,題目,要點,出處\n結石,假口試題？,先引流；再抗生素,EAU p.9\n'));
+  assert.strictEqual(r.err,'');assert.strictEqual(r.rows[0].pts,'先引流；再抗生素');
+});
 console.log('\n全部通過（'+n+' 項）');

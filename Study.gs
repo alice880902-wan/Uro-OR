@@ -1918,13 +1918,16 @@ function studyUpload_(email, b) {
   const chk = studyUploadCheck_(kind, list);
   return studyLock_(() => {
     const ss = studySS_();
-    const me = em_(email), today = studyToday_();
+    // 管理員可以勾「放進公用題庫」（筆試題、口試題）：擁有者欄空白，所有人都練得到
+    const pub = !!b.public && (kind === 'mcq' || kind === 'oral') && typeof admin_ === 'function' && admin_(email);
+    const me = pub ? '' : em_(email), today = studyToday_();
     let added = 0, updated = 0, review = 0;
     if (kind === 'mcq') {
       const T = studyTab_(ss, '題目');
       const mineIdx = {};
       let mineN = 0;
       T.rows.forEach((r, i) => { if (em_(r[19]) === me) { mineIdx[String(r[0])] = i; mineN++; } });
+      if (pub) mineN = 0;
       const add = [];
       chk.rows.forEach(x => {
         const id = 'u' + studyHash_(me + '|' + studyNorm_(x.q).slice(0, 60));
@@ -1932,7 +1935,7 @@ function studyUpload_(email, b) {
         const why = x.ans ? '' : (x.ansRaw ? '答案「' + x.ansRaw + '」不是單一字母（送分或更正？）' : '沒有答案');
         if (!x.ans) review++;
         const zone = x.no > 120 ? '考古題' : (x.no > 0 ? '新題' : '');
-        const row = [id, 'mcq', '', '', x.topic, x.q, JSON.stringify(x.opts), x.ans, x.exp, '', x.src || '個人題庫', today, status, why, x.year, x.no || '', zone, x.year, '', me];
+        const row = [id, 'mcq', '', '', x.topic, x.q, JSON.stringify(x.opts), x.ans, x.exp, '', x.src || (pub ? '公用題庫' : '個人題庫'), today, status, why, x.year, x.no || '', zone, x.year, '', me];
         if (id in mineIdx) { T.sh.getRange(mineIdx[id] + 2, 1, 1, row.length).setValues([row]); updated++; }
         else add.push(row);
       });
@@ -1972,6 +1975,7 @@ function studyUpload_(email, b) {
       const have = {};
       let mineN = 0;
       T.rows.forEach((r, i) => { if (em_(r[0]) === me) { have[studyNorm_(r[2]).slice(0, 60)] = i; mineN++; } });
+      if (pub) mineN = 0;
       const add = [];
       chk.rows.forEach(x => {
         const row = [me, x.topic, x.q, x.pts, x.src, x.year, today];
@@ -1984,7 +1988,7 @@ function studyUpload_(email, b) {
       added = add.length;
     }
     const noTopic = chk.rows.filter(x => !x.topic).length;
-    return { kind: kind, added: added, updated: updated, review: review, noTopic: noTopic, bad: chk.bad.slice(0, 30), badN: chk.bad.length };
+    return { kind: kind, public: pub, added: added, updated: updated, review: review, noTopic: noTopic, bad: chk.bad.slice(0, 30), badN: chk.bad.length };
   });
 }
 
@@ -1995,7 +1999,7 @@ function studyBankInfo_(email) {
   const oralAll = studyOralBank_(ss, me), cases = studyCases_(ss, me);
   const years = {};
   mine.forEach(q => { if (q.year) years[q.year] = (years[q.year] || 0) + 1; });
-  return { mcq: mine.length, usable: mine.filter(studyUsable_).length, review: mine.filter(q => q.status === '待查').length, oral: oralAll.filter(o => o.mine).length, oralPublic: oralAll.filter(o => !o.mine).length,
+  return { admin: typeof admin_ === 'function' && !!admin_(email), mcq: mine.length, usable: mine.filter(studyUsable_).length, review: mine.filter(q => q.status === '待查').length, oral: oralAll.filter(o => o.mine).length, oralPublic: oralAll.filter(o => !o.mine).length,
     cases: cases.filter(c => c.owner === me).length, casesPublic: cases.filter(c => !c.owner).length,
     imgs: studyImgs_(ss, me).filter(x => x.owner === me).length, imgsPublic: studyImgs_(ss, me).filter(x => !x.owner).length,
     years: Object.keys(years).sort().map(y => ({ year: y, n: years[y] })), max: STUDY_UP_TOTAL, noTopic: studyNoTopic_(studyTab_(ss, '題目').rows, email).length };

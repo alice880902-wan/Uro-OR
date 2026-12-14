@@ -69,6 +69,23 @@ function oralTemplate(){return csv([['類別','題目','要點','出處','年份
  ['','（範例）只寫題目、不寫要點也可以','','','']])}
 function caseTemplate(){return csv([['類別','標題','主訴與病史','鑑別診斷','檢查與理由','影像／檢驗判讀','分期分級','治療選擇','併發症處理','追蹤','出處','狀態'],
  ['男性學（含生殖）','（範例）青少年突發陰囊疼痛','16 歲男性，突發左陰囊劇痛 3 小時，無發燒。','睪丸扭轉；副睪炎；睪丸附屬物扭轉','陰囊超音波都卜勒；不要為了等檢查延誤手術','左睪丸血流消失','','緊急手術探查，扭轉解開後固定雙側睪丸','睪丸壞死、對側睪丸固定','術後追蹤睪丸大小與生育','範例／回憶錄 113','已審']])}
-var api={imgFromCsv:imgFromCsv,imgTemplate:imgTemplate,caseFromCsv:caseFromCsv,caseTemplate:caseTemplate,parseCsv:parseCsv,mcqFromCsv:mcqFromCsv,oralFromCsv:oralFromCsv,mcqTemplate:mcqTemplate,oralTemplate:oralTemplate};
+// NotebookLM 出題：複製這段指令貼到 NotebookLM，回覆（CSV、Markdown 表格都可以）整段貼回網站
+var CATS=['結石','前列腺疾病含癌症','腎臟／輸尿管／膀胱腫瘤','腎上腺＆外生殖器腫瘤','生理解剖','排尿功能障礙＆女性泌尿','男性學（含生殖）','小兒泌尿','移植','感染','手術及併發症','外傷'];
+function nblmPrompt(kind,n,topic){n=Math.max(5,Math.min(50,+n||20));
+ var scope=topic?'主題限定「'+topic+'」。':'主題分散在來源涵蓋的範圍。';
+ var rules='規則：只能根據這本筆記本的來源出題，每題都要能在來源裡找到根據；不要出現任何真實病人姓名、病歷號、日期、醫院；不要抄考古題原文。'+scope+'「主題」欄只能填這 12 類之一：'+CATS.join('、')+'。「出處」欄寫來源檔名與頁碼或段落（例如：EAU Prostate Cancer 2026 p.45）。整個回覆只輸出一個 CSV 程式碼區塊，第一列是欄位名稱，欄位裡有逗號或換行就整格用雙引號包起來。';
+ if(kind==='oral')return '請出 '+n+' 題台灣泌尿科專科醫師口試的問題（臨床情境＋追問）。'+rules+'\n欄位：類別,題目,要點,出處\n「要點」寫考官期待的答題重點，用分號分開。';
+ return '請出 '+n+' 題台灣泌尿科專科醫師筆試風格的單選題（A～E 五個選項，只有一個正確答案）。'+rules+'\n欄位：題目,A,B,C,D,E,答案,主題,解析,出處\n「答案」只寫一個字母；選項內文不要加 (A) 之類的前綴；「解析」2～3 句說明為什麼正確、其他選項錯在哪。'}
+// 貼上的回覆 → CSV 文字：去掉 ``` 區塊標記；Markdown 表格（| a | b |）轉成 Tab 分隔
+function pasteToCsv(text){text=String(text||'').replace(/\r\n?/g,'\n');
+ var m=text.match(/```[a-zA-Z]*\n([\s\S]*?)```/);if(m)text=m[1];
+ var lines=text.split('\n').filter(function(l){return l.trim()!==''});
+ var md=lines.filter(function(l){return /^\s*\|/.test(l)});
+ if(md.length>=2&&md.length>=lines.length*0.6)return md.filter(function(l){return !/^\s*\|?\s*:?-{3,}/.test(l)}).map(function(l){
+  return l.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(function(c){return c.trim().replace(/<br\s*\/?>/gi,' ').replace(/\t/g,' ')}).join('\t')}).join('\n')+'\n';
+ // 第一列之前的說明文字（例如「以下是題目：」）去掉：從含「題目」的那一列開始
+ for(var i=0;i<lines.length;i++)if(/題目|題幹|問題/.test(lines[i])&&/[,\t;]/.test(lines[i]))return lines.slice(i).join('\n')+'\n';
+ return text}
+var api={nblmPrompt:nblmPrompt,pasteToCsv:pasteToCsv,imgFromCsv:imgFromCsv,imgTemplate:imgTemplate,caseFromCsv:caseFromCsv,caseTemplate:caseTemplate,parseCsv:parseCsv,mcqFromCsv:mcqFromCsv,oralFromCsv:oralFromCsv,mcqTemplate:mcqTemplate,oralTemplate:oralTemplate};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.BANK=api;
 })(typeof window!=='undefined'?window:this);

@@ -1166,4 +1166,23 @@ t('口試病例：有指引庫時用 file_search，refs 寫 G 的重點出處是
   assert.ok(typeof S2 === 'function');
 });
 
+t('題庫上傳：管理員可以放進公用題庫（別人也練得到），一般人勾了也只進自己的', () => {
+  const E = makeEnv(); E.studySetup();
+  const rows = [{ q: '假公用題？', opts: ['甲', '乙', '丙'], ans: 'B', topic: '結石', src: 'NotebookLM：EAU 假指引 p.3' }];
+  let r = E.api('me', 'upload', { kind: 'mcq', rows: rows, public: true });
+  assert.strictEqual(r.public, false, '不是管理員');
+  assert.strictEqual(E.sheets['題目'].data.find(x => x[5] === '假公用題？')[19], 'r3@example.com');
+  E.admin_ = e => e === 'r3@example.com';
+  assert.strictEqual(E.api('me', 'bank').admin, true);
+  r = E.api('me', 'upload', { kind: 'mcq', rows: [Object.assign({}, rows[0], { q: '假公用題二？' })], public: true });
+  assert.deepStrictEqual([r.public, r.added], [true, 1]);
+  const row = E.sheets['題目'].data.find(x => x[5] === '假公用題二？');
+  assert.strictEqual(row[19], '', '擁有者空白＝公用');
+  assert.ok(E.studyQs_(E.studySS_(), 'r1@example.com').some(q => q.q === '假公用題二？'), '別人看得到');
+  r = E.api('me', 'upload', { kind: 'mcq', rows: [Object.assign({}, rows[0], { q: '假公用題二？', ans: 'C' })], public: true });
+  assert.deepStrictEqual([r.added, r.updated], [0, 1], '同一題再傳是更新');
+  r = E.api('me', 'upload', { kind: 'oral', rows: [{ q: '假公用口試題？', pts: '先引流', topic: '結石' }], public: true });
+  assert.strictEqual(E.sheets['口試題庫'].data.find(x => x[2] === '假公用口試題？')[0], '');
+});
+
 console.log(`\n全部通過（${n} 項）`);
