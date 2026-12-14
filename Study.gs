@@ -16,7 +16,8 @@
 //   study.plan   讀書計畫：本週該讀的章與目標、進度、預計讀完日；study.read 標章節讀完／取消；study.planSet 調整每週目標
 //   study.oral   口試模擬：開始（AI 產生病例）、每階段作答（AI 評分、最多追問一次）、結束寫「口試」分頁
 //   study.cards  單字卡：今天到期與新卡、統計；study.cardCands 候選卡；study.cardDecide 保留／不要；study.cardReview 評分（SM-2）；study.cardChs／cardGen 從 Notion 知識庫某章產生卡片
-// AI 的依據（解析、口試病例、單字卡）只取 Notion 知識庫（設了 STUDY_NOTION_TOKEN 時）與必背、題目，見檔案最後「Notion 知識庫」一節
+// AI 的依據（解析、口試病例、單字卡）只取 Notion 知識庫（設了 STUDY_NOTION_TOKEN 時）與必背、題目，見檔案最後「Notion 知識庫」一節；
+// 解析與口試病例另外可查 Drive 指引 PDF（Gemini File Search，設了 STUDY_FS_FOLDER 時），見最後「指引 PDF 庫」一節
 
 // ---------- 口試模擬的 prompt（要調整口試委員的問法、評分方式改這裡；改了請同步 study/開發說明.md） ----------
 // 病例只能用下面送去的教科書／指引資料產生，不送也不收任何真實病例（Gemini 免費方案的內容可能被拿去改善產品）。
@@ -27,10 +28,13 @@ const STUDY_EXPLAIN_PROMPT = `你是泌尿科專科醫師，幫準備台灣泌�
 {{opts}}
 正確答案：{{ans}}
 資料（Notion 知識庫的教科書筆記與必背重點，每筆有編號）：
-{{material}}
+{{material}}{{fs}}
 請用繁體中文寫解析：1) 為什麼正確答案對；2) 其他選項各一句為什麼不對；3) 一個值得記的重點。
 規則：只能根據上面的資料寫，引用的句子後面標編號（例如 [S2]）；資料沒有提到的部分寫「知識庫沒有這部分，請查原文」，不要用資料以外的知識補，不要編數字或指引建議。控制在 300 字內。只輸出 JSON。`;
 const STUDY_CLASSIFY_SCHEMA = { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'cat'], properties: { id: { type: 'string' }, cat: { type: 'string' } } } } } };
+// 有指引庫（studyFsOn_）時插在資料後面
+const STUDY_FS_EXPLAIN_NOTE = '\n另外可以用 file_search 工具查科內指引庫（指引、試驗論文 PDF），也算資料；引用指引的句子標 [指引]。指引和教科書不一致時以較新的指引為準，並說明差異。';
+const STUDY_FS_ORAL_NOTE = '\n[G] 用 file_search 工具查到的科內指引庫內容（指引、試驗論文 PDF）：引用時 refs 寫 "G"。病例的處置建議以指引庫為優先。';
 const STUDY_EXPLAIN_SCHEMA = { type: 'object', additionalProperties: false, required: ['explanation'], properties: { explanation: { type: 'string' } } };
 const STUDY_ORAL_STAGES = ['鑑別診斷', '檢查', '判讀與分期', '治療選擇與理由', '併發症處理'];
 const STUDY_ORAL_GENERAL = '一般臨床原則，請查證';
@@ -43,7 +47,7 @@ const STUDY_ORAL_CASE_PROMPT = `你是台灣泌尿科專科醫師口試的口試
 5. 繁體中文，醫學名詞可保留英文。只輸出 JSON。
 
 【資料】
-{{material}}`;
+{{material}}{{fs}}`;
 const STUDY_ORAL_EVAL_PROMPT = `你是台灣泌尿科專科醫師口試的口試委員，正在評一位住院醫師的回答。
 病例：{{case}}
 {{role}}目前階段：{{stage}}
@@ -1415,7 +1419,16 @@ function studyOralAi_(ss, email, wantTopic, focus, scope, weakDim) {
   studyShuffle_(studyCases_(ss, email).filter(c => c.status === '已審' && studyCatName_(c.topic) === topic)).slice(0, 4).forEach(c => mat.push({ text: studyCaseText_(c), src: '病例庫 ' + (c.src || c.title), ch: 0 }));
   mat = studyPackTrim_(mat, STUDY_PACK_MAX);
   const prompt = STUDY_ORAL_CASE_PROMPT.replace('{{topic}}', topic).replace('{{focus}}', (focus ? '\n病例的疾病必須是：' + focus + '（這是口試必考的急症）。' : '') + (weakDim ? '\n設計提問時請特別加強考核「' + weakDim + '」這一項（這是考生最近最弱的一項）。' : '')).replace('{{material}}', mat.map(x => `[${x.id}] ${x.text}（出處：${x.src || '—'}）`).join('\n'));
-  const c = studyOralParse_(aiCall_([{ type: 'text', text: prompt }], { schema: STUDY_ORAL_CASE_SCHEMA, max: 8000, effort: 'medium' }), mat);
+  let c = null;
+  if (studyFsOn_()) {
+    try {
+      const x = studyFsCall_(prompt.replace('{{fs}}', STUDY_FS_ORAL_NOTE), STUDY_ORAL_CASE_SCHEMA, 8000);
+      const g = { id: 'G', text: '科內指引庫', src: '指引庫' + (x.cites.length ? ' ' + studyFsCiteText_(x.cites) : ''), ch: 0 };
+      c = studyOralParse_(x.obj, mat.concat([g]));
+      mat = mat.concat([g]);
+    } catch (e) { console.log('指引庫出病例失敗，改用 Notion 知識庫', e); c = null; }
+  }
+  if (!c) c = studyOralParse_(aiCall_([{ type: 'text', text: prompt.replace('{{fs}}', '') }], { schema: STUDY_ORAL_CASE_SCHEMA, max: 8000, effort: 'medium' }), mat);
   return { topic: topic, c: c, mat: mat.map(x => ({ id: x.id, src: x.src, ch: x.ch })) };
 }
 
@@ -1675,12 +1688,21 @@ function studyExplain_(email, b) {
   const mat = studyPackTrim_(kb.concat(studyOralMaterial_(fs, [])), STUDY_PACK_MAX);
   const prompt = STUDY_EXPLAIN_PROMPT.replace('{{q}}', q.q).replace('{{opts}}', q.opts.map((o, k) => 'ABCDE'[k] + '. ' + o.replace(/^[A-E][.．、)）]\s*/, '')).join('\n'))
     .replace('{{ans}}', q.ans).replace('{{material}}', mat.length ? mat.map(x => `[${x.id}] ${x.text}${x.src ? '（' + x.src + '）' : ''}`).join('\n') : '（沒有）');
-  const r = aiCall_([{ type: 'text', text: prompt }], { schema: STUDY_EXPLAIN_SCHEMA, max: 3000 });
+  let r = null, cites = [];
+  if (studyFsOn_()) {
+    try { const x = studyFsCall_(prompt.replace('{{fs}}', STUDY_FS_EXPLAIN_NOTE), STUDY_EXPLAIN_SCHEMA, 3000); r = x.obj; cites = x.cites; }
+    catch (e) { console.log('指引庫解析失敗，改用 Notion 知識庫', e); }
+  }
+  if (!r || !r.explanation) r = aiCall_([{ type: 'text', text: prompt.replace('{{fs}}', '') }], { schema: STUDY_EXPLAIN_SCHEMA, max: 3000 });
   const text = String((r && r.explanation) || '').trim().slice(0, 1500);
   if (!text) throw new Error('AI 沒有回傳解析，請再試一次');
   const srcs = [];
   kb.forEach(x => { const t = 'Ch ' + x.ch; if (srcs.indexOf(t) < 0) srcs.push(t); });
-  const exp = '【AI 解析，待查證】' + text + (srcs.length ? '\n（依據：Notion 知識庫 ' + srcs.join('、') + (fs.length ? '＋必背' : '') + '）' : '');
+  const by = [];
+  if (srcs.length) by.push('Notion 知識庫 ' + srcs.join('、'));
+  if (srcs.length && fs.length) by[0] += '＋必背';
+  if (cites.length) by.push('指引庫 ' + studyFsCiteText_(cites));
+  const exp = '【AI 解析，待查證】' + text + (by.length ? '\n（依據：' + by.join('；') + '）' : '');
   return studyLock_(() => {
     const T2 = studyTab_(ss, '題目');
     const j = T2.rows.findIndex(x => String(x[0]) === id);
@@ -2498,4 +2520,178 @@ function studyCardsAuto() {
   const out = [];
   todo.forEach(c => { try { out.push('Ch ' + c + '：' + studyCardGenCh_(ss, chMap, c, '每日排程').added + ' 張'); } catch (e) { out.push('Ch ' + c + '：' + e.message); } });
   return out.join('\n') || '沒有要產生的章節';
+}
+
+// ================= 指引 PDF 庫（Gemini File Search） =================
+// Drive 一個資料夾（底下可以分次專科子資料夾）放指引、試驗論文 PDF → 每天同步到 Gemini 的 File Search Store。
+// 解析與口試病例除了 Notion 知識庫，還會用 file_search 工具去翻這些 PDF，出處附檔名與頁碼。
+// 指令碼屬性：GEMINI_KEY（Code.gs 共用）、STUDY_FS_FOLDER（Drive 資料夾網址或 ID）；STUDY_FS_STORE 第一次同步時自動建立並存起來。
+// 沒設定或呼叫失敗時，照舊只用 Notion 知識庫＋必背（不影響現有功能）。
+// 只放公開指引、期刊論文、教科書；不放病人資料、考古題（Gemini 免費方案的內容可能被拿去改善產品）。
+const STUDY_FS_API = 'https://generativelanguage.googleapis.com/';
+const STUDY_FS_MAX_MB = 45;   // UrlFetchApp 一次最多送 50 MB
+const STUDY_FS_TYPES = { 'application/pdf': 1, 'text/plain': 1, 'text/markdown': 1, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 1 };
+
+function studyFsKey_() { return studyProp_('GEMINI_KEY'); }
+function studyFsOn_() { return !!(studyFsKey_() && studyProp_('STUDY_FS_STORE')); }
+function studyFsReq_(method, path, body, extra) {
+  const o = Object.assign({ method: method, muteHttpExceptions: true, headers: { 'x-goog-api-key': studyFsKey_() } }, extra || {});
+  if (body !== undefined && body !== null) { o.contentType = 'application/json'; o.payload = JSON.stringify(body); }
+  for (let k = 0; k < 3; k++) {
+    const r = UrlFetchApp.fetch(/^https:/.test(path) ? path : STUDY_FS_API + path, o);
+    const c = r.getResponseCode();
+    if (c === 429 || c >= 500) { Utilities.sleep(2000 * (k + 1)); continue; }
+    let j = {};
+    try { j = JSON.parse(r.getContentText() || '{}'); } catch (e) { j = {}; }
+    if (c >= 300) throw new Error('Gemini 指引庫 ' + c + '：' + String((j.error && j.error.message) || r.getContentText()).slice(0, 160));
+    return { j: j, r: r };
+  }
+  throw new Error('Gemini 忙線中，請稍後再試');
+}
+function studyFsFolderId_(s) {
+  s = String(s || '').trim();
+  const m = s.match(/folders\/([\w-]{10,})/) || s.match(/[?&]id=([\w-]{10,})/) || s.match(/^([\w-]{10,})$/);
+  return m ? m[1] : '';
+}
+// 資料夾底下（含子資料夾，最多 3 層）的檔案：{id, name, folder, mime, size, mod}
+function studyFsDriveFiles_(folderId) {
+  const out = [];
+  const walk = (f, path, depth) => {
+    const it = f.getFiles();
+    while (it.hasNext()) {
+      const x = it.next(), mime = x.getMimeType();
+      if (!STUDY_FS_TYPES[mime] && mime !== 'application/vnd.google-apps.document') continue;
+      out.push({ id: x.getId(), name: x.getName(), folder: path, mime: mime, size: x.getSize(), mod: String(x.getLastUpdated().getTime()), file: x });
+    }
+    if (depth >= 3) return;
+    const sub = f.getFolders();
+    while (sub.hasNext()) { const s = sub.next(); walk(s, path ? path + '/' + s.getName() : s.getName(), depth + 1); }
+  };
+  walk(DriveApp.getFolderById(folderId), '', 0);
+  return out;
+}
+// 指引庫裡已有的文件：{driveId: {name, mod}}
+function studyFsDocs_(store) {
+  const out = {};
+  let tok = '';
+  do {
+    const j = studyFsReq_('get', 'v1beta/' + store + '/documents?pageSize=20' + (tok ? '&pageToken=' + encodeURIComponent(tok) : '')).j;
+    (j.documents || []).forEach(d => {
+      const md = {};
+      (d.customMetadata || []).forEach(m => { md[m.key] = m.stringValue; });
+      if (md.driveId) out[md.driveId] = { name: d.name, mod: md.modified || '', state: d.state || '' };
+    });
+    tok = j.nextPageToken || '';
+  } while (tok);
+  return out;
+}
+function studyFsStore_() {
+  let s = studyProp_('STUDY_FS_STORE');
+  if (s) return s;
+  s = studyFsReq_('post', 'v1beta/fileSearchStores', { displayName: '泌尿專科指引庫' }).j.name;
+  if (!s) throw new Error('建立 Gemini 指引庫失敗');
+  PropertiesService.getScriptProperties().setProperty('STUDY_FS_STORE', s);
+  return s;
+}
+// 上傳一個檔案（resumable：先送中繼資料拿上傳網址，再送檔案）；回傳 operation 名稱
+function studyFsUpload_(store, f) {
+  const blob = f.mime === 'application/vnd.google-apps.document' ? f.file.getAs('application/pdf') : f.file.getBlob();
+  const mime = f.mime === 'application/vnd.google-apps.document' ? 'application/pdf' : f.mime;
+  const bytes = blob.getBytes();
+  const meta = { displayName: String(f.name).slice(0, 500), mimeType: mime,
+    customMetadata: [{ key: 'driveId', stringValue: f.id }, { key: 'modified', stringValue: f.mod }, { key: 'folder', stringValue: String(f.folder || '').slice(0, 200) }] };
+  const start = studyFsReq_('post', 'upload/v1beta/' + store + ':uploadToFileSearchStore', meta, {
+    headers: { 'x-goog-api-key': studyFsKey_(), 'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start',
+      'X-Goog-Upload-Header-Content-Length': String(bytes.length), 'X-Goog-Upload-Header-Content-Type': mime } });
+  const H = start.r.getAllHeaders();
+  const url = H['X-Goog-Upload-URL'] || H['x-goog-upload-url'] || Object.keys(H).filter(k => k.toLowerCase() === 'x-goog-upload-url').map(k => H[k])[0];
+  if (!url) throw new Error('Gemini 沒有回傳上傳網址');
+  const r = UrlFetchApp.fetch(url, { method: 'post', muteHttpExceptions: true, contentType: mime, payload: bytes,
+    headers: { 'X-Goog-Upload-Command': 'upload, finalize', 'X-Goog-Upload-Offset': '0' } });
+  if (r.getResponseCode() >= 300) throw new Error('上傳「' + f.name + '」失敗 ' + r.getResponseCode() + '：' + r.getContentText().slice(0, 160));
+  let j = {};
+  try { j = JSON.parse(r.getContentText() || '{}'); } catch (e) {}
+  return j.name || '';
+}
+function studyFsDelete_(docName) { studyFsReq_('delete', 'v1beta/' + docName + '?force=true'); }
+
+// 同步：新檔上傳、改過的重傳、Drive 刪掉的從指引庫移除。一次最多約 4.5 分鐘，沒做完的下次接著做
+function studyFsSync() {
+  const r = studyFsSync_({ ms: 270000 });
+  Logger.log(JSON.stringify(r));
+  return r;
+}
+function studyFsSync_(o) {
+  o = o || {};
+  const t0 = Date.now(), ms = o.ms || 270000;
+  if (!studyFsKey_()) throw new Error('還沒設定 GEMINI_KEY');
+  const folder = studyFsFolderId_(studyProp_('STUDY_FS_FOLDER'));
+  if (!folder) throw new Error('還沒設定指引資料夾（指令碼屬性 STUDY_FS_FOLDER＝Drive 資料夾網址）');
+  const store = studyFsStore_();
+  const have = studyFsDocs_(store);
+  const files = studyFsDriveFiles_(folder);
+  const res = { added: 0, updated: 0, removed: 0, left: 0, skipped: [], failed: [], total: files.length };
+  const seen = {};
+  files.forEach(f => {
+    seen[f.id] = 1;
+    const h = have[f.id];
+    if (h && h.mod === f.mod && h.state !== 'STATE_FAILED') return;
+    if (f.size > STUDY_FS_MAX_MB * 1048576) { res.skipped.push(f.name + '（超過 ' + STUDY_FS_MAX_MB + ' MB，請拆檔）'); return; }
+    if (Date.now() - t0 > ms) { res.left++; return; }
+    try {
+      if (h) studyFsDelete_(h.name);
+      studyFsUpload_(store, f);
+      if (h) res.updated++; else res.added++;
+    } catch (e) { res.failed.push(f.name + '：' + e.message); }
+  });
+  Object.keys(have).forEach(id => {
+    if (seen[id] || Date.now() - t0 > ms) return;
+    try { studyFsDelete_(have[id].name); res.removed++; } catch (e) { res.failed.push('移除 ' + id + '：' + e.message); }
+  });
+  return res;
+}
+// 每天 03:00 自動同步（在編輯器執行一次就好）
+function studyFsSetup() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'studyFsSync').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('studyFsSync').timeBased().everyDays(1).atHour(3).create();
+  return studyFsSync();
+}
+
+// 帶 file_search 工具呼叫 Gemini：回傳 { obj: 解析後的 JSON, cites: [{title, page}] }
+function studyFsCall_(prompt, schema, max) {
+  const store = studyProp_('STUDY_FS_STORE');
+  const parts = [{ text: prompt }];
+  if (schema) parts.push({ text: '只輸出一個 JSON 物件，符合這個 JSON Schema（每個欄位都要有）：' + JSON.stringify(schema) });
+  const body = { contents: [{ role: 'user', parts: parts }], tools: [{ file_search: { file_search_store_names: [store], top_k: 8 } }],
+    generationConfig: { temperature: 0.2, maxOutputTokens: max || 4000 } };
+  const pick = studyProp_('GEMINI_MODEL');
+  const models = pick ? [pick] : (typeof GEM_MODELS !== 'undefined' ? GEM_MODELS : ['gemini-flash-latest']);
+  let why = '';
+  for (let i = 0; i < models.length; i++) {
+    let res;
+    try { res = studyFsReq_('post', 'v1beta/models/' + models[i] + ':generateContent', body); } catch (e) {
+      if (/ 404：/.test(e.message)) { why += models[i] + ' 不存在；'; continue; }
+      throw e;
+    }
+    const cand = ((res.j.candidates || [])[0]) || {};
+    const txt = ((cand.content || {}).parts || []).map(x => x.text || '').join('').replace(/^\s*```(?:json)?/, '').replace(/```\s*$/, '').trim();
+    const m = txt.match(/\{[\s\S]*\}/);
+    if (!m) throw new Error('Gemini 沒有回傳 JSON');
+    const cites = [], seen = {};
+    ((cand.groundingMetadata || {}).groundingChunks || []).forEach(g => {
+      const c = g.retrievedContext || g.retrieved_context;
+      if (!c || !c.title) return;
+      const page = c.pageNumber || c.page_number || '';
+      const k = c.title + '|' + page;
+      if (!seen[k]) { seen[k] = 1; cites.push({ title: String(c.title), page: page }); }
+    });
+    return { obj: JSON.parse(m[0]), cites: cites };
+  }
+  throw new Error('找不到可用的 Gemini 模型（' + why + '）');
+}
+// 出處文字：「AUA BPH 2026.pdf p.12、p.15；EAU PCa.pdf p.3」
+function studyFsCiteText_(cites) {
+  const by = {}, order = [];
+  (cites || []).forEach(c => { if (!by[c.title]) { by[c.title] = []; order.push(c.title); } if (c.page && by[c.title].indexOf(c.page) < 0) by[c.title].push(c.page); });
+  return order.slice(0, 4).map(t => t + (by[t].length ? ' ' + by[t].slice(0, 4).map(p => 'p.' + p).join('、') : '')).join('；');
 }

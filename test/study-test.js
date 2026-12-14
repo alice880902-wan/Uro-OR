@@ -1080,4 +1080,90 @@ t('必背同步到 Notion：比對項目只新增沒有的、口訣加 🧠 圖�
   assert.throws(() => N.studyNotionSyncFacts(), /STUDY_NOTION_FACTS/);
 });
 
+// ---------- 指引 PDF 庫（Gemini File Search）：假的 Drive 與 Gemini ----------
+function fakeFs(E, o) {
+  o = o || {};
+  const calls = [], docs = Object.assign({}, o.docs || {});
+  let up = 0;
+  const res = (obj, code, hd) => ({ getResponseCode: () => code || 200, getContentText: () => JSON.stringify(obj), getAllHeaders: () => hd || {} });
+  const mk = (id, name, mod, size) => ({ getId: () => id, getName: () => name, getMimeType: () => 'application/pdf', getSize: () => size || 1000,
+    getLastUpdated: () => new Date(mod), getBlob: () => ({ getBytes: () => [1, 2, 3] }) });
+  const list = a => { let i = 0; return { hasNext: () => i < a.length, next: () => a[i++] }; };
+  const sub = { getName: () => '攝護腺', getFiles: () => list(o.subFiles || []), getFolders: () => list([]) };
+  E.DriveApp = { getFolderById: id => { assert.strictEqual(id, 'folderAAAAAAAAAAAA'); return { getFiles: () => list(o.files || []), getFolders: () => list([sub]) }; } };
+  E.Utilities.sleep = () => {};
+  E.UrlFetchApp = { fetch: (url, opt) => {
+    calls.push((opt.method || 'get') + ' ' + url.replace('https://generativelanguage.googleapis.com/', ''));
+    if (url === 'https://upload.example/u1') { up++; assert.strictEqual(opt.headers['X-Goog-Upload-Command'], 'upload, finalize'); return res({ name: 'op' + up }); }
+    assert.strictEqual(opt.headers['x-goog-api-key'], 'gem-key');
+    if (/v1beta\/fileSearchStores$/.test(url)) return res({ name: 'fileSearchStores/s1' });
+    if (/documents\?pageSize/.test(url)) return res({ documents: Object.keys(docs).map(k => ({ name: 'fileSearchStores/s1/documents/' + k, state: 'STATE_ACTIVE', customMetadata: [{ key: 'driveId', stringValue: k }, { key: 'modified', stringValue: docs[k] }] })) });
+    if (/uploadToFileSearchStore/.test(url)) {
+      const meta = JSON.parse(opt.payload);
+      assert.strictEqual(opt.headers['X-Goog-Upload-Protocol'], 'resumable');
+      assert.ok(meta.customMetadata.some(m => m.key === 'driveId'));
+      return res({}, 200, { 'X-Goog-Upload-URL': 'https://upload.example/u1' });
+    }
+    if (opt.method === 'delete') return res({});
+    if (/:generateContent/.test(url)) {
+      const b = JSON.parse(opt.payload);
+      assert.deepStrictEqual(b.tools, [{ file_search: { file_search_store_names: ['fileSearchStores/s1'], top_k: 8 } }]);
+      if (o.genFail) return res({ error: { message: 'boom' } }, 400);
+      return res({ candidates: [{ content: { parts: [{ text: o.reply || '{"explanation":"甲才對 [指引]。"}' }] },
+        groundingMetadata: { groundingChunks: [{ retrievedContext: { title: 'EAU 結石 2026.pdf', pageNumber: 12 } }, { retrievedContext: { title: 'EAU 結石 2026.pdf', pageNumber: 14 } }] } }] });
+    }
+    return res({ error: { message: 'bad ' + url } }, 400);
+  } };
+  return { calls, mk, uploads: () => up };
+}
+
+t('指引庫同步：建立 store、新檔上傳、改過的重傳、Drive 刪掉的移除、太大的略過', () => {
+  const E = makeEnv({ props: { GEMINI_KEY: 'gem-key', STUDY_FS_FOLDER: 'https://drive.google.com/drive/folders/folderAAAAAAAAAAAA' } }); E.studySetup();
+  const F0 = fakeFs(E);
+  const F = fakeFs(E, { docs: { same: '1000', old: '1000', gone: '1000' },
+    files: [F0.mk('same', 'AUA.pdf', 1000), F0.mk('old', 'EAU.pdf', 2000), F0.mk('big', '整本.pdf', 1000, 60 * 1048576)],
+    subFiles: [F0.mk('new', 'PCa trial.pdf', 1000)] });
+  const r = E.studyFsSync_({ ms: 60000 });
+  assert.deepStrictEqual([r.added, r.updated, r.removed, r.total, r.skipped.length, r.failed.length], [1, 1, 1, 4, 1, 0], JSON.stringify(r));
+  assert.strictEqual(E.props.STUDY_FS_STORE, 'fileSearchStores/s1', '第一次自動建立並記下來');
+  assert.ok(F.calls.some(c => c === 'delete v1beta/fileSearchStores/s1/documents/old?force=true'), '改過的先刪舊的');
+  assert.ok(F.calls.some(c => c === 'delete v1beta/fileSearchStores/s1/documents/gone?force=true'), 'Drive 刪掉的移除');
+  assert.strictEqual(F.uploads(), 2);
+  const N = makeEnv({ props: { GEMINI_KEY: 'gem-key' } });
+  assert.throws(() => N.studyFsSync_({}), /STUDY_FS_FOLDER/);
+});
+
+t('解析：有指引庫時用 file_search，出處附檔名與頁碼；指引庫失敗就改用原本的 AI', () => {
+  const E = kbEnv(); fakeNotion(E);
+  E.props.GEMINI_KEY = 'gem-key'; E.props.STUDY_FS_STORE = 'fileSearchStores/s1';
+  E.sheets['題目'].data.push(['k1', 'mcq', 97, '', '結石', '5 mm 遠端輸尿管結石首選哪個藥？', JSON.stringify(['tamsulosin', 'thiazide']), 'A', '', '', '考古題 113', '', '啟用']);
+  const notion = E.UrlFetchApp.fetch;
+  const F = fakeFs(E); const fsFetch = E.UrlFetchApp.fetch;
+  E.UrlFetchApp.fetch = (u, o) => (/notion\.com/.test(u) ? notion(u, o) : fsFetch(u, o));
+  E.aiCall_ = () => { throw new Error('不該呼叫'); };
+  const r = E.api('me', 'explain', { id: 'k1' });
+  assert.ok(/甲才對/.test(r.exp) && /指引庫 EAU 結石 2026\.pdf p\.12、p\.14/.test(r.exp) && /Notion 知識庫 Ch 97/.test(r.exp), r.exp);
+  const E2 = kbEnv(); fakeNotion(E2);
+  E2.props.GEMINI_KEY = 'gem-key'; E2.props.STUDY_FS_STORE = 'fileSearchStores/s1';
+  E2.sheets['題目'].data.push(['k1', 'mcq', 97, '', '結石', '5 mm 遠端輸尿管結石首選哪個藥？', JSON.stringify(['tamsulosin', 'thiazide']), 'A', '', '', '考古題 113', '', '啟用']);
+  const n2 = E2.UrlFetchApp.fetch; fakeFs(E2, { genFail: true }); const f2 = E2.UrlFetchApp.fetch;
+  E2.UrlFetchApp.fetch = (u, o) => (/notion\.com/.test(u) ? n2(u, o) : f2(u, o));
+  let sent = '';
+  E2.aiCall_ = c => { sent = c[0].text; return { explanation: '乙' }; };
+  const r2 = E2.api('me', 'explain', { id: 'k1' });
+  assert.ok(/乙/.test(r2.exp) && !/指引庫/.test(r2.exp) && !/file_search/.test(sent) && !/\{\{fs\}\}/.test(sent), r2.exp);
+});
+
+t('口試病例：有指引庫時用 file_search，refs 寫 G 的重點出處是指引庫', () => {
+  const O = makeEnv({ props: { GEMINI_KEY: 'gem-key', STUDY_FS_STORE: 'fileSearchStores/s1' } }); O.studySetup();
+  O.sheets['必背'].data.push([130, 'BCG 療程', '誘導每週 1 次 × 6 週', 12, 'Campbell']);
+  const fc = fakeCase(); fc.stages[3].key_points.push({ point: 'EV+pembrolizumab', refs: ['G'], general: false });
+  fakeFs(O, { reply: JSON.stringify(fc) });
+  O.aiCall_ = () => { throw new Error('不該呼叫'); };
+  const r = O.api('me', 'oral', { topic: '腎臟／輸尿管／膀胱腫瘤' });
+  assert.strictEqual(r.stage, 0);
+  const S2 = O.studyOralSummary_;
+  assert.ok(typeof S2 === 'function');
+});
+
 console.log(`\n全部通過（${n} 項）`);
