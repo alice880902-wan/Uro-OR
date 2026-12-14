@@ -880,4 +880,27 @@ t('AI 補主題：公用題只有管理員能補、個人題只補自己的、AI
   assert.strictEqual(topic('p1'), '結石'); assert.strictEqual(topic('p2'), '');
 });
 
+t('錯題本：只列自己答錯的、穩定答對的移出、盲點只有本人、相關必背依關鍵字', () => {
+  const E = makeEnv(); E.studySetup();
+  E.sheets['題目'].data.push(qRow('w1', '結石', 'B', '', '有關 cystine stone 的治療何者正確'), qRow('w2', '感染', 'A', '', '急性腎盂腎炎假題'), qRow('w3', '外傷', 'A', '', '腎臟外傷假題'));
+  E.sheets['必背'].data.push([0, 'Cystine stone 治療', '大量飲水、鹼化尿液（pH > 7）、tiopronin', 12, '假教科書'], [0, '不相關', 'BCG 灌注副作用', 3, '假']);
+  E.api('me', 'answer', { id: 'w1', choice: 'A' }); E.api('me', 'answer', { id: 'w1', choice: 'C' }); E.api('me', 'answer', { id: 'w2', choice: 'B' });
+  E.api('other', 'answer', { id: 'w3', choice: 'B' }); E.api('me', 'answer', { id: 'w3', choice: 'A' });
+  let w = E.api('me', 'wrong', {});
+  assert.deepStrictEqual(w.list.map(x => x.id), ['w1', 'w2']); assert.strictEqual(w.list[0].wrong, 2); assert.strictEqual(w.hard, 1);
+  assert.strictEqual(w.topics.find(t => t.topic === '結石').hard, 1);
+  assert.deepStrictEqual(E.api('me', 'wrong', { topic: '感染' }).list.map(x => x.id), ['w2']);
+  assert.deepStrictEqual(E.api('other', 'wrong', {}).list.map(x => x.id), ['w3']);
+  assert.throws(() => E.api('me', 'note', { id: 'w1', note: '病歷號 12345678' }), /沒有存/);
+  E.api('me', 'note', { id: 'w1', note: '鹼化尿液 pH>7 才有用' });
+  E.api('me', 'note', { id: 'w3', note: '只寫盲點也會列' });
+  w = E.api('me', 'wrong', {});
+  assert.strictEqual(w.list.find(x => x.id === 'w1').note, '鹼化尿液 pH>7 才有用'); assert.ok(w.list.some(x => x.id === 'w3'));
+  assert.strictEqual(E.api('other', 'wrong', {}).list.find(x => x.id === 'w3').note, '', '別人看不到我的盲點');
+  E.api('me', 'note', { id: 'w1', note: '' });
+  assert.strictEqual(E.sheets['錯題筆記'].data.filter(r => r[1] === 'w1').length, 0);
+  const rel = E.api('me', 'related', { id: 'w1' });
+  assert.deepStrictEqual(rel.facts.map(f => f.item), ['Cystine stone 治療']);
+});
+
 console.log(`\n全部通過（${n} 項）`);

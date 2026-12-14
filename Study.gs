@@ -11,6 +11,7 @@
 //   study.mock   開始模考（mode＝real 真題重考／sim 仿真模考 150 題／quiz 小考；抽題，不含答案）；study.mockInfo 可選的年度；study.mockSubmit 交卷：照正式規則計分、寫模考與作答、答錯歸 1 盒
 //   study.progress 進度分頁：總覽、章節進度、最弱主題、每週趨勢、模考分數、讀書階段
 //   study.explain 考卷題目沒有解析時，按「產生解析」才呼叫 AI，存回題目分頁
+//   study.wrong 錯題本：自己答錯過的題目（錯幾次、最近錯的日期、盒號、自己寫的盲點），依類別統計；study.note 存「我的盲點」；study.related 一題的相關必背與章節筆記連結
 //   study.classify 沒有主題（或主題不在 12 類）的題目請 AI 分類，寫回「主題」欄：一次最多 30 題（公用題只有管理員能補，個人題只補自己的）
 //   study.plan   讀書計畫：本週該讀的章與目標、進度、預計讀完日；study.read 標章節讀完／取消；study.planSet 調整每週目標
 //   study.oral   口試模擬：開始（AI 產生病例）、每階段作答（AI 評分、最多追問一次）、結束寫「口試」分頁
@@ -83,6 +84,7 @@ const STUDY_TABS = {
   '模考': ['時間', '使用者', '題數', '分數', '各主題分數', '用時', '模式', '分區與信心'],
   '計畫': ['使用者', '每週章數', '每週題數'],
   '口試': ['時間', '使用者', '主題', '病例摘要', '問答紀錄', '5 項分數', '總評', '病例id', '模式', '6 項分數'],
+  '錯題筆記': ['使用者', '題目 id', '盲點', '更新日期'],
   '影像': ['id', '圖片連結', '類別', '影像種類', '題目', '答案', '出處', '建立者', '狀態', '建立日期'],
   '病例': ['id', '類別', '標題', '主訴與病史', '鑑別診斷', '檢查與理由', '影像／檢驗判讀', '分期分級', '治療選擇', '併發症處理', '追蹤', '出處', '建立者', '狀態', '建立日期'],
   '設定': ['考試日期', '每日題數', '每日新題上限', '模考題數', '每題秒數', '主題權重', '口試每站分鐘', '口試站數', '口試考官人數']
@@ -533,6 +535,9 @@ function studyApi_(b) {
   if (op === 'mockInfo') return studyMockInfo_(email);
   if (op === 'explain') return studyExplain_(email, b);
   if (op === 'classify') return studyClassify_(email, b);
+  if (op === 'wrong') return studyWrong_(email, b);
+  if (op === 'note') return studyNote_(email, b);
+  if (op === 'related') return studyRelated_(email, b);
   if (op === 'plan') return studyPlanApi_(email);
   if (op === 'read') return studyReadApi_(email, b);
   if (op === 'planSet') return studyPlanSet_(email, b);
@@ -1650,6 +1655,90 @@ function studyExplain_(email, b) {
   });
 }
 
+
+// ---------- 錯題本：答錯過的題目、盲點筆記、相關必背 ----------
+// 錯題依「錯的次數」排，同次數最近錯的在前；答對次數多於答錯次數、且盒號 ≥ 4（已經穩定記住）的不列，除非寫了盲點
+function studyWrong_(email, b) {
+  const ss = studySS_();
+  const me = em_(email);
+  const qMap = {};
+  studyQs_(ss, me).forEach(q => { qMap[q.id] = q; });
+  const chMap = {};
+  studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
+  const st = {};
+  studyTab_(ss, '狀態').rows.forEach(r => { if (em_(r[0]) === me) st[String(r[1])] = +r[2] || 0; });
+  const notes = {};
+  studyTab_(ss, '錯題筆記').rows.forEach(r => { if (em_(r[0]) === me && String(r[2] || '').trim()) notes[String(r[1])] = String(r[2]); });
+  const agg = {};
+  studyTail_(ss, '作答', 20000).forEach(r => {
+    if (em_(r[1]) !== me) return;
+    const id = String(r[2]);
+    const a = agg[id] || (agg[id] = { n: 0, wrong: 0, last: '' });
+    a.n++;
+    if (String(r[5]) === '錯') { a.wrong++; const d = studyD_(r[0]); if (d > a.last) a.last = d; }
+  });
+  const topic = String((b && b.topic) || '');
+  const all = Object.keys(agg).filter(id => qMap[id] && (agg[id].wrong > 0 || notes[id])).map(id => {
+    const q = qMap[id], a = agg[id];
+    return Object.assign(studyItem_(q, chMap), { wrong: a.wrong, n: a.n, last: a.last, box: st[id] || 0, note: notes[id] || '' });
+  }).filter(x => x.note || !(x.box >= 4 && x.n - x.wrong > x.wrong));
+  Object.keys(notes).forEach(id => { if (!agg[id] && qMap[id]) all.push(Object.assign(studyItem_(qMap[id], chMap), { wrong: 0, n: 0, last: '', box: st[id] || 0, note: notes[id] })); });
+  const topics = {};
+  all.forEach(x => { const t = topics[x.topic] || (topics[x.topic] = { topic: x.topic, n: 0, hard: 0 }); t.n++; if (x.wrong >= 2) t.hard++; });
+  const list = all.filter(x => !topic || x.topic === topic).sort((x, y) => (y.wrong - x.wrong) || (y.last > x.last ? 1 : y.last < x.last ? -1 : 0));
+  return { total: all.length, hard: all.filter(x => x.wrong >= 2).length, topics: Object.keys(topics).map(k => topics[k]).sort((x, y) => y.n - x.n), list: list.slice(0, Math.max(1, Math.min(300, +(b && b.max) || 150))) };
+}
+// 「我的盲點」：每人每題一則，空白就刪掉
+function studyNote_(email, b) {
+  const id = String(b.id || '');
+  const note = String(b.note || '').replace(/\r/g, '').trim().slice(0, 500);
+  if (!id) throw new Error('沒有題目 id');
+  const pv = studyPrivacy_(note);
+  if (pv.length) throw new Error('筆記疑似含' + pv.join('、') + '，沒有存');
+  return studyLock_(() => {
+    const ss = studySS_();
+    const me = em_(email);
+    if (!studyQs_(ss, me).some(q => q.id === id)) throw new Error('找不到這題');
+    const T = studyTab_(ss, '錯題筆記');
+    const i = T.rows.findIndex(r => em_(r[0]) === me && String(r[1]) === id);
+    if (!note) { if (i >= 0) T.sh.deleteRow(i + 2); return { note: '' }; }
+    if (i >= 0) T.sh.getRange(i + 2, 3, 1, 2).setValues([[note, studyToday_()]]);
+    else T.sh.appendRow([me, id, note, studyToday_()]);
+    return { note: note };
+  });
+}
+// 關鍵字：英文 4 個字母以上的字、中文兩字詞（去掉常見的題目用語）
+const STUDY_STOP = '下列敘述何者錯誤正確不正確以下關於有關病人患者治療可能常見最常應該是否以上皆非為非為是選項';
+function studyKeys_(s) {
+  const t = String(s || '').toLowerCase(), k = {};
+  (t.match(/[a-z][a-z0-9\-]{3,}/g) || []).forEach(w => { k[w] = 1; });
+  const zh = t.replace(/[^一-鿿]+/g, ' ');
+  zh.split(' ').forEach(seg => { for (let i = 0; i + 1 < seg.length; i++) { const w = seg.substr(i, 2); if (STUDY_STOP.indexOf(w) < 0) k[w] = 1; } });
+  return k;
+}
+function studyOverlap_(a, b) { let n = 0; Object.keys(a).forEach(w => { if (b[w]) n += /^[a-z]/.test(w) ? 2 : 1; }); return n; }
+function studyRelated_(email, b) {
+  const id = String(b.id || '');
+  const ss = studySS_();
+  const q = studyQs_(ss, email).find(x => x.id === id);
+  if (!q) throw new Error('找不到這題');
+  const chMap = {};
+  const chs = studyTab_(ss, '章節').rows.map(studyCh_);
+  chs.forEach(c => { if (c.ch) chMap[c.ch] = c; });
+  const topic = studyTopic_(q, chMap);
+  const L = q.ans.split('/').map(x => q.opts['ABCDE'.indexOf(x)] || '').join(' ');
+  const key = studyKeys_(q.q + ' ' + q.opts.join(' ') + ' ' + L + ' ' + L);   // 正解選項的字多算一次
+  const facts = studyTab_(ss, '必背').rows.map(r => ({ ch: +r[0] || 0, item: String(r[1] || ''), content: String(r[2] || ''), pg: +r[3] || 0, src: String(r[4] || '') }))
+    .filter(f => f.item || f.content)
+    .map(f => ({ f: f, s: studyOverlap_(key, studyKeys_(f.item + ' ' + f.content)) + (studyTopic_(f, chMap) === topic ? 1 : 0) }))
+    .filter(x => x.s >= 3).sort((x, y) => y.s - x.s).slice(0, 5)
+    .map(x => ({ item: x.f.item, content: x.f.content.slice(0, 600), ch: x.f.ch, pg: x.f.pg, src: x.f.src, link: (chMap[x.f.ch] || {}).link || '' }));
+  const chapters = chs.filter(c => c.ch && c.topic && (STUDY_TOPIC_MAP[c.topic] || c.topic) === topic)
+    .map(c => ({ c: c, s: studyOverlap_(key, studyKeys_(c.name)) + (c.ch === q.ch ? 10 : 0) + (c.link ? 1 : 0) }))
+    .filter(x => x.s >= 2).sort((x, y) => y.s - x.s).slice(0, 3)
+    .map(x => ({ ch: x.c.ch, name: x.c.name, link: x.c.link }));
+  return { topic: topic, facts: facts, chapters: chapters };
+}
 
 // ---------- 補主題（考卷第 121～150 題、筆記系統的題目常沒有 12 類主題，統計會全算到「手術及併發症」） ----------
 const STUDY_CLASSIFY_N = 30;
