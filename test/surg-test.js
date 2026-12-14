@@ -140,6 +140,10 @@ t('個人題庫上限 5000 題', () => {
 t('兩種考試都有建議主題、模考題數與及格線', () => {
   const E = makeEnv();
   ['surg', 'atls'].forEach(k => { const x = E.SURG_EXAMS[k]; assert.ok(x.cats.length >= 10 && x.mockN > 0 && x.pass > 0 && x.pass < 1); });
+  // 外專甄審原則第四點列出的筆試範圍，每一科都要有對應主題；第五點 60 分及格
+  const c = E.SURG_EXAMS.surg.cats.join('、');
+  ['基本原則', '基礎醫學', '骨科', '泌尿科', '整形', '心臟血管外科', '神經外科', '麻醉', '小兒外科', '胸腔外科', '大腸直腸'].forEach(w => assert.ok(c.indexOf(w) >= 0, '外專範圍缺：' + w));
+  assert.strictEqual(E.SURG_EXAMS.surg.pass, 0.6);
 });
 t('瀏覽器端：重點 CSV、兩種考試的範本讀得回來', () => {
   const SB = require('../surg-bank.js'), B = require('../study-bank.js');

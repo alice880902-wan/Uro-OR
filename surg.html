@@ -163,7 +163,7 @@ function viewMock(){
  if(M&&M.list)return mockRun();
  if(!I.total)return empty();
  const def=Math.min(I.mockN,I.total);
- return `<div class="card"><h2>${ename()}模考</h2><p class="muted">從你的題庫隨機抽題，限時作答，交卷後才看答案。${exam==='atls'?'ATLS 預設 40 題、80% 及格（課程筆試的常見規則，請以當期課程說明為準）。':'外專預設 100 題、60% 當參考線；正式考試的題數與計分方式請以外科醫學會當年簡章為準。'}</p>
+ return `<div class="card"><h2>${ename()}模考</h2><p class="muted">從你的題庫隨機抽題，限時作答，交卷後才看答案。${exam==='atls'?'ATLS 預設 40 題、80% 參考線。美國外科醫學會只寫明後測 75% 以上才給 CME，台灣課程的題數與及格線請以當期課程說明為準。':'外專筆試是中文命題的選擇題，百分制、60 分及格（外科醫學會甄審原則）。學會沒公告題數和有沒有倒扣，預設 100 題只是練習用。通過 ATLS 筆試可加 1 分（加分最多 8 分）。'}</p>
   <div class="row"><label>題數 <input id="mn" type="number" min="5" max="${Math.min(200,I.total)}" value="${def}" style="width:80px"></label><label>每題秒數 <input id="ms" type="number" min="20" max="180" value="60" style="width:70px"></label><button class="btn" data-act="mstart">開始模考</button></div>
   ${I.mocks.length?`<h2 style="margin-top:16px">最近成績</h2><table class="tbl">${I.mocks.slice().reverse().map(m=>`<tr><td>${esc(m.at.slice(0,16))}</td><td class="n">${m.ok} / ${m.n}</td><td class="n ${m.score<I.pass*100?'low':''}">${m.score} 分</td></tr>`).join('')}</table>`:''}</div>`}
 function mockLeft(){return Math.max(0,Math.round((M.deadline-Date.now())/1000))}
