@@ -531,11 +531,13 @@ let gPrev={u:'',st:'',items:[],text:''};
 function gLoad(){if(!me&&!gAll)return;const u=feedUrl();if(gPrev.u===u&&gPrev.st)return;gPrev={u,st:'load',items:[],text:''};
  fetch(u).then(r=>r.text()).then(t=>{if(!/BEGIN:VCALENDAR/.test(t))throw new Error(/"err"/.test(t)?t.slice(0,80):'不是日曆格式');
   const items=t.split('BEGIN:VEVENT').slice(1).map(b=>{const g=k=>((b.match(new RegExp('\\n'+k+'[^:]*:(.*)'))||[])[1]||'').trim();const d=g('DTSTART').slice(0,8);return{title:g('SUMMARY').replace(/\\([,;\\])/g,'$1'),date:d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8)}}).filter(x=>x.title).sort((a,b)=>a.date<b.date?-1:1);
-  gPrev={u,st:'ok',items,text:t};if(gOpen)render()}).catch(e=>{gPrev={u,st:'err',items:[],text:String(e.message||e)};if(gOpen)render()})}
+  gPrev={u,st:'ok',items,text:t,old:gAll&&!/X-URO-FEED:2;all/.test(t)};if(gOpen)render()}).catch(e=>{gPrev={u,st:'err',items:[],text:String(e.message||e)};if(gOpen)render()})}
 function gPreview(){if(!me&&!gAll)return'';if(gPrev.u!==feedUrl()||!gPrev.st)return'';
  if(gPrev.st==='load')return'<p class="note">檢查訂閱網址中…</p>';
  if(gPrev.st==='err')return`<p class="note" style="color:var(--red)">⚠ 訂閱網址打不開或沒有回日曆（${esc(gPrev.text)}）。Apps Script 可能還沒更新到新版：到試算表選單按「🔄 程式更新」後再試。 <button class="btn s" data-act="gretry">重新檢查</button></p>`;
+ if(gPrev.old)return`<p class="note" style="color:var(--red)">⚠ Apps Script 還是舊版程式，還不認得「全部活動」，所以回傳的是空日曆。請到試算表選單按「🔄 程式更新」（或等每小時自動更新）後按 <button class="btn s" data-act="gretry">重新檢查</button>，出現場數後再訂閱。</p>`;
  const up=gPrev.items.filter(x=>x.date>=today);
+ if(!up.length&&gAll)return`<p class="note" style="color:var(--amber,#b45309)">⚠ 這份日曆目前沒有接下來的活動。行事曆上還沒有今天以後的活動，或都設成不顯示。 <button class="btn s" data-act="gretry">重新檢查</button></p>`;
  if(!up.length)return`<p class="note" style="color:var(--amber,#b45309)">⚠ 這份日曆<b>目前沒有任何活動</b>，所以 Google 日曆看起來是空的。日曆只放：你回覆「✓ 參加」的醫學會／Seminar、你要報告的場次，以及勾選的每週晨會、癌症討論會。先在活動回覆「✓ 參加」，或勾上面的「也放每週晨會」再重新訂閱。</p>`;
  return`<p class="note">✓ 訂閱網址正常，接下來有 <b>${up.length}</b> 場：${up.slice(0,6).map(x=>`${md(x.date)} ${esc(x.title)}`).join('；')}${up.length>6?'…':''}</p>`}
 function gsyncDialog(){gLoad();const p=meP(),ok=me||gAll,u=ok?feedUrl():'',wc=u.replace(/^https:/,'webcal:');
