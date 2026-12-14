@@ -93,4 +93,12 @@ t('整個流程：讀檔 → CSV', () => {
   assert.throws(() => X.run(path.join(dir, 'o.csv'), ['exam:' + path.join(dir, 'a.txt')], 'x'), /exam 要寫年度|參數格式/);
 });
 
+t('網頁轉出的排版：1\\. Ｃ 題目、答案後接數字、多答案、送分', () => {
+  const txt = '1\\. Ｃ 假的第一題？\n\n(A) 甲 (B) 乙 (C) 丙 (D) 丁 (E) 戊\n\n2\\.\n\nE 55 歲假病人的第二題？\n\n(A) 甲 (B) 乙 (C) 丙 (D) 丁 (E) 戊\n\n3\\. A or C 假的第三題？\n\n(A) 甲 (B) 乙 (C) 丙 (D) 丁 (E) 戊\n\n4\\. 送分 假的第四題？\n\n(A) 甲 (B) 乙 (C) 丙 (D) 丁 (E) 戊\n';
+  const L = X.parseExam(txt, '999').map ? X.parseExam(txt, '999') : X.parseExam(txt, '999').items;
+  const a = L.map(x => x.answer);
+  assert.deepStrictEqual(a, ['C', 'E', '', '']);
+  assert.strictEqual(L[0].opts.length, 5);
+});
+
 console.log(`\n全部通過（${n} 項）`);
