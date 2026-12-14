@@ -1,0 +1,101 @@
+// 測試專科讀書「單字卡」分頁：瀏覽器整頁操作，後端用真的 Study.gs 跑在假的試算表上（test/study-env.js）。
+// 挑卡（保留／不要／全部保留）、複習（看答案、1～4 評分、再一次會再出現）、刷完自動勾 Anki、從知識庫產生卡片。
+// 全部是假資料，不連網。用法：node test/study-cards-test.js
+const path = require('path'), assert = require('assert');
+const { makeEnv } = require('./study-env.js');
+const file = path.join(__dirname, '..', 'study.html');
+let n = 0;
+const ok = name => { n++; console.log('✓ ' + name); };
+
+(async () => {
+  let chromium; try { ({ chromium } = require('playwright')); } catch (e) { console.log('（沒有 playwright，略過瀏覽器測試）'); return; }
+  const E = makeEnv({ props: { STUDY_NOTION_TOKEN: 'tok', STUDY_NOTION_ROOT: 'abcd0000000000000000000000000001' } });
+  E.studySetup();
+  E.sessEmail_ = s => (s === 'sess1' ? 'r3@example.com' : '');
+  E.sheets['必背'].data.push([0, '尿酸結石', '鹼化尿液 pH 6.0–6.5（假資料）', '', 'AI 整理', '結石'], [0, '🧠 COLA 口訣', 'Cystine、Ornithine、Lysine、Arginine', '', '口訣', '結石'],
+    [0, 'BCG 禁忌', '肉眼血尿、TURBT 後 2 週內', '', 'AI 整理', '腎臟／輸尿管／膀胱腫瘤']);
+  // 假的 Notion：目錄頁有 Ch 97，章節頁有一段內容
+  const rt = t => [{ plain_text: t }];
+  const blocks = { abcd0000000000000000000000000001: [{ id: '97979797-9797-9797-9797-979797979797', type: 'child_page', child_page: { title: 'Ch 97 : Ureteral Calculi' } }],
+    '97979797979797979797979797979797': [{ id: 'p', type: 'paragraph', paragraph: { rich_text: rt('Tamsulosin 對遠端輸尿管結石有效（假資料）。'.repeat(20)) } }] };
+  E.UrlFetchApp = { fetch: url => { const m = url.match(/blocks\/([^/]+)\/children/); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ results: (m && blocks[m[1]]) || [], has_more: false }) }; } };
+  E.aiCall_ = () => ({ cards: [{ front: 'MET 用什麼藥？', back: 'tamsulosin' }] });
+  const actions = [];
+
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  const errs = []; page.on('pageerror', e => errs.push(String(e)));
+  await page.route('**/*', async route => {
+    const u = new URL(route.request().url());
+    if (u.protocol === 'file:') return route.continue();
+    if (u.hostname !== 'script.google.com') return route.abort();
+    const J = v => route.fulfill({ contentType: 'application/json', body: JSON.stringify(v) });
+    if (route.request().method() === 'POST') {
+      const b = JSON.parse(route.request().postData());
+      actions.push(b.action);
+      try { return J({ ok: true, value: JSON.parse(JSON.stringify(E.studyApi_(b))) }); } catch (e) { return J({ ok: false, err: e.message }); }
+    }
+    const p = u.searchParams;
+    if (p.get('action') === 'authcfg') return J({ ok: true, value: { on: true, client: 'fake' } });
+    if (p.get('action') === 'me') return J({ ok: true, value: { email: 'r3@example.com', name: '測試' } });
+    return J({ ok: false, err: 'fake' });
+  });
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1');
+      localStorage.setItem('or:auth', JSON.stringify({ token: 'sess1', me: { email: 'r3@example.com', name: '測試' }, exp: Date.now() + 864e5 })); }
+    window.confirm = () => true; window.__alerts = []; window.alert = m => window.__alerts.push(m);
+  });
+  await page.goto('file://' + file + '#cards');
+  await page.waitForSelector('text=待挑的卡（3）');
+  assert.ok(await page.isVisible('nav >> text=單字卡'), '分頁列有單字卡');
+  assert.ok(await page.isDisabled('[data-cd=start]'), '還沒保留卡不能開始');
+  ok('單字卡分頁：必背自動成為 3 張待挑的卡');
+
+  await page.click('[data-cd=cands]');
+  await page.waitForSelector('text=COLA 口訣');
+  await page.click('.rv:has-text("BCG 禁忌") [data-cc=drop]');
+  await page.waitForSelector('.rv:has-text("BCG 禁忌")', { state: 'detached' });
+  await page.click('[data-cc=keepall]');
+  await page.waitForSelector('text=▶ 開始複習（2 張）');
+  assert.deepStrictEqual(E.sheets['卡片狀態'].data.slice(1).map(r => r[2]).sort(), ['不要', '保留', '保留']);
+  ok('挑卡：不要一張、其餘全部保留 → 2 張新卡');
+
+  await page.screenshot({ path: process.env.SHOT || path.join(require('os').tmpdir(), 'study-cards.png'), fullPage: true });
+  await page.click('[data-cd=start]');
+  await page.waitForSelector('text=看答案');
+  const first = await page.textContent('.qtext');
+  await page.keyboard.press(' ');
+  await page.waitForSelector('[data-cg="0"]');
+  await page.keyboard.press('1');                     // 再一次 → 排到最後
+  await page.waitForSelector('text=剩 2 張');
+  await page.click('[data-cd=show]'); await page.click('[data-cg="2"]');
+  await page.waitForSelector('text=剩 1 張');
+  assert.strictEqual(await page.textContent('.qtext'), first, '按「再一次」的卡最後再出一次');
+  await page.click('[data-cd=show]'); await page.click('[data-cg="3"]');
+  await page.waitForSelector('text=今天的卡刷完了');
+  await page.waitForFunction(() => true);
+  assert.deepStrictEqual(E.sheets['卡片紀錄'].data.slice(1).map(r => r[3]), [0, 2, 3]);
+  await page.waitForTimeout(300);
+  assert.ok(actions.includes('study.anki'), '刷完自動勾 Anki 已完成');
+  assert.strictEqual(E.sheets['每日'].data[1][4], true);
+  ok('複習：空白鍵看答案、1～4 評分、再一次會再出現、刷完自動勾 Anki');
+
+  await page.click('[data-cd=back]');
+  await page.waitForSelector('#cgch');
+  await page.click('[data-cd=gen]');
+  await page.waitForSelector('text=MET 用什麼藥？');
+  assert.strictEqual(E.sheets['卡片'].data[1][2], 'MET 用什麼藥？');
+  assert.ok(await page.isVisible('.rv:has-text("MET 用什麼藥？") >> text=AI'), 'AI 卡排在待挑最前面');
+  ok('從知識庫 Ch 97 產生卡片，出現在待挑的卡');
+
+  await page.check('[data-cd=skip]');
+  await page.waitForSelector('.rv:has-text("BCG 禁忌")');
+  await page.click('.rv:has-text("BCG 禁忌") [data-cc=keep]');
+  await page.waitForSelector('.rv:has-text("BCG 禁忌")', { state: 'detached' });
+  assert.strictEqual(E.sheets['卡片狀態'].data.find(r => r[2] && E.studyCards_(E.studySS_(), {}).find(c => c.id === r[1] && c.front === 'BCG 禁忌'))[2], '保留');
+  ok('按過不要的可以找回來改成保留');
+
+  assert.deepStrictEqual(errs, [], '沒有 JS 錯誤');
+  await browser.close();
+  console.log(`\n全部通過（${n} 項）`);
+})().catch(e => { console.error(e); process.exit(1); });
