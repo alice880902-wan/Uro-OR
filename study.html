@@ -15,7 +15,7 @@ S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="專科讀書"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="study.webmanifest"><link rel="apple-touch-icon" href="study-apple-touch-icon.png?v=1"><link rel="icon" type="image/png" href="study-favicon.png?v=1"><meta name="theme-color" content="#9b2f62"><meta property="og:title" content="泌尿專科讀書"><meta property="og:description" content="專科考試：每日選擇題、進度、模考、口試模擬"><meta property="og:image" content="og-study.png?v=1"><meta property="og:type" content="website">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="專科讀書"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="study.webmanifest"><link rel="apple-touch-icon" href="study-apple-touch-icon.png?v=2"><link rel="icon" type="image/png" href="study-favicon.png?v=2"><meta name="theme-color" content="#9b2f62"><meta property="og:title" content="泌尿專科讀書"><meta property="og:description" content="專科考試：每日選擇題、進度、模考、口試模擬"><meta property="og:image" content="og-study.png?v=2"><meta property="og:type" content="website">
 <title>泌尿專科讀書</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
@@ -672,7 +672,7 @@ if(OR&&OR.deadline)startTimer();
 AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){load();if(tab==='prog')loadProg();if(X)tick()}else render()});
 t0=Date.now();
 /* 加到主畫面、分享、toast() 在共用的 site.js */
-window.SITE=Object.assign(window.SITE||{},{page:'study.html',title:'泌尿專科讀書',icon:'study-apple-touch-icon.png?v=1'});
+window.SITE=Object.assign(window.SITE||{},{page:'study.html',title:'泌尿專科讀書',icon:'study-apple-touch-icon.png?v=2'});
 function isStand(){try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}}
 </script>
 </body>
