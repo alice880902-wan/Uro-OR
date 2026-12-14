@@ -51,6 +51,17 @@ const CONFIG = {
   NOTION_SOURCE_PROP: '',          // 選填：URL 類型欄位（例如「原始檔」），放 Drive 原檔連結；頁面內容不放原檔 Callout
   AUTO_RECONCILE_SAME_DAY: true,   // 同日檔案都處理完後，自動拆場／講者介紹／Q&A 歸位
 
+  // 依課程類型分到 Notion 的子頁面（指令碼屬性，每個目標各自設定；沒設的類型照常寫進課程筆記資料庫）
+  //   前綴_ROUTE_VS／_ROUTE_JOURNAL／_ROUTE_BOOK／_ROUTE_SEVEN＝資料庫 ID（建一筆）或頁面 ID（在底下建子頁面）
+  //   例：NOTION_DEPT_ROUTE_VS＝科內「VS lecture」資料庫。課程類型＝上傳時選的 > 標題／檔名關鍵字 > AI 判斷
+  //   選單欄位（例如 VS lecture 的「VS」「類別」）只填既有選項；分類用 TAG_ALIASES 對應
+  TAG_ALIASES: {
+    '排尿障礙與婦女泌尿': ['功能泌尿', '功能性泌尿學', '排尿障礙'],
+    '小兒泌尿': ['小兒'],
+    '微創與達文西手術': ['微創', '手術', '達文西'],
+    '腎臟移植': ['移植']
+  },
+
   // 5. 泌尿科分類（AI 只會從這裡挑）
   UROLOGY_CATEGORIES: ['腫瘤', '結石', '男性學', '排尿障礙與婦女泌尿', '微創與達文西手術', '感染', '小兒泌尿', '腎臟移植', '其他'],
 
@@ -63,7 +74,8 @@ const CONFIG = {
     audio: '錄音檔',
     slides: '投影片（選填）',
     pdf: 'PDF 檔',                 // PDF 轉筆記表單（PDF_FORM_ID）：教科書章節、論文、指引
-    pdfKind: '文件類型'            // 選項：自動判斷／教科書／論文／指引／投影片
+    pdfKind: '文件類型',           // 選項：自動判斷／教科書／論文／指引／投影片
+    ltype: '課程類型'              // 選填，選項：VS lecture／Journal reading／Book reading／七院聯合討論會／其他課程或演講（決定分到 Notion 哪個子頁面）
   },
 
   // 7. 檔案與執行

@@ -548,4 +548,18 @@ t('舊筆記涵蓋率（決定補強或重做）', () => {
   assert.strictEqual(L.enhanceCoverage_({}, '').min, 1, '原文沒有框格、沒有粗體：不判定為簡略');
 });
 
+t('課程類型判斷與 Notion 選單對應', () => {
+  assert.strictEqual(L.lectureTypeFromText_('20261205 VS lecture 攝護腺癌'), 'vs');
+  assert.strictEqual(L.lectureTypeFromText_('Journal reading：NEJM 2026'), 'journal');
+  assert.strictEqual(L.lectureTypeFromText_('Book reading AUA update'), 'book');
+  assert.strictEqual(L.lectureTypeFromText_('114 年七院聯合討論會'), 'seven');
+  assert.strictEqual(L.lectureTypeFromText_('BPH 新藥'), '');
+  assert.strictEqual(L.normLectureType_('VS'), 'vs');
+  assert.strictEqual(L.normLectureType_('亂寫'), '');
+  assert.strictEqual(L.matchOption_('陳致豪醫師', ['曾文歆', '陳致豪']), '陳致豪');
+  assert.strictEqual(L.matchOption_('排尿障礙與婦女泌尿', ['腫瘤', '功能泌尿'], { '排尿障礙與婦女泌尿': ['功能泌尿'] }), '功能泌尿');
+  assert.strictEqual(L.matchOption_('王小明醫師', ['陳致豪']), '');
+  assert.strictEqual(L.matchOption_('腫瘤', []), '');
+});
+
 console.log(`\n全部通過（${n} 項）`);

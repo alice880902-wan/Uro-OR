@@ -12,7 +12,8 @@ const props = {
   INPUT_FOLDER_ID: 'in', PROCESSED_FOLDER_ID: 'done',
   NOTION_DEPT_TOKEN: 'dept-token', NOTION_DEPT_DATABASE_ID: 'db2'
 };
-const TOKENS = { db1: 'Bearer test-token', db2: 'Bearer dept-token', db3: 'Bearer test-token' };
+const TOKENS = { db1: 'Bearer test-token', db2: 'Bearer dept-token', db3: 'Bearer test-token', db4: 'Bearer dept-token' };
+const VS_PROPS = { '主題': { type: 'title' }, Date: { type: 'date' }, VS: { type: 'select', select: { options: [{ name: '曾文歆' }, { name: '陳致豪' }] } }, '類別': { type: 'select', select: { options: [{ name: '腫瘤' }, { name: '功能泌尿' }, { name: '小兒' }] } } };
 if (opt.book) props.BOOK_FOLDER_ID = 'book';
 if (opt.bookDb) props.NOTION_BOOK_DATABASE_ID = 'db3';
 const sent = [];
@@ -223,19 +224,19 @@ function notion(method, url, body, auth) {
   if (db === 'db2' && method === 'patch' && /children$/.test(p) && opt.deptFailAt && ++deptAppends >= opt.deptFailAt) {
     const e = new Error('dept down'); e.code = 400; throw e;
   }
-  if (method === 'get' && (m = p.match(/^\/databases\/(db\d)$/))) return { id: m[1], title: [{ plain_text: '課程筆記' }], properties: m[1] === 'db2' && opt.deptNoDate ? { Name: { type: 'title' } } : dbProps };
+  if (method === 'get' && (m = p.match(/^\/databases\/(db\d)$/))) return { id: m[1], title: [{ plain_text: '課程筆記' }], properties: m[1] === 'db4' ? VS_PROPS : m[1] === 'db2' && opt.deptNoDate ? { Name: { type: 'title' } } : dbProps };
   if (method === 'post' && (m = p.match(/^\/databases\/(db\d)\/query$/))) {
     const qdb = m[1];
     let list = Object.values(pages).filter(x => !x.archived && x.db === qdb);
     const f = body.filter;
-    if (f && f.date && f.date.equals) list = list.filter(x => x.properties['上課日期'].date && x.properties['上課日期'].date.start === f.date.equals);
+    if (f && f.date && f.date.equals) list = list.filter(x => { const d = (x.properties[f.property] || x.properties['上課日期'] || {}).date; return d && d.start === f.date.equals; });
     if (f && f.title) list = list.filter(x => x.properties.Name.title[0].plain_text === f.title.equals);
     return { results: list, has_more: false };
   }
   if (method === 'post' && p === '/pages') {
     const id = 'p' + (++pid);
     const pr = JSON.parse(JSON.stringify(body.properties));
-    const tk = pr.Name ? 'Name' : 'title';
+    const tk = pr.Name ? 'Name' : Object.keys(pr).find(k => pr[k].title) || 'title';
     pr[tk].title[0].plain_text = pr[tk].title[0].text.content;
     if (!pr['上課日期'] && tk === 'Name') pr['上課日期'] = { date: null };
     pages[id] = { id, db: body.parent.database_id || pageDb(body.parent.page_id), parentPage: body.parent.page_id, url: 'https://notion.example/' + id, properties: pr, last_edited_time: String(Date.now()) };
@@ -651,6 +652,10 @@ if (opt.shelf) {
   assert.strictEqual(up.folder, 'book', '表單上傳的 PDF 搬到 PDF 資料夾');
 } else {
   props['FM_f1'] = JSON.stringify({ email: 'resident@example.com', title: '', speaker: '', date: '', tags: [], slides: [] });
+  if (opt.route) {
+    props.NOTION_DEPT_ROUTE_VS = 'db4';
+    props['FM_f1'] = JSON.stringify({ email: 'resident@example.com', title: '', speaker: '陳致豪醫師', date: '', tags: ['排尿障礙與婦女泌尿', '男性學'], ltype: 'vs', slides: [] });
+  }
 }
 
 for (let i = 0; i < 30 && (i === 0 || props.NOTE_JOB_V3 || ((opt.book || opt.slides) && i < 8) || (opt.shelf && i < 16) || (opt.drive && i < 14)); i++) ctx.processFilesToNotes();
@@ -851,6 +856,24 @@ function checkQuizMode(out) {
 
 const out = logs.join('\n');
 if (process.argv.includes('-v')) console.log(out);
+if (opt.route) {
+  assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
+  const main = Object.values(pages).filter(x => x.db === 'db1');
+  const vs = Object.values(pages).filter(x => x.db === 'db4');
+  assert.strictEqual(main.length, 1, '我的 workspace 沒設子頁面：照常寫進課程筆記資料庫');
+  assert.ok(!Object.values(pages).some(x => x.db === 'db2'), '科內 VS lecture 不寫進上課會議記錄總表');
+  assert.strictEqual(vs.length, 1, '科內 VS lecture 寫進 VS lecture 資料庫');
+  const pr = vs[0].properties;
+  assert.strictEqual(pr['主題'].title[0].plain_text, '攝護腺癌新進展');
+  assert.strictEqual(pr.Date.date.start, '2026-11-28');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(pr.VS)), { select: { name: '陳致豪' } }, 'VS 選單：「陳致豪醫師」對到既有選項「陳致豪」');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(pr['類別'])), { select: { name: '功能泌尿' } }, '類別：排尿障礙與婦女泌尿 → 功能泌尿（男性學沒有這個選項就不填）');
+  const vsBlocks = children[vs[0].id];
+  assert.strictEqual(vsBlocks.filter(b => /^heading_/.test(b.type) && JSON.stringify(b).includes('核心重點')).length, 1, '子頁面不參加當日統整，檔案完成就補一次核心重點');
+  assert.ok(out.includes('「VS lecture」資料庫建立頁面'), '紀錄寫到哪裡');
+  console.log(`✓ ${opt.name}：VS lecture 頁 ${vsBlocks.length} 個區塊`);
+  return;
+}
 if (opt.quizFull) {
   assert.ok(Object.values(files).filter(f => /^Chapter/.test(f.name)).every(f => f.folder !== 'done'), '今天已補滿 5 份：PDF 留到明天');
   assert.ok(out.includes('BOOK_QUIZ_BATCH') && !calls.gen.length, '不呼叫 Gemini');
@@ -947,6 +970,7 @@ console.log(`✓ ${opt.name}：Gemini 呼叫 ${calls.gen.length} 次（細節萃
 
 runScenario({ name: '兩個 workspace 都寫入、舊頁面的核心重點重整', legacy: true });
 runScenario({ name: '科內資料庫沒有日期欄位：照常寫入、直接補核心重點', deptNoDate: true });
+runScenario({ name: '依課程類型分到子頁面：科內 VS lecture 資料庫、選單只填既有選項', route: true });
 runScenario({ name: '科內 workspace 中途失敗，主要照常完成', deptFailAt: 2 });
 runScenario({ name: '教科書 PDF（資料夾與 [書] 檔名）', book: true });
 runScenario({ name: '教科書 PDF 寫進另外的教科書資料庫', book: true, bookDb: true });

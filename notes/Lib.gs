@@ -1700,3 +1700,37 @@ function studyMergeRows_(existing, rows, keyOf, keep) {
   });
   return out;
 }
+
+// ---------- 課程類型：決定寫到科內 Notion 的哪個子頁面（VS lecture、Journal reading…） ----------
+
+const LECTURE_TYPES = { vs: 'VS lecture', journal: 'Journal reading', book: 'Book reading', seven: '七院聯合討論會', other: '其他課程／演講' };
+
+function normLectureType_(k) {
+  k = String(k || '').trim().toLowerCase();
+  return LECTURE_TYPES[k] ? k : '';
+}
+
+// 從標題、檔名、表單選項文字判斷；看不出來回傳 ''
+function lectureTypeFromText_(t) {
+  const s = String(t || '');
+  if (/七院/.test(s)) return 'seven';
+  if (/\bvs\s*(lecture|課|教學)|主治(醫師)?(教學|授課|課程)|VS\s*lecture/i.test(s)) return 'vs';
+  if (/journal|期刊|文獻(研讀|導讀)|paper\s*reading/i.test(s)) return 'journal';
+  if (/book\s*reading|讀書會|AUA\s*update/i.test(s)) return 'book';
+  if (/其他課程|學會演講|研討會/.test(s)) return 'other';
+  return '';
+}
+
+// 選單欄位（select／multi_select）只填既有選項：「陳致豪醫師」對到「陳致豪」、「排尿障礙與婦女泌尿」用別名對到「功能泌尿」；對不到回傳 ''
+function matchOption_(value, options, aliases) {
+  const norm = x => String(x || '').replace(/醫師|醫生|主任|教授|副院長|院長|Dr\.?|Prof\.?/gi, '').replace(/[\s·・.,，]/g, '').toLowerCase();
+  const v = norm(value);
+  if (!v || !options || !options.length) return '';
+  const cands = [value].concat((aliases && aliases[value]) || []);
+  for (const c of cands) {
+    const n = norm(c);
+    const hit = options.find(o => norm(o) === n);
+    if (hit) return hit;
+  }
+  return options.find(o => { const n = norm(o); return n.length >= 2 && (v.indexOf(n) >= 0 || n.indexOf(v) >= 0); }) || '';
+}
