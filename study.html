@@ -628,7 +628,11 @@ document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.datase
 // ---------- 錯題本 ----------
 let MN=null,WR=null,wErr='',wTopic='',wHide=false,wOpen={};const REL={};   // WR {total,hard,topics,list}；REL 相關必背快取
 async function loadWrong(){wErr='';try{WR=await api('study.wrong',{topic:'',max:300})}catch(e){wErr=e.message}render()}
-function relHtml(it){const r=REL[it.id];
+// 讀書室裡勾了這個主題的 NotebookLM 筆記本：解析下面放「到這本追問／聽語音摘要」
+function nbLinks(topic){const L=((NB&&NB.list)||[]).filter(n=>!n.del&&nbUrl(n.url)&&(n.topics||[]).indexOf(topic)>=0);
+ return L.length?`<div class="src" style="margin:6px 0">💬 ${L.slice(0,3).map(n=>`<a href="${esc(nbUrl(n.url))}" target="_blank" rel="noopener">到「${esc(n.title)}」NotebookLM 追問／聽語音摘要 ↗</a>`).join('　')}</div>`:''}
+function relHtml(it){return relCore(it)+nbLinks(it.topic)}
+function relCore(it){const r=REL[it.id];
  if(!r)return `<button class="btn ghost small" data-rel="${esc(it.id)}">📚 相關必背與筆記</button>`;
  if(r==='busy')return '<p class="muted">找相關必背中…</p>';
  if(r.err)return `<p class="warn">${esc(r.err)}</p>`;
@@ -754,12 +758,13 @@ async function nbSave(chg){nbBusy=true;render();
   const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({key:NB_KEY,value:v}))});
   const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');NB=v;nbEdit=null}catch(e){alert('存不起來：'+e.message)}nbBusy=false;render()}
 function nbCard(n){return `<div class="card"><div class="qmeta"><span>${n.tag?`<span class="tag">${esc(n.tag)}</span>`:''}</span>${AUTH.signedIn()?`<span><button class="btn ghost small" data-nb="edit" data-id="${esc(n.id)}">✏️ 修改</button></span>`:''}</div>
- <h2>${esc(n.title)}</h2>${n.desc?`<p class="muted" style="margin:0 0 8px">${esc(n.desc)}</p>`:''}<a class="btn small" style="display:inline-block;text-decoration:none" href="${esc(nbUrl(n.url))}" target="_blank" rel="noopener">開啟筆記本 ↗</a></div>`}
+ <h2>${esc(n.title)}</h2>${(n.topics||[]).length?`<p class="muted" style="margin:0 0 4px">對應：${n.topics.map(esc).join('、')}</p>`:''}${n.desc?`<p class="muted" style="margin:0 0 8px">${esc(n.desc)}</p>`:''}<a class="btn small" style="display:inline-block;text-decoration:none" href="${esc(nbUrl(n.url))}" target="_blank" rel="noopener">開啟筆記本 ↗</a></div>`}
 function nbForm(){const n=nbEdit||{};return `<div class="card"><h2>${n.id?'修改筆記本':'＋ 新增筆記本'}</h2>
  <p><label>名稱<br><input id="nbt" style="width:100%" maxlength="40" value="${esc(n.title||'')}" placeholder="例：泌尿腫瘤指引"></label></p>
  <p><label>標籤（選填）<br><input id="nbg" style="width:100%" maxlength="20" value="${esc(n.tag||'')}" placeholder="例：EAU／NCCN"></label></p>
  <p><label>說明（選填）<br><input id="nbd" style="width:100%" maxlength="120" value="${esc(n.desc||'')}" placeholder="放了哪些來源、適合問什麼"></label></p>
  <p><label>分享連結<br><input id="nbu" style="width:100%" value="${esc(n.url||'')}" placeholder="從 NotebookLM「分享」複製的連結"></label></p>
+ <p>對應主題（選填，勾了之後題目解析下面會出現「到這本追問」）<br>${TOPICS.map(t=>`<label class="chk" style="display:inline-block;margin-right:10px"><input type="checkbox" class="nbtp" value="${esc(t)}" ${(n.topics||[]).indexOf(t)>=0?'checked':''}> ${esc(t)}</label>`).join('')}</p>
  <label class="chk" style="cursor:pointer"><input type="checkbox" id="nbok"> 這個筆記本只放公開指引、教科書筆記、去識別化教材，<b>沒有任何病人資料</b></label>
  <div class="row"><button class="btn" data-nb="save" ${nbBusy?'disabled':''}>${nbBusy?'儲存中…':'儲存'}</button><button class="btn ghost" data-nb="cancel">取消</button>${n.id?'<button class="btn ghost" data-nb="del" style="margin-left:auto">刪除</button>':''}</div></div>`}
 function nbView(){
@@ -784,7 +789,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
  else if(a==='save'&&!nbBusy){const t=$('#nbt').value.trim(),g=$('#nbg').value.trim(),d=$('#nbd').value.trim(),u=nbUrl($('#nbu').value);
   if(!t)return alert('請填名稱');if(!u)return alert('分享連結要是 NotebookLM 的網址（https://notebooklm.google.com/…）');
   const bad=nbBad(t+' '+g+' '+d);if(bad)return alert(bad);if(!$('#nbok').checked)return alert('請先確認筆記本沒有病人資料');
-  nbSave({id:nbEdit.id||('n'+Date.now().toString(36)),title:t,tag:g,desc:d,url:u,ord:nbEdit.ord||Date.now(),ts:Date.now()})}});
+  const tp=[...document.querySelectorAll('.nbtp:checked')].map(x=>x.value).filter(x=>TOPICS.indexOf(x)>=0);
+  nbSave({id:nbEdit.id||('n'+Date.now().toString(36)),title:t,tag:g,desc:d,url:u,topics:tp,ord:nbEdit.ord||Date.now(),ts:Date.now()})}});
 function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&!P&&AUTH.signedIn())loadProg();if(tab==='plan'&&!PL&&AUTH.signedIn())loadPlan();if(tab==='bank'&&!BI&&AUTH.signedIn())loadBank();if(tab==='wrong'&&!WR&&AUTH.signedIn())loadWrong();if(tab==='nb'&&!NB)loadNb();if(tab==='cards'&&!CD&&AUTH.signedIn())loadCards()}
 document.addEventListener('change',e=>{if(e.target.id==='myear'){MY=e.target.value}});
 document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.target.value;if(oWarn){oWarn=''}clearTimeout(window._od);window._od=setTimeout(oSave,500)}});
@@ -794,6 +800,7 @@ window.addEventListener('hashchange',route);
 window.addEventListener('auth:change',()=>{if(AUTH.signedIn()&&!D&&!busy){load();if(tab==='prog')loadProg();if(tab==='cards')loadCards();if(tab==='plan')loadPlan();if(tab==='bank')loadBank()}else render()});
 route();
 if(OR&&OR.deadline)startTimer();
+if(!NB)nbGet().then(v=>{NB=v;render()}).catch(()=>{});
 AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){load();if(tab==='prog')loadProg();if(tab==='cards'&&!CD)loadCards();if(X)tick()}else render()});
 t0=Date.now();
 /* 加到主畫面、分享、toast() 在共用的 site.js */

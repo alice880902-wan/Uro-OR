@@ -109,6 +109,16 @@ ok('名稱、說明擋病歷號樣式');
   assert.ok(!(await page.isVisible('text=壞連結')), '非 NotebookLM 網址不顯示');
   ok('同步資料裡的非 NotebookLM 網址不顯示');
 
+  // 勾對應主題：存進 topics；解析下面的「到這本追問」只出現在同主題
+  await page.click('.card:has-text("結石與內視鏡") [data-nb=edit]');
+  await page.check('.nbtp[value="結石"]'); await page.check('#nbok'); await page.click('[data-nb=save]');
+  await page.waitForSelector('text=對應：結石');
+  assert.deepStrictEqual(store.list.find(x => x.id === 'other').topics, ['結石']);
+  const links = await page.evaluate(() => [nbLinks('結石'), nbLinks('外傷')]);
+  assert.ok(/到「結石與內視鏡」NotebookLM 追問/.test(links[0]) && /fake-2/.test(links[0]), links[0]);
+  assert.strictEqual(links[1], '', '別的主題不出現');
+  ok('對應主題：解析下面出現同主題的 NotebookLM 追問連結');
+
   assert.deepStrictEqual(errs, [], '沒有 JS 錯誤');
   await browser.close();
   console.log(`\n全部通過（${n} 項）`);
