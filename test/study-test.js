@@ -978,6 +978,22 @@ t('解析：有知識庫時依據是該章 Notion 頁面＋必背，要求只根
   assert.ok(/依據：Notion 知識庫 Ch 97＋必背/.test(r.exp), r.exp);
 });
 
+t('相關必背：章節沒填筆記連結就連到 Notion 知識庫該章，有填的用自己的', () => {
+  const E = kbEnv(); fakeNotion(E);
+  E.sheets['題目'].data.push(['k2', 'mcq', 97, '', '結石', '5 mm 遠端輸尿管結石用 tamsulosin 嗎？', JSON.stringify(['tamsulosin 可以', 'thiazide']), 'A', '', '', '考古題 113', '', '啟用']);
+  E.sheets['必背'].data.push([97, 'MET tamsulosin', 'tamsulosin 用於 5 mm 遠端輸尿管結石', '', 'AI 整理', '結石']);
+  const r = E.api('me', 'related', { id: 'k2' });
+  assert.strictEqual(r.facts[0].link, 'https://www.notion.so/97979797979797979797979797979797', JSON.stringify(r.facts));
+  const row = E.sheets['章節'].data.findIndex(x => +x[0] === 97);
+  assert.ok(row > 0, '章節表有 Ch 97');
+  E.sheets['章節'].data[row][8] = 'https://drive.google.com/my-own-note';
+  assert.strictEqual(E.api('me', 'related', { id: 'k2' }).facts[0].link, 'https://drive.google.com/my-own-note');
+  const N = makeEnv(); N.studySetup();
+  N.sheets['題目'].data.push(['k2', 'mcq', 97, '', '結石', '5 mm 遠端輸尿管結石用 tamsulosin 嗎？', JSON.stringify(['tamsulosin 可以', 'thiazide']), 'A', '', '', '考古題 113', '', '啟用']);
+  N.sheets['必背'].data.push([97, 'MET tamsulosin', 'tamsulosin 用於 5 mm 遠端輸尿管結石', '', 'AI 整理', '結石']);
+  assert.strictEqual(N.api('me', 'related', { id: 'k2' }).facts[0].link, '', '沒設定 Notion 就不給連結');
+});
+
 t('單字卡排程（SM-2）：再一次今天再出、普通 1→3→×ease、簡單加長、困難縮短', () => {
   let s = S.studyCardNext_(null, 2, '2026-12-03');
   assert.deepStrictEqual([s.ivl, s.due, s.reps, s.ease], [1, '2026-12-04', 1, 2.5]);

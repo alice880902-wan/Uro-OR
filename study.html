@@ -624,7 +624,7 @@ function relHtml(it){const r=REL[it.id];
  if(r.err)return `<p class="warn">${esc(r.err)}</p>`;
  const mn=r.mnemos||[];
  if(!r.facts.length&&!r.chapters.length&&!mn.length)return '<p class="muted">必背表裡沒有找到相關的條目（筆記流程補了考點卡之後會變多）。</p>';
- return `${mn.map(m=>`<div class="rv" style="border-left:4px solid #e0a800"><b>🧠 ${esc(m.item)}</b><div>${esc(m.content)}</div></div>`).join('')}<div class="rv"><b>📚 相關必背</b>${r.facts.map(f=>`<div style="margin:6px 0"><b>${esc(f.item)}</b>：${esc(f.content)}<div class="src">${f.link?`<a href="${esc(f.link)}" target="_blank" rel="noopener">`:''}${esc([f.src,f.ch?'Ch '+f.ch:'',f.pg?'p.'+f.pg:''].filter(Boolean).join('｜')||'筆記')}${f.link?'</a>':''}</div></div>`).join('')}
+ return `${mn.map(m=>`<div class="rv" style="border-left:4px solid #e0a800"><b>🧠 ${esc(m.item)}</b><div>${esc(m.content)}</div></div>`).join('')}<div class="rv"><b>📚 相關必背</b>${r.facts.map(f=>`<div style="margin:6px 0"><b>${esc(f.item)}</b>：${esc(f.content)}<div class="src">${f.link?`<a href="${esc(f.link)}" target="_blank" rel="noopener">`:''}${esc([f.src,f.ch?'Ch '+f.ch:'',f.pg?'p.'+f.pg:''].filter(Boolean).join('｜')||'筆記')}${f.link?' ↗ 打開筆記</a>':''}</div></div>`).join('')}
   ${r.chapters.length?`<div class="src">📖 讀這幾章：${r.chapters.map(c=>c.link?`<a href="${esc(c.link)}" target="_blank" rel="noopener">Ch ${c.ch} ${esc(c.name)}</a>`:`Ch ${c.ch} ${esc(c.name)}`).join('、')}</div>`:''}</div>`}
 async function loadRel(id){REL[id]='busy';render();try{REL[id]=await api('study.related',{id})}catch(e){REL[id]={err:'找不到：'+e.message}}render()}
 function wrongView(){const g=gate();if(g&&!D)return g;
