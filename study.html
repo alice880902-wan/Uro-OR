@@ -573,13 +573,33 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
 
 /* ===== 我的題庫：自己上傳筆試／口試題，只有本人看得到 ===== */
 let BI=null,bErr='',bBusy=false,BP=null,bMsg='';   // BI 題庫統計；BP 準備上傳的檔案 {kind,name,rows,err}
-async function loadBank(){bErr='';try{BI=await api('study.bank');CL=(await api('study.cases')).list}catch(e){bErr=e.message}render()}
+let QD=null,qgMsg='';   // QD 待審的 AI 題目
+async function loadBank(){bErr='';try{BI=await api('study.bank');CL=(await api('study.cases')).list;QD=await api('study.qdrafts')}catch(e){bErr=e.message}render()}
+// 一鍵 AI 出題：每次請後端出 5 題，連續呼叫到湊滿；出好的先放「待審」
+function qgenCard(){const L=(QD&&QD.list)||[];
+ return `<div class="card"><h2>🤖 一鍵 AI 出題</h2>
+ <p class="muted" style="margin:0 0 8px">AI 依指引 PDF 庫（沒設定就用 Notion 知識庫＋必背）出單選題，每題附出處。出好的題目先放在下面「待審」，<b>核對出處後按採用</b>才會出現在每日練習和模考。</p>
+ <div class="row"><select id="qgt">${TOPICS.map(t=>`<option>${esc(t)}</option>`).join('')}</select>
+  <select id="qgn"><option>5</option><option selected>10</option><option>20</option></select> 題
+  ${BI.admin?'<label class="chk"><input type="checkbox" id="qgp"> 放進公用題庫</label>':''}
+  <button class="btn" data-qg="gen" ${bBusy?'disabled':''}>${bBusy?'出題中…':'一鍵出題'}</button></div>
+ ${qgMsg?`<p class="ok">${qgMsg}</p>`:''}
+ ${L.length?`<h3>待審（${QD.total} 題）</h3><div class="row"><button class="btn ghost small" data-qg="all">全部採用</button></div>${L.map(x=>`<div class="rv"><span class="tag">${esc(x.topic)}</span>${x.pub?' <span class="tag">公用</span>':''}<div style="margin:4px 0"><b>${esc(x.q)}</b></div>
+  ${x.opts.map((o,i)=>`<div${'ABCDE'[i]===x.ans?' style="font-weight:bold;color:#1a7f37"':''}>${'ABCDE'[i]}. ${esc(o)}</div>`).join('')}
+  <div class="muted" style="margin:4px 0">${esc(x.exp)}</div><div class="src">${esc(x.src)}</div>
+  <button class="btn small" data-qg="ok" data-id="${esc(x.id)}">✓ 採用</button> <button class="btn ghost small" data-qg="no" data-id="${esc(x.id)}">✗ 不要</button></div>`).join('')}`:''}</div>`}
+document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-qg]');if(!b||bBusy)return;const a=b.dataset.qg;
+ if(a==='gen'){const topic=$('#qgt').value,want=+$('#qgn').value,pub=!!($('#qgp')&&$('#qgp').checked);bBusy=true;qgMsg='';render();let got=0,via='';
+  try{for(let k=0;k<8&&got<want;k++){qgMsg=`出題中…已出 ${got}／${want} 題`;render();const r=await api('study.qgen',{topic,n:Math.min(5,want-got),public:pub});got+=r.added;via=r.via;if(!r.added)break}
+   qgMsg=`已出 ${got} 題（依據：${esc(via)}），請在下面核對後採用。`;QD=await api('study.qdrafts')}catch(x){qgMsg='';alert('出題失敗：'+x.message)}bBusy=false;render()}
+ else if(a==='ok'||a==='no'){bBusy=true;render();try{await api('study.qdecide',{id:b.dataset.id,ok:a==='ok'});QD=await api('study.qdrafts');if(a==='ok'){BI=await api('study.bank');D=null}}catch(x){alert(x.message)}bBusy=false;render()}
+ else if(a==='all'){if(!confirm('全部 '+QD.list.length+' 題都核對過出處了嗎？'))return;bBusy=true;render();try{for(const x of QD.list)await api('study.qdecide',{id:x.id,ok:true});QD=await api('study.qdrafts');BI=await api('study.bank');D=null}catch(x){alert(x.message)}bBusy=false;render()}});
 function bankView(){const g=gate();if(g&&!D)return g;
  if(bErr)return `<div class="card"><p class="warn">讀不到：${esc(bErr)}</p><button class="btn ghost" data-b2="reload">重新載入</button></div>`;
  if(!BI)return '<p class="muted">載入中…</p>';
  const sec=(k,title,fmt)=>`<div class="card"><h3 style="margin:0 0 6px">${title}</h3><p class="muted" style="margin:0 0 8px">${fmt}</p>
   <div><button class="btn ghost small" data-b2="tpl" data-k="${k}">⬇ 下載範本</button> <label class="btn small" style="display:inline-block">選擇 CSV 檔<input type="file" accept=".csv,.txt,text/csv" data-b2file="${k}" style="display:none"></label></div>
-  ${k==='mcq'||k==='oral'?`<details style="margin-top:8px"><summary>🤖 用 NotebookLM 出題（依指引出題、附出處）</summary>
+  ${k==='mcq'||k==='oral'?`<details style="margin-top:8px"><summary>📋 或用自己的 NotebookLM 出題（手動複製貼上）</summary>
    <p class="muted" style="margin:6px 0">1. 在<b>自己的</b> NotebookLM 筆記本（放這科的指引、論文）貼上出題指令。2. 回覆後<b>點每題的引用核對</b>，有錯的刪掉或改掉。3. 把整段回覆貼在下面 →「讀取」→ 上傳。</p>
    <div class="row"><select id="nbpt-${k}"><option value="">不限主題</option>${TOPICS.map(t=>`<option>${esc(t)}</option>`).join('')}</select><label>題數 <input id="nbpn-${k}" type="number" min="5" max="50" value="20" style="width:4em"></label><button class="btn ghost small" data-b2="nbp" data-k="${k}">📋 複製出題指令</button></div>
    <textarea id="nbpaste-${k}" rows="5" style="width:100%;margin-top:6px" placeholder="把 NotebookLM 的回覆（CSV 或表格）整段貼在這裡"></textarea>
@@ -591,6 +611,7 @@ function bankView(){const g=gate();if(g&&!D)return g;
   <p>目前：筆試 <b>${BI.mcq}</b> 題（可出題 ${BI.usable}${BI.review?`、待查 ${BI.review}`:''}）<br>口試題：私人 <b>${BI.oral}</b>｜公用 ${BI.oralPublic}　病例：私人 <b>${BI.cases}</b>｜公用 ${BI.casesPublic}　影像：私人 <b>${BI.imgs}</b>｜公用 ${BI.imgsPublic}　（上限 ${BI.max} 題）${BI.years.length?`<br><span class="muted">年度：${BI.years.map(y=>y.year+'年 '+y.n).join('、')}</span>`:''}</p>
   ${BI.noTopic?`<p class="warn">有 <b>${BI.noTopic}</b> 題沒有主題（考卷第 121～150 題、筆記系統的題目常這樣），統計會全算到「手術及併發症」。<button class="btn small" data-b2="cls" ${bBusy?'disabled':''}>${bBusy?'分類中…':'🤖 AI 補主題'}</button></p>`:''}
   ${bMsg?`<p class="ok">${bMsg}</p>`:''}</div>
+ ${qgenCard()}
  ${sec('mcq','筆試題（選擇題）','CSV 第一列是欄位名稱：<b>題目、A、B、C、D、E、答案</b>（必填），主題、年度、題號、解析、來源（選填）。主題寫學會 12 類之一；題號大於 120 會當成考古題區。同一題再傳一次是更新，不會重複。')}
  ${sec('oral','口試題','CSV 第一列是欄位名稱：<b>題目</b>（必填），類別、要點、出處、年份（選填）。口試模擬時，這些題會當成「考官曾經問過」的題目，AI 出病例與追問會參考。')}
  ${sec('case','口試病例（病例庫）','CSV 第一列是欄位名稱：<b>標題、主訴與病史</b>（必填），類別、鑑別診斷、檢查與理由、影像／檢驗判讀、分期分級、治療選擇、併發症處理、追蹤、出處、狀態（已審／草稿，不填＝已審）。要點可以用換行或分號分開。出處寫「回憶錄 113」的會優先抽到。請先去識別化，不要放病歷號、日期。')}
