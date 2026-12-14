@@ -144,7 +144,7 @@ textarea{width:100%;min-height:110px;resize:vertical}
 const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const TABS=[['today','今日'],['plan','計畫'],['mock','模考'],['oral','口試'],['img','影像'],['wrong','錯題'],['prog','進度'],['bonus','加分'],['bank','題庫']];
+const TABS=[['today','今日'],['plan','計畫'],['mock','模考'],['oral','口試'],['img','影像'],['wrong','錯題'],['nb','讀書室'],['prog','進度'],['bonus','加分'],['bank','題庫']];
 const OK_='study:oral';
 const TOPICS=['結石','前列腺疾病含癌症','腎臟／輸尿管／膀胱腫瘤','腎上腺＆外生殖器腫瘤','生理解剖','排尿功能障礙＆女性泌尿','男性學（含生殖）','小兒泌尿','移植','感染','手術及併發症','外傷'];
 const MK='study:mock';
@@ -460,7 +460,7 @@ function oralResult(){const S=OS,st=['鑑別診斷','檢查','判讀與分期','
 function oralView(){const g=gate();if(g&&!D)return g;if(OS)return oralResult();if(OR)return oralRun();return oralSetup()}
 
 
-function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():tab==='plan'?planView():tab==='bonus'?bonusView():tab==='bank'?bankView():tab==='img'?imgView():tab==='wrong'?wrongView():oralView()}
+function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():tab==='plan'?planView():tab==='bonus'?bonusView():tab==='bank'?bankView():tab==='img'?imgView():tab==='wrong'?wrongView():tab==='nb'?nbView():oralView()}
 
 function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=isAns(L,it.ans),sec=Math.round((Date.now()-t0)/1000);
  ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();render();
@@ -660,7 +660,58 @@ document.addEventListener('click',async e=>{const r=e.target.closest&&e.target.c
  else if(a==='save'){const id=b.dataset.id,ta=document.querySelector(`[data-wnote="${CSS.escape(id)}"]`);b.disabled=true;
   try{const res=await api('study.note',{id,note:ta.value});const x=WR.list.find(y=>y.id===id);if(x)x.note=res.note;b.textContent='已儲存 ✓'}catch(x){alert('存不起來：'+x.message);b.disabled=false}}});
 document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.w==='hide'){wHide=e.target.checked;wOpen={};render()}});
-function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&!P&&AUTH.signedIn())loadProg();if(tab==='plan'&&!PL&&AUTH.signedIn())loadPlan();if(tab==='bank'&&!BI&&AUTH.signedIn())loadBank();if(tab==='wrong'&&!WR&&AUTH.signedIn())loadWrong()}
+// ---------- AI 讀書室（NotebookLM 筆記本連結）----------
+// 資料鍵 study/notebooks {ts, list:[{id,title,tag,desc,url,ts,del}]}：只存筆記本的名稱、說明與分享連結，筆記本內容在 NotebookLM（Google）那邊。
+// 同步資料任何人都讀得到，所以只收 NotebookLM 網址、擋病歷號樣式的數字；刪除留墓碑（del）讓兩台同時改不會把刪掉的救回來。
+/* ==NB== */
+const NB_HOSTS=['notebooklm.google.com','notebooklm.google'];
+function nbUrl(u){try{const x=new URL(String(u||'').trim());return x.protocol==='https:'&&NB_HOSTS.indexOf(x.hostname)>=0?x.href:''}catch(e){return ''}}
+function nbBad(s){s=String(s||'');return /\d{7,}/.test(s.replace(/[\s-]/g,''))?'不能有 7 位以上的數字（可能是病歷號）':/病歷號|床號|病人姓名/.test(s)?'不能寫病人資料':''}
+function nbMerge(a,b){const m={};[].concat((a&&a.list)||[],(b&&b.list)||[]).forEach(x=>{if(x&&x.id&&(!m[x.id]||(x.ts||0)>=(m[x.id].ts||0)))m[x.id]=Object.assign({},m[x.id],x)});
+ const cut=Date.now()-180*864e5;return{ts:Date.now(),list:Object.values(m).filter(x=>!x.del||(x.ts||0)>cut).sort((x,y)=>(x.ord||0)-(y.ord||0)||(x.ts||0)-(y.ts||0))}}
+/* ==NB end== */
+const NB_KEY='study/notebooks';
+const NB_IDEAS=[['泌尿腫瘤','EAU／NCCN','前列腺癌、膀胱癌、腎臟癌、UTUC 指引'],['結石與內視鏡','PCNL／RIRS','結石處置、軟式輸尿管鏡、雷射參數'],['排尿功能與男性學','BPH／LUTS','攝護腺肥大、尿動力學、尿失禁、性功能'],['專科考試','Campbell-Walsh','教科書章節重點、歷屆考點（題目本身不要放公開筆記本）']];
+let NB=null,nbErr='',nbEdit=null,nbBusy=false;
+async function nbGet(){const r=await fetch(SYNC_URL+'?key='+encodeURIComponent(NB_KEY));const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');return j.value||{list:[]}}
+async function loadNb(){nbErr='';try{NB=await nbGet()}catch(e){nbErr=e.message;NB=null}render()}
+async function nbSave(chg){nbBusy=true;render();
+ try{const cur=await nbGet(),v=nbMerge(cur,{list:[chg]});
+  const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({key:NB_KEY,value:v}))});
+  const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');NB=v;nbEdit=null}catch(e){alert('存不起來：'+e.message)}nbBusy=false;render()}
+function nbCard(n){return `<div class="card"><div class="qmeta"><span>${n.tag?`<span class="tag">${esc(n.tag)}</span>`:''}</span>${AUTH.signedIn()?`<span><button class="btn ghost small" data-nb="edit" data-id="${esc(n.id)}">✏️ 修改</button></span>`:''}</div>
+ <h2>${esc(n.title)}</h2>${n.desc?`<p class="muted" style="margin:0 0 8px">${esc(n.desc)}</p>`:''}<a class="btn small" style="display:inline-block;text-decoration:none" href="${esc(nbUrl(n.url))}" target="_blank" rel="noopener">開啟筆記本 ↗</a></div>`}
+function nbForm(){const n=nbEdit||{};return `<div class="card"><h2>${n.id?'修改筆記本':'＋ 新增筆記本'}</h2>
+ <p><label>名稱<br><input id="nbt" style="width:100%" maxlength="40" value="${esc(n.title||'')}" placeholder="例：泌尿腫瘤指引"></label></p>
+ <p><label>標籤（選填）<br><input id="nbg" style="width:100%" maxlength="20" value="${esc(n.tag||'')}" placeholder="例：EAU／NCCN"></label></p>
+ <p><label>說明（選填）<br><input id="nbd" style="width:100%" maxlength="120" value="${esc(n.desc||'')}" placeholder="放了哪些來源、適合問什麼"></label></p>
+ <p><label>分享連結<br><input id="nbu" style="width:100%" value="${esc(n.url||'')}" placeholder="從 NotebookLM「分享」複製的連結"></label></p>
+ <label class="chk" style="cursor:pointer"><input type="checkbox" id="nbok"> 這個筆記本只放公開指引、教科書筆記、去識別化教材，<b>沒有任何病人資料</b></label>
+ <div class="row"><button class="btn" data-nb="save" ${nbBusy?'disabled':''}>${nbBusy?'儲存中…':'儲存'}</button><button class="btn ghost" data-nb="cancel">取消</button>${n.id?'<button class="btn ghost" data-nb="del" style="margin-left:auto">刪除</button>':''}</div></div>`}
+function nbView(){
+ if(nbErr)return `<div class="card"><p class="warn">讀不到：${esc(nbErr)}</p><button class="btn ghost" data-nb="reload">重新載入</button></div>`;
+ if(!NB)return '<p class="muted">載入中…</p>';
+ const L=(NB.list||[]).filter(x=>!x.del&&nbUrl(x.url));
+ return `<div class="card"><h2>🤖 AI 讀書室（NotebookLM）</h2><p style="margin:0 0 6px">科內共用的 NotebookLM 筆記本：針對上傳的指引、教科書筆記問問題（回答附出處），也能一鍵做語音摘要（通勤聽）、心智圖、測驗。</p>
+  <p class="warn" style="margin:0">🔒 筆記本只能放公開指引、教科書筆記、期刊與去識別化教材；有病人姓名、病歷號的個案、刀表、討論會紀錄一律不能上傳。</p></div>
+ ${nbEdit?nbForm():''}
+ ${L.length?L.map(nbCard).join(''):`<div class="card"><h2>還沒有筆記本</h2><p class="muted">建議先開這幾本（建好後按「＋ 新增筆記本」貼上分享連結）：</p>${NB_IDEAS.map(x=>`<div class="weak"><span><b>${esc(x[0])}</b> <span class="tag">${esc(x[1])}</span><br><span class="muted">${esc(x[2])}</span></span></div>`).join('')}</div>`}
+ ${!nbEdit?(AUTH.signedIn()?'<div class="row" style="margin:0 0 14px"><button class="btn" data-nb="new">＋ 新增筆記本</button></div>':'<p class="muted">登入後可以新增筆記本連結。</p>'):''}
+ <div class="card mini"><h2>怎麼建立與分享</h2>
+  <h3>1. 建立</h3><p class="muted" style="margin:0">到 notebooklm.google.com → 新增筆記本 → 上傳 PDF、貼網址或 Google 文件當來源。</p>
+  <h3>2. 分享</h3><p class="muted" style="margin:0">右上「分享」→ 加入科內同事的 Google 帳號，或設成「知道連結的人」可檢視 → 複製連結貼到這裡。注意：這頁的連結任何人都看得到。</p>
+  <h3>3. 搭配錯題本</h3><p class="muted" style="margin:0">「錯題」分頁可以匯出「NotebookLM 複習包」（.md），上傳到<b>自己的</b>筆記本，請它找出反覆搞錯的觀念、出類似題。考古題不要放進共用筆記本。</p></div>`}
+document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-nb]');if(!b)return;const a=b.dataset.nb;
+ if(a==='reload')loadNb();
+ else if(a==='new'){nbEdit={};render()}
+ else if(a==='edit'){nbEdit=Object.assign({},(NB.list||[]).find(x=>x.id===b.dataset.id));render()}
+ else if(a==='cancel'){nbEdit=null;render()}
+ else if(a==='del'){if(confirm('從讀書室移除「'+nbEdit.title+'」？（NotebookLM 上的筆記本不會被刪）'))nbSave(Object.assign({},nbEdit,{del:1,ts:Date.now()}))}
+ else if(a==='save'&&!nbBusy){const t=$('#nbt').value.trim(),g=$('#nbg').value.trim(),d=$('#nbd').value.trim(),u=nbUrl($('#nbu').value);
+  if(!t)return alert('請填名稱');if(!u)return alert('分享連結要是 NotebookLM 的網址（https://notebooklm.google.com/…）');
+  const bad=nbBad(t+' '+g+' '+d);if(bad)return alert(bad);if(!$('#nbok').checked)return alert('請先確認筆記本沒有病人資料');
+  nbSave({id:nbEdit.id||('n'+Date.now().toString(36)),title:t,tag:g,desc:d,url:u,ord:nbEdit.ord||Date.now(),ts:Date.now()})}});
+function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&!P&&AUTH.signedIn())loadProg();if(tab==='plan'&&!PL&&AUTH.signedIn())loadPlan();if(tab==='bank'&&!BI&&AUTH.signedIn())loadBank();if(tab==='wrong'&&!WR&&AUTH.signedIn())loadWrong();if(tab==='nb'&&!NB)loadNb()}
 document.addEventListener('change',e=>{if(e.target.id==='myear'){MY=e.target.value}});
 document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.target.value;if(oWarn){oWarn=''}clearTimeout(window._od);window._od=setTimeout(oSave,500)}});
 // 圖表的滑過提示
