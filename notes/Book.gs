@@ -452,6 +452,14 @@ function kindRule_(s) {
   return BOOK_KIND_RULES[s.kind] || BOOK_KIND_RULES.textbook;
 }
 
+// BOOK_DETAIL 依設定加的規則（臨床警示框、數值出處），從第 start 條往下編號
+function bookExtraRules_(start) {
+  const list = [];
+  if (CONFIG.BOOK_WARN_CALLOUT !== false) list.push(BOOK_WARN_RULE);
+  if (CONFIG.BOOK_CITE_NUMBERS !== false) list.push(BOOK_CITE_RULE);
+  return list.map((r, i) => `${start + i}. ${r}`).join('\n');
+}
+
 function runBookDetail_(job, s, task) {
   const n = s.tasks.indexOf(task) + 1;
   const kr = kindRule_(s);
@@ -466,7 +474,8 @@ function runBookDetail_(job, s, task) {
     PREV_H1: s.h1 ? `上一個 Task 的大標題（h1）是「${s.h1}」：本 Task 如果還在同一個大標題底下，第一個區塊照樣寫這個 h1（程式會自動去掉重複），接著從 h2 開始。` : '這是第一個 Task：第一個區塊是 h1。',
     STRUCTURE: kr.structure,
     KIND_RULES: kr.rules,
-    LANGUAGE: CONFIG.BOOK_LANGUAGE || '繁體中文'
+    LANGUAGE: CONFIG.BOOK_LANGUAGE || '繁體中文',
+    EXTRA_RULES: bookExtraRules_(11)
   });
   const r = callGemini_([bookPdfPart_(job), { text: prompt }], { tier: 'bulk', schema: SCHEMAS.BLOCKS, temperature: 0.3, tag: '細節萃取' });
   if (r.finishReason === 'MAX_TOKENS') {
@@ -837,14 +846,21 @@ function bookQuizOn_(s) {
   return CONFIG.BOOK_QUIZ !== false && (CONFIG.BOOK_QUIZ_KINDS || ['textbook', 'guideline']).indexOf(s.kind) >= 0;
 }
 
+// 題數：BOOK_QUIZ_COUNTS 有這個類型就用它（例如論文只出 3 題），否則用 BOOK_QUIZ_MCQ／BOOK_QUIZ_CLOZE
+function bookQuizNum_(kind, key) {
+  const c = (CONFIG.BOOK_QUIZ_COUNTS || {})[kind] || {};
+  if (c[key] != null) return c[key];
+  return key === 'mcq' ? (CONFIG.BOOK_QUIZ_MCQ || 10) : (CONFIG.BOOK_QUIZ_CLOZE || 20);
+}
+
 // 每章一次（附整份 PDF）：回傳 { blocks: 筆記區塊, cloze: 填空卡 }
 function bookQuiz_(job, s) {
   const kr = kindRule_(s);
   const r = callGemini_([bookPdfPart_(job), { text: fill_(PROMPTS.BOOK_QUIZ, {
     KIND_NAME: kr.name,
     CHAPTER: s.docTitle || s.title,
-    MCQ: CONFIG.BOOK_QUIZ_MCQ || 10,
-    CLOZE: CONFIG.BOOK_QUIZ_CLOZE || 20,
+    MCQ: bookQuizNum_(s.kind, 'mcq'),
+    CLOZE: bookQuizNum_(s.kind, 'cloze'),
     LANGUAGE: CONFIG.BOOK_LANGUAGE || '繁體中文'
   }) }], { tier: 'bulk', schema: SCHEMAS.BOOK_QUIZ, temperature: 0.3, tag: '考點卡' });
   const q = parseJsonLoose_(r.text) || {};
