@@ -39,6 +39,15 @@ function oralFromCsv(text){
  var cp=findCol(h,['要點','參考答案','答案要點','解答']),ct=findCol(h,['類別','主題','分類']),cy=findCol(h,['年份','年度']),cs=findCol(h,['出處','來源']);
  var g=function(r,i){return i>=0&&r[i]!=null?String(r[i]).trim():''};
  return{rows:rows.slice(1).map(function(r){return{q:g(r,cq),pts:g(r,cp),topic:g(r,ct),year:g(r,cy),src:g(r,cs)}}),err:''}}
+function caseFromCsv(text){
+ var rows=parseCsv(text);if(rows.length<2)return{rows:[],err:'檔案裡沒有資料（第一列要是欄位名稱）'};
+ var h=rows[0],ct=findCol(h,['標題','病例標題','題目']),ch=findCol(h,['主訴與病史','主訴','病史']);
+ var miss=[];if(ct<0)miss.push('標題');if(ch<0)miss.push('主訴與病史');
+ if(miss.length)return{rows:[],err:'缺少欄位：'+miss.join('、')+'。第一列欄位名稱請照 study/題庫格式.md'};
+ var C={topic:['類別','主題','分類'],ddx:['鑑別診斷'],work:['檢查與理由','檢查'],img:['影像／檢驗判讀','影像/檢驗判讀','影像檢驗判讀','影像判讀'],stage:['分期分級','分期'],tx:['治療選擇','治療'],comp:['併發症處理','併發症'],fu:['追蹤'],src:['出處','來源'],status:['狀態']},ix={};
+ for(var k in C)ix[k]=findCol(h,C[k]);
+ var g=function(r,i){return i>=0&&r[i]!=null?String(r[i]).trim():''};
+ return{rows:rows.slice(1).map(function(r){var o={q:g(r,ct),hx:g(r,ch)};for(var k in ix)o[k]=g(r,ix[k]);return o}),err:''}}
 var q=function(s){return /[",\n\t;]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
 function csv(rows){return '﻿'+rows.map(function(r){return r.map(q).join(',')}).join('\r\n')+'\r\n'}
 // 範本用假題目，只示範格式
@@ -48,6 +57,8 @@ function mcqTemplate(){return csv([['題目','A','B','C','D','E','答案','主�
 function oralTemplate(){return csv([['類別','題目','要點','出處','年份'],
  ['結石','（範例）病人腰痛合併發燒，影像看到輸尿管結石與水腎，你怎麼處理？','先引流（輸尿管支架或經皮腎造廔）再抗生素；感染控制後再處理結石','範例','113'],
  ['','（範例）只寫題目、不寫要點也可以','','','']])}
-var api={parseCsv:parseCsv,mcqFromCsv:mcqFromCsv,oralFromCsv:oralFromCsv,mcqTemplate:mcqTemplate,oralTemplate:oralTemplate};
+function caseTemplate(){return csv([['類別','標題','主訴與病史','鑑別診斷','檢查與理由','影像／檢驗判讀','分期分級','治療選擇','併發症處理','追蹤','出處','狀態'],
+ ['男性學（含生殖）','（範例）青少年突發陰囊疼痛','16 歲男性，突發左陰囊劇痛 3 小時，無發燒。','睪丸扭轉；副睪炎；睪丸附屬物扭轉','陰囊超音波都卜勒；不要為了等檢查延誤手術','左睪丸血流消失','','緊急手術探查，扭轉解開後固定雙側睪丸','睪丸壞死、對側睪丸固定','術後追蹤睪丸大小與生育','範例／回憶錄 113','已審']])}
+var api={caseFromCsv:caseFromCsv,caseTemplate:caseTemplate,parseCsv:parseCsv,mcqFromCsv:mcqFromCsv,oralFromCsv:oralFromCsv,mcqTemplate:mcqTemplate,oralTemplate:oralTemplate};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.BANK=api;
 })(typeof window!=='undefined'?window:this);

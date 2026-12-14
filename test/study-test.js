@@ -634,4 +634,113 @@ t('個人題庫：一次上傳超過上限擋下、空的擋下', () => {
   assert.throws(() => E.api('me', 'upload', { kind: 'mcq', rows: new Array(1501).fill({ q: 'x' }) }), /最多上傳/);
 });
 
+// ---------- 口試：病例庫、正式格式、公用／私人 ----------
+const CASE = { q: '假病例：陰囊急性疼痛的年輕男性', topic: '男性學（含生殖）', hx: '16 歲男性，突發左陰囊劇痛 3 小時。無發燒。', ddx: '睪丸扭轉；副睪炎\n睪丸附屬物扭轉', work: '陰囊超音波都卜勒\n尿液分析', img: '左睪丸血流消失', stage: '', tx: '緊急手術探查並固定', comp: '睪丸壞死；對側固定', fu: '', src: '回憶錄 113', status: '已審' };
+t('病例庫：上傳（自己的、已審／草稿）、別人看不到、依類別抽、30 天不重複', () => {
+  const E = makeEnv(); E.studySetup();
+  E.sheets['必背'].data.push(['', '假項目', '假內容', '', '']);
+  const up = E.api('me', 'upload', { kind: 'case', rows: [CASE, Object.assign({}, CASE, { q: '假病例二：草稿', status: '草稿' }), { q: '沒有病史', hx: '' }, Object.assign({}, CASE, { q: '含病歷號', hx: '病歷號 12345678' })] });
+  assert.strictEqual(up.added, 2); assert.strictEqual(up.badN, 2);
+  assert.strictEqual(E.api('me', 'cases').list.length, 2); assert.strictEqual(E.api('other', 'cases').list.length, 0);
+  assert.strictEqual(E.api('me', 'bank').cases, 2);
+  assert.strictEqual(E.api('me', 'upload', { kind: 'case', rows: [CASE] }).updated, 1, '同標題重傳＝更新');
+  const info = E.api('me', 'oralInfo');
+  assert.strictEqual(info.cases.ok, 1); assert.strictEqual(info.cases.draft, 1);
+  assert.strictEqual(info.due.length, 6, '本月必考急症都還沒練');
+  // 病例庫模式：不呼叫 AI；階段題目是固定句型，要點取自卡片
+  E.aiCall_ = () => { throw new Error('不該呼叫 AI 出題'); };
+  const r = E.api('me', 'oral', { source: 'bank', topic: '男性學（含生殖）' });
+  assert.strictEqual(r.title, '假病例：陰囊急性疼痛的年輕男性'); assert.strictEqual(r.cc, '16 歲男性，突發左陰囊劇痛 3 小時。');
+  assert.ok(/鑑別診斷/.test(r.q));
+  // 草稿不會被抽、其他類別沒有
+  assert.throws(() => E.api('me', 'oral', { source: 'bank', topic: '結石' }), /沒有符合/);
+  // 評分用假 AI：答完 5 階段寫口試分頁（含病例 id、模式），之後 30 天內不重複
+  let evals = 0; E.aiCall_ = () => ({ complete: true, followup: '', score: 8, hit: ['a'], missed: [{ point: '漏掉的', refs: ['S1'], general: false }], comment: '不錯' });
+  let out; for (let i = 0; i < 5; i++) out = E.api('me', 'oralAnswer', { oid: r.oid, text: '我的回答' + i });
+  assert.strictEqual(out.summary.total, 40);
+  assert.ok(out.summary.missed[0].src.indexOf('回憶錄 113') >= 0, '出處是卡片的出處');
+  const row = E.sheets['口試'].data[E.sheets['口試'].data.length - 1];
+  assert.ok(/^c/.test(row[7])); assert.strictEqual(row[8], '病例庫');
+  assert.throws(() => E.api('me', 'oral', { source: 'bank', topic: '男性學（含生殖）' }), /沒有符合/, '30 天內不重複');
+  E.setToday('2027-01-10');
+  assert.strictEqual(E.api('me', 'oral', { source: 'bank', topic: '男性學（含生殖）' }).title, '假病例：陰囊急性疼痛的年輕男性');
+});
+
+t('病例庫：草稿改已審、刪除只限自己的；公用病例（建立者空白）大家都能練但不能改', () => {
+  const E = makeEnv(); E.studySetup();
+  E.api('me', 'upload', { kind: 'case', rows: [Object.assign({}, CASE, { status: '草稿' })] });
+  const id = E.api('me', 'cases').list[0].id;
+  assert.throws(() => E.api('other', 'caseSet', { id, status: '已審' }), /找不到這張/);
+  E.api('me', 'caseSet', { id, status: '已審' });
+  assert.strictEqual(E.api('me', 'oralInfo').cases.ok, 1);
+  E.sheets['病例'].data.push(['pub-c1', '結石', '公用假病例', '50 歲男性腰痛。', '輸尿管結石', 'CT', '', '', '輸尿管鏡', '敗血症', '', '範本', '', '已審', '2026-12-01']);
+  assert.strictEqual(E.api('other', 'cases').list.length, 1, '別人看得到公用病例');
+  assert.strictEqual(E.api('other', 'bank').casesPublic, 1);
+  assert.throws(() => E.api('other', 'caseSet', { id: 'pub-c1', status: '刪除' }), /找不到這張/);
+  E.aiCall_ = () => { throw new Error('x'); };
+  assert.strictEqual(E.api('other', 'oral', { source: 'bank', topic: '結石' }).title, '公用假病例');
+  // 範圍：只用私人 → 別人沒有；只用公用 → 本人用不到自己的
+  assert.throws(() => E.api('other', 'oral', { source: 'bank', topic: '結石', scope: 'mine' }), /沒有符合/);
+  assert.throws(() => E.api('me', 'oral', { source: 'bank', topic: '男性學（含生殖）', scope: 'public' }), /沒有符合/);
+  assert.strictEqual(E.api('me', 'oral', { source: 'bank', topic: '男性學（含生殖）', scope: 'mine' }).title, CASE.q.replace('假病例：', '假病例：'));
+  E.api('me', 'caseSet', { id, status: '刪除' });
+  assert.strictEqual(E.api('me', 'cases').list.length, 1);
+});
+
+t('口試題：公用（擁有者空白）＋私人，範圍可選', () => {
+  const E = makeEnv(); E.studySetup();
+  E.sheets['口試題庫'].data.push(['', '結石', '公用口試題：結石合併敗血症', '先引流', '回憶錄', '112', '2026-12-01']);
+  E.api('me', 'upload', { kind: 'oral', rows: [{ q: '私人口試題：輸尿管結石', topic: '結石' }] });
+  assert.strictEqual(E.api('me', 'bank').oral, 1); assert.strictEqual(E.api('me', 'bank').oralPublic, 1);
+  assert.strictEqual(E.api('other', 'bank').oral, 0); assert.strictEqual(E.api('other', 'bank').oralPublic, 1);
+  const seen = []; E.aiCall_ = p => { seen.push(p[0].text); throw new Error('stop'); };
+  assert.throws(() => E.api('other', 'oral', { topic: '結石' }), /stop/);
+  assert.ok(/公用口試題/.test(seen[0]) && !/私人口試題/.test(seen[0]));
+  seen.length = 0; assert.throws(() => E.api('me', 'oral', { topic: '結石', scope: 'mine' }), /stop/);
+  assert.ok(/私人口試題/.test(seen[0]) && !/公用口試題/.test(seen[0]));
+  seen.length = 0; assert.throws(() => E.api('me', 'oral', { topic: '結石', scope: 'public' }), /stop/);
+  assert.ok(/公用口試題/.test(seen[0]) && !/私人口試題/.test(seen[0]));
+});
+
+t('正式格式：每站分鐘數、站數、兩位考官輪流、時間到結束（沒答的 0 分、要點全算漏掉）', () => {
+  const E = makeEnv(); E.studySetup();
+  E.api('me', 'upload', { kind: 'case', rows: [CASE] });
+  E.aiCall_ = () => { throw new Error('x'); };
+  E.sheets['設定'].data[1][6] = 12; E.sheets['設定'].data[1][7] = 2;
+  const info = E.api('me', 'oralInfo'); assert.strictEqual(info.min, 12); assert.strictEqual(info.n, 2); assert.strictEqual(info.ex, 1);
+  const r = E.api('me', 'oral', { source: 'bank', formal: true, examiners: 2, station: 0 });
+  assert.strictEqual(r.formal.min, 12); assert.strictEqual(r.formal.n, 2); assert.strictEqual(r.formal.ex, 2);
+  assert.ok(/考官甲/.test(r.examiner)); assert.ok(r.deadline > Date.now() + 11 * 60000 && r.deadline < Date.now() + 13 * 60000);
+  const prompts = []; E.aiCall_ = p => { prompts.push(p[0].text); return { complete: true, followup: '', score: 6, hit: [], missed: [{ point: '要點', refs: ['S1'], general: false }], comment: 'ok' }; };
+  E.api('me', 'oralAnswer', { oid: r.oid, text: '答一' });
+  assert.ok(/考官甲/.test(prompts[0]));
+  const end = E.api('me', 'oralEnd', { oid: r.oid });
+  assert.strictEqual(end.summary.scores.join('/'), '6/0/0/0/0'); assert.strictEqual(end.summary.timeout, true);
+  assert.ok(end.summary.missed.filter(m => m.stage === '檢查').length >= 2, '沒答的階段，要點全算漏掉');
+  const row = E.sheets['口試'].data[E.sheets['口試'].data.length - 1];
+  assert.ok(/正式 1\/2 站・兩位考官・時間到/.test(row[8]));
+  assert.throws(() => E.api('me', 'oralAnswer', { oid: r.oid, text: '再答' }), /找不到這場口試/);
+  // 逾時送出回答：直接結束
+  E.sheets['口試'].data.length = 1;
+  const r2 = E.api('me', 'oral', { source: 'bank', formal: true, station: 1 });
+  vm.runInContext('globalThis.__d=Date.now;Date.now=()=>globalThis.__d()+20*60000', E);
+  try { assert.strictEqual(E.api('me', 'oralAnswer', { oid: r2.oid, text: '太晚' }).summary.timeout, true); } finally { vm.runInContext('Date.now=globalThis.__d', E); }
+});
+
+t('必考急症：本月沒練過的優先出，練過就不再優先；AI 出題帶上急症主題；沒資料就照一般方式出', () => {
+  const E = makeEnv(); E.studySetup();
+  const due0 = E.studyEmergDue_([], 'r3@example.com', '2026-12-10').map(x => x.name);
+  assert.strictEqual(due0.length, 6);
+  const hist = [['2026-12-02 09:00:00', 'r3@example.com', '男性學（含生殖）', '睪丸扭轉的病例｜16 歲'], ['2026-11-30 09:00:00', 'r3@example.com', '外傷', '腎臟外傷']];
+  const due = E.studyEmergDue_(hist, 'r3@example.com', '2026-12-10').map(x => x.name);
+  assert.ok(due.indexOf('睪丸扭轉') < 0, '這個月練過'); assert.ok(due.indexOf('腎臟外傷') >= 0, '上個月的不算'); assert.strictEqual(due.length, 5);
+  assert.strictEqual(E.studyEmergDue_(hist, 'r1@example.com', '2026-12-10').length, 6, '別人的紀錄不算');
+  // AI 路徑：有「男性學」資料 → 出題 prompt 帶急症
+  E.sheets['必背'].data.push(['', '假項目', '假內容', '', '']);
+  E.sheets['題目'].data.push(['x1', 'mcq', '', '', '男性學（含生殖）', '假題？', JSON.stringify(['甲', '乙']), 'A', '', '', '', '2026-12-01', '啟用', '', '', '', '', '', '', '']);
+  const seen = []; E.aiCall_ = p => { seen.push(p[0].text); throw new Error('stop'); };
+  assert.throws(() => E.api('me', 'oral', {}), /stop/);
+  assert.ok(/病例的疾病必須是：睪丸扭轉/.test(seen[0]));
+});
+
 console.log(`\n全部通過（${n} 項）`);
