@@ -137,7 +137,7 @@ textarea{width:100%;min-height:110px;resize:vertical}
 <main id="main"><p class="muted">載入中…</p></main><div class="tip" id="tip" role="tooltip"></div>
 <script src="auth.js?v=1"></script>
 <script src="study-bonus.js?v=1"></script>
-<script src="study-bank.js?v=1"></script>
+<script src="study-bank.js?v=2"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
 /* 泌尿專科讀書（study.html）：說明在 study/開發說明.md，後端在 Study.gs（POST action=study.*）。
@@ -579,7 +579,12 @@ function bankView(){const g=gate();if(g&&!D)return g;
  if(!BI)return '<p class="muted">載入中…</p>';
  const sec=(k,title,fmt)=>`<div class="card"><h3 style="margin:0 0 6px">${title}</h3><p class="muted" style="margin:0 0 8px">${fmt}</p>
   <div><button class="btn ghost small" data-b2="tpl" data-k="${k}">⬇ 下載範本</button> <label class="btn small" style="display:inline-block">選擇 CSV 檔<input type="file" accept=".csv,.txt,text/csv" data-b2file="${k}" style="display:none"></label></div>
-  ${BP&&BP.kind===k?(BP.err?`<p class="warn">${esc(BP.err)}</p>`:`<p>「${esc(BP.name)}」讀到 <b>${BP.rows.length}</b> 題${k==='mcq'?`（沒有答案 ${BP.rows.filter(x=>!/^[A-E]([/、,，]?\s*(or\s*)?[A-E]){0,3}$/i.test(String(x.ans||'').trim())).length} 題會標「待查」）`:''}，沒有主題 ${BP.rows.filter(x=>!x.topic).length} 題。</p><p class="muted">第一題：${esc((BP.rows[0]||{}).q||'').slice(0,60)}</p><button class="btn" data-b2="up" ${bBusy?'disabled':''}>${bBusy?'上傳中…':'上傳（只有你看得到）'}</button>`):''}
+  ${k==='mcq'||k==='oral'?`<details style="margin-top:8px"><summary>🤖 用 NotebookLM 出題（依指引出題、附出處）</summary>
+   <p class="muted" style="margin:6px 0">1. 在<b>自己的</b> NotebookLM 筆記本（放這科的指引、論文）貼上出題指令。2. 回覆後<b>點每題的引用核對</b>，有錯的刪掉或改掉。3. 把整段回覆貼在下面 →「讀取」→ 上傳。</p>
+   <div class="row"><select id="nbpt-${k}"><option value="">不限主題</option>${TOPICS.map(t=>`<option>${esc(t)}</option>`).join('')}</select><label>題數 <input id="nbpn-${k}" type="number" min="5" max="50" value="20" style="width:4em"></label><button class="btn ghost small" data-b2="nbp" data-k="${k}">📋 複製出題指令</button></div>
+   <textarea id="nbpaste-${k}" rows="5" style="width:100%;margin-top:6px" placeholder="把 NotebookLM 的回覆（CSV 或表格）整段貼在這裡"></textarea>
+   <button class="btn small" data-b2="paste" data-k="${k}">讀取貼上的內容</button></details>`:''}
+  ${BP&&BP.kind===k?(BP.err?`<p class="warn">${esc(BP.err)}</p>`:`<p>「${esc(BP.name)}」讀到 <b>${BP.rows.length}</b> 題${k==='mcq'?`（沒有答案 ${BP.rows.filter(x=>!/^[A-E]([/、,，]?\s*(or\s*)?[A-E]){0,3}$/i.test(String(x.ans||'').trim())).length} 題會標「待查」）`:''}，沒有主題 ${BP.rows.filter(x=>!x.topic).length} 題。</p><p class="muted">第一題：${esc((BP.rows[0]||{}).q||'').slice(0,60)}</p>${BI.admin&&(k==='mcq'||k==='oral')?`<label class="chk"><input type="checkbox" id="bpub"> 放進<b>公用題庫</b>（所有住院醫師都練得到；管理員才有這個選項）</label><br>`:''}<button class="btn" data-b2="up" ${bBusy?'disabled':''}>${bBusy?'上傳中…':'上傳'}</button>`):''}
   </div>`;
  return `<div class="card"><h2>📂 我的題庫</h2>
   <p class="muted">把自己整理的筆試題、口試題傳上來練習。<b>只有你自己的帳號看得到、練得到</b>：不會出現在別人的每日練習、模考、口試，也不會算進別人的統計。公開的 GitHub 不會有這些題目。</p>
@@ -602,6 +607,10 @@ function caseList(){const L=CL||[];
 function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));a.download=name;document.body.appendChild(a);a.click();a.remove()}
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-b2]');if(!b)return;const k=b.dataset.k,a=b.dataset.b2;
  if(a==='reload')loadBank();
+ else if(a==='nbp'){const t=BANK.nblmPrompt(k,$('#nbpn-'+k).value,$('#nbpt-'+k).value);
+  try{await navigator.clipboard.writeText(t);alert('已複製出題指令，到 NotebookLM 貼上')}catch(x){prompt('複製這段指令到 NotebookLM：',t)}}
+ else if(a==='paste'){const txt=BANK.pasteToCsv($('#nbpaste-'+k).value);const r=k==='mcq'?BANK.mcqFromCsv(txt):BANK.oralFromCsv(txt);
+  r.rows.forEach(x=>{if(!x.src)x.src='NotebookLM'});BP={kind:k,name:'NotebookLM 貼上的內容',nb:1,rows:r.rows,err:r.err};bMsg='';render()}
  else if(a==='tpl')dl({mcq:'筆試題範本.csv',oral:'口試題範本.csv',case:'口試病例範本.csv',img:'影像題範本.csv'}[k],{mcq:BANK.mcqTemplate,oral:BANK.oralTemplate,case:BANK.caseTemplate,img:BANK.imgTemplate}[k]());
  else if(a==='cls'&&!bBusy){bBusy=true;bMsg='';render();let n=0;
   try{for(let k2=0;k2<40;k2++){const r=await api('study.classify',{});n+=r.done;BI.noTopic=r.left;bMsg=`已補 ${n} 題主題${r.left?`，還剩 ${r.left} 題…`:''}`;render();if(!r.left||!r.done)break}
@@ -609,9 +618,10 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
  else if(a==='cs'){try{await api('study.caseSet',{id:b.dataset.id,status:b.dataset.st});CL=(await api('study.cases')).list;BI=await api('study.bank')}catch(x){alert('改不了：'+x.message)}render()}
  else if(a==='cgen'&&!bBusy){bBusy=true;bMsg='';render();try{const r=await api('study.caseGen',{topic:$('#cgtopic').value});bMsg='已產生草稿「'+esc(r.title)+'」，請核對後改成已審。';CL=(await api('study.cases')).list;BI=await api('study.bank')}catch(x){alert('產生失敗：'+x.message)}bBusy=false;render()}
  else if(a==='del'){if(!confirm('刪除你上傳的所有'+({mcq:'筆試題',oral:'口試題',case:'病例',img:'影像'}[k])+'？公用的不受影響。'))return;try{const r=await api('study.bankDelete',{kind:k});bMsg='已刪除 '+(r.mcq+r.oral+r.cases+r.imgs)+' 筆';BI=await api('study.bank');CL=(await api('study.cases')).list;D=null;P=null;if(AUTH.signedIn())load()}catch(x){alert('刪不掉：'+x.message)}render()}
- else if(a==='up'&&BP&&!BP.err&&!bBusy){bBusy=true;bMsg='';render();let add=0,upd=0,rev=0,bad=0,notes=[];
-  try{for(let i=0;i<BP.rows.length;i+=500){const r=await api('study.upload',{kind:BP.kind,rows:BP.rows.slice(i,i+500)});add+=r.added;upd+=r.updated;rev+=r.review;bad+=r.badN;r.bad.forEach(x=>{if(notes.length<8)notes.push(`第 ${i+x.no} 列：${x.why}`)})}
-   bMsg=`上傳完成：新增 ${add}、更新 ${upd}${rev?`、待查 ${rev}（沒有答案）`:''}${bad?`、擋下 ${bad}`:''}。${notes.length?'<br>'+notes.map(esc).join('<br>'):''}`;BP=null;BI=await api('study.bank');CL=(await api('study.cases')).list;D=null;P=null;if(AUTH.signedIn())load()}
+ else if(a==='up'&&BP&&!BP.err&&!bBusy){if(BP.nb&&!confirm('NotebookLM 出的題目：每題的引用都點過、確認答案和出處無誤了嗎？'))return;bBusy=true;bMsg='';render();let add=0,upd=0,rev=0,bad=0,notes=[];
+  const pub=!!($('#bpub')&&$('#bpub').checked);
+  try{for(let i=0;i<BP.rows.length;i+=500){const r=await api('study.upload',{kind:BP.kind,rows:BP.rows.slice(i,i+500),public:pub});add+=r.added;upd+=r.updated;rev+=r.review;bad+=r.badN;r.bad.forEach(x=>{if(notes.length<8)notes.push(`第 ${i+x.no} 列：${x.why}`)})}
+   bMsg=`${pub?'已放進公用題庫。':''}上傳完成：新增 ${add}、更新 ${upd}${rev?`、待查 ${rev}（沒有答案）`:''}${bad?`、擋下 ${bad}`:''}。${notes.length?'<br>'+notes.map(esc).join('<br>'):''}`;BP=null;BI=await api('study.bank');CL=(await api('study.cases')).list;D=null;P=null;if(AUTH.signedIn())load()}
   catch(x){bMsg='';alert('上傳失敗：'+x.message)}bBusy=false;render()}});
 document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.b2file;if(!k)return;const f=e.target.files[0];if(!f)return;
  const rd=new FileReader();rd.onload=()=>{const r=k==='mcq'?BANK.mcqFromCsv(String(rd.result)):k==='case'?BANK.caseFromCsv(String(rd.result)):k==='img'?BANK.imgFromCsv(String(rd.result)):BANK.oralFromCsv(String(rd.result));BP={kind:k,name:f.name,rows:r.rows,err:r.err};bMsg='';render()};rd.readAsText(f,'utf-8')});
