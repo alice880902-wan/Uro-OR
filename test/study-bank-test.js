@@ -24,4 +24,8 @@ t('病例：欄位別名、必填、範本讀得回來', () => {
   assert.strictEqual(r.rows[0].q,'（範例）青少年突發陰囊疼痛');assert.strictEqual(r.rows[0].img,'左睪丸血流消失');assert.strictEqual(r.rows[0].status,'已審');
   assert.ok(/缺少欄位：主訴與病史/.test(B.caseFromCsv('標題\n甲').err));
 });
+t('影像：欄位別名、必填、範本讀得回來', () => {
+  const r=B.imgFromCsv(B.imgTemplate());assert.strictEqual(r.err,'');assert.strictEqual(r.rows.length,1);assert.strictEqual(r.rows[0].kind,'CT');assert.ok(r.rows[0].url.startsWith('https://'));
+  assert.ok(/缺少欄位：答案/.test(B.imgFromCsv('圖片連結\nhttps://a.b/c.png').err));
+});
 console.log('\n全部通過（'+n+' 項）');
