@@ -460,9 +460,11 @@ function studySS_() {
 }
 
 // 缺少的分頁與標題列補上；章節分頁是空的就依 Campbell 目錄建好；設定分頁放預設值（6 小時檢查一次）
+// 快取鍵含分頁結構的長度：程式新增分頁或欄位後，自動更新上線就會馬上補，不用等 6 小時或手動執行 studySetup
+function studyOkKey_(id) { return 'study:ok:' + id + ':' + JSON.stringify(STUDY_TABS).length; }
 function studyEnsure_(ss) {
   const C = CacheService.getScriptCache();
-  if (C.get('study:ok:' + ss.getId())) return;
+  if (C.get(studyOkKey_(ss.getId()))) return;
   Object.keys(STUDY_TABS).forEach(t => {
     const H = STUDY_TABS[t];
     const sh = ss.getSheetByName(t) || ss.insertSheet(t);
@@ -485,7 +487,7 @@ function studyEnsure_(ss) {
       sh.getRange(2, 1, 1, H.length).setValues([[D.examDate, D.daily, D.newMax, D.mockN, D.mockSec, D.weights, D.oralMin, D.oralN, D.oralEx, D.cardNew]]);
     }
   });
-  C.put('study:ok:' + ss.getId(), '1', 21600);
+  C.put(studyOkKey_(ss.getId()), '1', 21600);
 }
 
 function studyTab_(ss, t) {
@@ -689,7 +691,7 @@ function studyAnki_(email, b) {
 
 // 在編輯器手動執行：建立分頁、標題列、章節目錄（第一次設定用）
 function studySetup() {
-  CacheService.getScriptCache().remove('study:ok:' + PropertiesService.getScriptProperties().getProperty('STUDY_SHEET_ID'));
+  CacheService.getScriptCache().remove(studyOkKey_(PropertiesService.getScriptProperties().getProperty('STUDY_SHEET_ID')));
   const ss = studySS_();
   Logger.log('題庫試算表已就緒：' + ss.getName() + '（' + Object.keys(STUDY_TABS).join('、') + '）');
 }
