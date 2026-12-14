@@ -55,6 +55,15 @@ const CONFIG = {
   //   前綴_ROUTE_VS／_ROUTE_JOURNAL／_ROUTE_BOOK／_ROUTE_SEVEN＝資料庫 ID（建一筆）或頁面 ID（在底下建子頁面）
   //   例：NOTION_DEPT_ROUTE_VS＝科內「VS lecture」資料庫。課程類型＝上傳時選的 > 標題／檔名關鍵字 > AI 判斷
   //   選單欄位（例如 VS lecture 的「VS」「類別」）只填既有選項；分類用 TAG_ALIASES 對應
+  // 預設的子頁面位置（指令碼屬性有設就以指令碼屬性為準；指令碼屬性填 off 可以關掉某一項）
+  NOTION_ROUTES: {
+    dept: {
+      vs: '215297bd59bd8034bc3ef8687dd6112c',        // 科內「VS lecture」資料庫（主題、Date、VS、類別）
+      journal: '2c0297bd59bd80148a3fe4366237cdcf',   // 科內「Journal reading」頁的「Journal」資料庫
+      book: '215297bd59bd80dc97e5fa8130e5b5bf',      // 科內「Book reading」頁「其他報告檔案」資料庫
+      seven: '208297bd59bd80b499e1e635e06cea08'      // 科內「七院聯合討論會」頁面（底下建子頁面）
+    }
+  },
   TAG_ALIASES: {
     '排尿障礙與婦女泌尿': ['功能泌尿', '功能性泌尿學', '排尿障礙'],
     '小兒泌尿': ['小兒'],

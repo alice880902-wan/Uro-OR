@@ -1734,3 +1734,20 @@ function matchOption_(value, options, aliases) {
   }
   return options.find(o => { const n = norm(o); return n.length >= 2 && (v.indexOf(n) >= 0 || n.indexOf(v) >= 0); }) || '';
 }
+
+// 管理者自己加的分類：關鍵字（逗號、頓號、換行分隔）出現在標題或檔名就算；types＝[{ key, words }]
+function lectureTypeFromWords_(t, types) {
+  const s = String(t || '').toLowerCase();
+  for (const x of types || []) {
+    const ws = String(x.words || '').split(/[,，、;；\n]/).map(w => w.trim().toLowerCase()).filter(w => w.length >= 2);
+    if (ws.some(w => s.indexOf(w) >= 0)) return x.key;
+  }
+  return '';
+}
+
+// Notion 連結 → 頁面／資料庫 ID（32 碼）；網址的 ?v=… 是檢視的 ID，不要
+function notionIdFromLink_(s) {
+  const path = String(s || '').trim().split('?')[0].split('#')[0].replace(/-/g, '');
+  const all = path.match(/[0-9a-f]{32}/gi);
+  return all ? all[all.length - 1].toLowerCase() : '';
+}

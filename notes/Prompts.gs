@@ -81,7 +81,7 @@ const PROMPTS = {
    - title：精準簡潔的臨床或學術標題（25 字以內，不含 # 或 Markdown 符號）。
    - speaker：主講者姓名或職稱（例如「黃冠華醫師」「Prof. Smith」）；沒提到填 ""。
    - tags：嚴格只從指定分類清單挑 1～2 個。
-   - lecture_type：課程類型。vs＝VS lecture（主治醫師授課、科內教學課程）；journal＝Journal reading（期刊論文導讀）；book＝Book reading（讀書會、教科書或 AUA update 導讀）；seven＝七院聯合討論會；other＝其他（學會演講、研討會、院際會議等）。看主持人開場、標題與內容判斷，不確定就填 other。
+   - lecture_type：課程類型，只能填下面其中一個代碼：{{LECTURE_TYPES}}。看主持人開場、標題與內容判斷，不確定就填 other。
    - tasks：依臨床邏輯與長度平衡拆成「分次總結任務 (Task Blocks)」，每個 Task 填 title（章節標題）與 from_seg／to_seg。每個 Task 約 15～20 分鐘（約 {{TASK_SEGS}} 段）；單一主題太長時拆成「Part 1」「Part 2」。Task 依序接起來要剛好涵蓋這個 session 的全部段落。
 4. 錄音邊界：
    - 錄音尾端錄到「主持人介紹下一位講者」但還沒進入下一場正題，不要把下一位講者填成本場 speaker；把那幾段放在最後一個 Task，title 標「片尾：下一場講者介紹」。
@@ -326,7 +326,7 @@ const SCHEMAS = {
             tags: { type: 'ARRAY', items: { type: 'STRING' } },
             from_seg: { type: 'INTEGER' },
             to_seg: { type: 'INTEGER' },
-            lecture_type: { type: 'STRING', enum: ['vs', 'journal', 'book', 'seven', 'other'] },
+            lecture_type: { type: 'STRING', enum: ['other'] },   // 實際的選項由 sessionsSchema_() 依分類設定填入
             tasks: {
               type: 'ARRAY',
               items: {

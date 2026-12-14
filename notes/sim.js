@@ -523,7 +523,28 @@ if (opt.api) {
   assert.ok(typeof ctx.doGet({ parameter: {} }).text === 'string', 'doGet 只回純文字，不回 HtmlService 網頁');
   fail({ op: 'status' }, /auth/, '沒登入');
   fail({ op: 'status', sess: 'bad' }, /auth/, '登入憑證無效');
-  assert.deepStrictEqual(post({ op: 'whoami', sess: 'guest' }).value, { email: 'someone@gmail.com', staff: false, admin: false, owner: 'owner@example.com' });
+  const wg = post({ op: 'whoami', sess: 'guest' }).value;
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(wg.types)).map(x => x.name), ['VS lecture', 'Journal reading', 'Book reading', '七院聯合討論會'], '上傳選單：預設的筆記分類');
+  delete wg.types;
+  assert.deepStrictEqual(wg, { email: 'someone@gmail.com', staff: false, admin: false, owner: 'owner@example.com' });
+  // 筆記分類：只有管理員能改；新增「南區月會」（關鍵字＋Notion 連結），刪掉 Book reading
+  fail({ op: 'routes', sess: 'staff' }, /只有管理員/, '一般人不能看分類設定');
+  fail({ op: 'routes_save', sess: 'staff', types: [] }, /只有管理員/, '一般人不能改分類');
+  const rt = post({ op: 'routes', sess: 'admin' }).value;
+  assert.ok(rt.types.find(x => x.key === 'vs').ids.dept === '215297bd59bd8034bc3ef8687dd6112c' && rt.targets.length === 2, '預設：科內 VS lecture 資料庫');
+  fail({ op: 'routes_save', sess: 'admin', types: [{ name: '' }] }, /沒有名稱/, '名稱必填');
+  fail({ op: 'routes_save', sess: 'admin', types: [{ name: '南區月會', links: { dept: 'https://example.com/abc' } }] }, /看不懂/, '連結要是 Notion 的');
+  const keep = JSON.parse(JSON.stringify(rt.types)).filter(x => x.key !== 'book').map(x => ({ key: x.key, name: x.name, words: x.words, links: x.ids }));
+  const sv = post({ op: 'routes_save', sess: 'admin', types: keep.concat([{ name: '南區月會', words: '南區月會、南區聯合', links: { dept: 'https://www.notion.so/shengmin/南區月會-1234567890abcdef1234567890abcdef?v=ffffffffffffffffffffffffffffffff&pvs=4' } }]) });
+  assert.ok(sv.ok, JSON.stringify(sv));
+  const nk = sv.value.types.find(x => x.name === '南區月會');
+  assert.strictEqual(nk.ids.dept, '1234567890abcdef1234567890abcdef', '連結取資料庫 ID（不是 ?v= 檢視 ID）');
+  assert.ok(Array.isArray(sv.value.report) && sv.value.report.some(l => /南區月會/.test(l)), '存檔後馬上檢查每個位置');
+  assert.strictEqual(ctx.detectType_('20261210 南區聯合 攝護腺癌'), nk.key, '自己加的關鍵字判斷分類');
+  assert.strictEqual(ctx.detectType_('Book reading AUA update'), '', '刪掉的分類不再使用');
+  assert.ok(ctx.sessionsTypeText_().includes(nk.key + '＝南區月會') && ctx.sessionsSchema_().properties.sessions.items.properties.lecture_type.enum.includes(nk.key), 'AI 場次拆解也用新的分類清單');
+  assert.strictEqual(post({ op: 'whoami', sess: 'staff' }).value.types.length, 4, '上傳選單跟著更新');
+  delete props.NOTE_ROUTES_V1;
   fail({ op: 'upInit', sess: 'guest', name: 'a.m4a', size: 10 }, /沒有權限/, '非核可帳號不能上傳');
   fail({ op: 'upInit', sess: 'staff', name: 'virus.exe', size: 10 }, /不支援/, '只收錄音、投影片、PDF、逐字稿');
   // 上傳：錄音 9 MB（3 段）＋同一堂課的投影片

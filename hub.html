@@ -59,6 +59,7 @@ h2 small{font-weight:400;color:var(--mut);font-size:13px}h2 small a{color:var(--
 .btn.p{background:var(--scrub);color:#fff;border-color:var(--scrub)}.btn.s{min-height:32px;padding:4px 10px;font-size:13.5px}
 input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:38px}
 #nt-root input[type=radio],#nt-root input[type=checkbox]{min-height:0;vertical-align:middle;margin:0 3px 0 0}
+.nt-rt th,.nt-rt td{padding:4px 6px;text-align:left;font-size:13.5px;vertical-align:middle}.nt-rt th{color:var(--mut);font-weight:500;white-space:nowrap}
 table{width:100%;border-collapse:collapse}th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}th{font-size:13px;color:var(--mut);font-weight:500}
 tr.off td{opacity:.5}
 .dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}.dl dt{color:var(--mut)}.dl dd{margin:0}
@@ -253,6 +254,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2026.12.14-13',d:'2026-12-14',t:'📝 筆記：筆記分類可以自己新增（放到 Notion 哪個子頁面）',s:['科務入口'],i:['已經設好：VS lecture、Journal reading、Book reading、七院聯合討論會會自動放到科內 Notion 對應的子頁面','之後有新的例行會議：管理員在「📝 筆記 › 📂 筆記分類」新增一類（名稱、關鍵字、貼上 Notion 連結），上傳選單和 AI 判斷會跟著更新','控制台多一個「🔍 檢查 Notion 設定」']},
  {v:'2026.12.14-12',d:'2026-12-14',t:'📝 筆記：自動放到科內 Notion 對應的子頁面',s:['科務入口'],i:['上傳時多一個「課程類型」：VS lecture、Journal reading、Book reading、七院聯合討論會、其他','VS lecture 會直接寫進科內 Notion 的 VS lecture 資料庫（填好 VS、類別、日期），其他類型照設定放到對應頁面；不選就由標題和 AI 判斷']},
  {v:'2026.12.14-11',d:'2026-12-14',t:'專科讀書：AI 讀書室（科內共用 NotebookLM 筆記本）',s:['專科讀書'],i:['新分頁「讀書室」：把科內的 NotebookLM 筆記本（指引、教科書筆記）整理成卡片，點了直接開，可以問問題、做語音摘要、心智圖','登入後可新增筆記本連結；只收 NotebookLM 網址，存檔前要確認沒有病人資料','附建立與分享步驟，以及怎麼把錯題本匯出的複習包丟進自己的筆記本']},
  {v:'2026.12.14-10',d:'2026-12-14',t:'主畫面圖示整理成同一套',s:['交班','行事曆','讀書'],i:['交班有自己的圖示（藍色夾板），不再借用科務入口的','行事曆、讀書的圖示改成和其他網站同一種樣式（行事曆：日曆頁；讀書：書＋勾）']},
@@ -537,8 +539,10 @@ function notesPage(){const wrap=h=>`<div id="nt-root" data-k="${window.AUTH?(AUT
  ${AUTH.isAdmin()?`<section class="card" style="margin-top:14px"><h2>🛠 控制台 <small>管理員</small></h2>
   <div class="row"><button class="btn" data-nt="act" data-a="process_now">🚀 立即處理新檔</button><button class="btn" data-nt="act" data-a="reconcile_latest">🎯 統整最近上課日</button>
    <input type="date" id="nt-rdate" value="${today}"><button class="btn" data-nt="act" data-a="reconcile_date">統整這一天</button>
-   <button class="btn" data-nt="act" data-a="reset_pause">🔓 解除自動暫停</button><button class="btn" data-nt="act" data-a="update_now">⬇️ 立即更新程式</button></div>
+   <button class="btn" data-nt="act" data-a="reset_pause">🔓 解除自動暫停</button><button class="btn" data-nt="act" data-a="update_now">⬇️ 立即更新程式</button><button class="btn" data-nt="act" data-a="check_notion">🔍 檢查 Notion 設定</button></div>
   <p id="nt-amsg" class="note" style="margin-top:8px;white-space:pre-wrap"></p></section>
+ <section class="card" style="margin-top:14px"><h2>📂 筆記分類 <small>課程類型 → 放到 Notion 哪裡（管理員）</small><button class="btn s" data-nt="rt" style="margin-left:auto">✏️ 編輯</button></h2>
+  <p class="note">之後有新的例行會議（例如南區月會），在這裡新增一類：取名稱、填標題或檔名會出現的關鍵字、貼上 Notion 頁面或資料庫的連結。上傳時的「課程類型」選單和 AI 自動判斷會跟著更新。</p><div id="nt-rt"></div></section>
  <section class="card" style="margin-top:14px"><h2>🔁 重跑已處理的檔案 <small>管理員</small><button class="btn s" data-nt="rec" style="margin-left:auto">📋 載入清單</button></h2>
   <p class="note">不用去雲端硬碟搬檔案：選要重新整理的檔案。「🔁 重跑」照平常的規則（Notion 已有筆記時自動判斷補強或重做）；「♻️ 整章重做」會先把 Notion 舊內容完整備份到章節頁裡的「📦【備份】」子頁，再整章重寫。</p>
   <input id="nt-recq" placeholder="篩選檔名，例如 Chapter (15)" style="width:100%;max-width:320px;margin:4px 0 8px;display:none"><div id="nt-rec"></div></section>`:''}`)}
@@ -636,7 +640,27 @@ document.addEventListener('input',e=>{if(e.target.id==='nt-recq')ntRecRender()})
 document.addEventListener('change',e=>{const d=e.target.dataset||{};
  if(d.nt==='type'){ntToggle();ntPick=[];ntPickedRender();const br=$('#nt-br');if(br&&br.style.display!=='none')ntBrowse(br.dataset.f)}
  if(d.nt==='pick'){ntPick=ntPick.filter(x=>x.id!==d.id);if(e.target.checked)ntPick.push({id:d.id,name:d.n});ntPickedRender()}});
+/* 📂 筆記分類：課程類型 → Notion 子頁面（課程筆記 Apps Script 的 NOTE_ROUTES_V1） */
+let ntRt=null;
+function ntFillTypes(types){const sel=$('#nt-lt');if(!sel||!Array.isArray(types))return;const v=sel.value;
+ sel.innerHTML='<option value="">自動判斷</option>'+types.map(x=>`<option value="${esc(x.key)}">${esc(x.name)}</option>`).join('')+'<option value="other">其他課程／演講</option>';
+ if([...sel.options].some(o=>o.value===v))sel.value=v}
+async function ntRtLoad(){const el=$('#nt-rt');el.innerHTML='<span class="note">讀取中…</span>';try{ntRt=await ntApi('routes');ntRtDraw()}catch(x){el.innerHTML=`<span class="chip r">${esc(x.message)}</span>`}}
+function ntRtRead(){document.querySelectorAll('#nt-rt tr[data-i]').forEach(tr=>{const x=ntRt.types[+tr.dataset.i];if(!x)return;tr.querySelectorAll('input[data-f]').forEach(inp=>{const f=inp.dataset.f;if(f.startsWith('l:')){x.ids=x.ids||{};x.ids[f.slice(2)]=inp.value.trim()}else x[f]=inp.value})})}
+function ntRtDraw(report){const el=$('#nt-rt');if(!el||!ntRt)return;const T=ntRt.targets||[];
+ el.innerHTML=`<div style="overflow-x:auto"><table class="nt-rt"><thead><tr><th>名稱</th><th>關鍵字（標題或檔名出現就算）</th>${T.map(t=>`<th>${esc(t.label)}：Notion 連結</th>`).join('')}<th></th></tr></thead>
+  <tbody>${ntRt.types.map((x,i)=>`<tr data-i="${i}"><td><input data-f="name" value="${esc(x.name)}" placeholder="例：南區月會" style="width:140px"></td><td><input data-f="words" value="${esc(x.words||'')}" placeholder="例：南區月會、南區聯合" style="width:190px"></td>${T.map(t=>`<td><input data-f="l:${esc(t.key)}" value="${esc((x.ids||{})[t.key]||'')}" placeholder="空白＝放課程筆記資料庫" style="width:220px"></td>`).join('')}<td><button class="btn s" data-nt="rtdel" data-i="${i}">刪除</button></td></tr>`).join('')}</tbody></table></div>
+  <div class="row" style="margin-top:8px"><button class="btn" data-nt="rtadd">＋ 新增分類</button><button class="btn p" data-nt="rtsave">💾 儲存並檢查</button></div>
+  <p class="note">連結：在 Notion 打開那個資料庫或頁面 →「分享」→「複製連結」貼上。資料庫＝每堂課建一筆（日期、講者、分類自動填）；頁面＝在底下建子頁面。選「其他」或沒有對應分類的，照常放「上課會議記錄總表」。</p>
+  ${report?`<p class="note" style="white-space:pre-wrap;margin-top:6px">${esc(report.join('\n'))}</p>`:''}`}
+async function ntRtSave(b){ntRtRead();b.disabled=true;try{const v=await ntApi('routes_save',{types:ntRt.types.map(x=>({key:x.key,name:x.name,words:x.words,links:x.ids||{}}))});
+  ntRt.types=v.types;ntRtDraw(['✅ 已儲存。檢查結果：'].concat(v.report||[]));ntCfg=null;ntConf().then(w=>ntFillTypes(w.types)).catch(()=>{})}
+ catch(x){ntRtDraw(['❌ '+x.message])}finally{b.disabled=false}}
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-nt]');if(!b||b.tagName==='INPUT')return;const k=b.dataset.nt;
+ if(k==='rt')return ntRtLoad();
+ if(k==='rtadd'){ntRtRead();ntRt.types.push({key:'',name:'',words:'',ids:{}});return ntRtDraw()}
+ if(k==='rtdel'){ntRtRead();const x=ntRt.types[+b.dataset.i];if(x&&confirm(`刪除「${x.name||'這一類'}」？（按「儲存」才會生效；已經寫好的筆記不受影響）`)){ntRt.types.splice(+b.dataset.i,1);ntRtDraw()}return}
+ if(k==='rtsave')return ntRtSave(b);
  if(b.tagName==='A')e.preventDefault();
  if(k==='gp')return ntPicker();
  if(k==='rec'){const el=$('#nt-rec');el.innerHTML='<span class="note">讀取中…</span>';try{ntRecent=(await ntApi('recent')).files;const q=$('#nt-recq');if(q)q.style.display='';ntRecRender()}catch(x){el.innerHTML=`<span class="chip r">${esc(x.message)}</span>`}return}
@@ -658,7 +682,7 @@ function render(){const pg=page();if(pg==='ho'){location.replace('handoff.html')
  $('#tabs').innerHTML=hubTabs(pg);
  $('#inst').innerHTML=(window.AUTH?AUTH.badge('#me')+' ':'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a> '+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  if(S.loading&&!S.people&&S.err!=='nosync'){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
- if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();ntToggle();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntStatus();ntConf().then(w=>{const bb=$('#nt-brbtn');if(bb&&w.browse)bb.style.display='';const e=$('#nt-owner');if(e&&w.owner)e.insertAdjacentHTML('beforeend',` 不是你自己的檔案時，請先共用給 <b>${esc(w.owner)}</b>（檢視者即可），或設成「知道連結的人都能查看」。`)}).catch(()=>{})}return}
+ if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();ntToggle();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntStatus();ntConf().then(w=>{ntFillTypes(w.types);const bb=$('#nt-brbtn');if(bb&&w.browse)bb.style.display='';const e=$('#nt-owner');if(e&&w.owner)e.insertAdjacentHTML('beforeend',` 不是你自己的檔案時，請先共用給 <b>${esc(w.owner)}</b>（檢視者即可），或設成「知道連結的人都能查看」。`)}).catch(()=>{})}return}
  $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='me'?mePage():home()}
 
 async function savePeople(mut){saving++;render();try{const fresh=(await get('common/people'))||S.people||{people:[]};fresh.people=fresh.people||[];
