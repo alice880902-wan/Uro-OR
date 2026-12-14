@@ -847,4 +847,37 @@ t('影像判讀：連結檢查（https、不收 IP／院內）、Drive 連結轉
   assert.ok(E.sheets['影像'].data.some(r => r[0] === 'ipub'));
 });
 
+const qRow = (id, topic, ans, owner, q) => [id, 'mcq', '', '', topic, q || ('假題目 ' + id + ' -blocker 12'), JSON.stringify(['甲', '乙', '丙', '丁']), ans, '', '', '考古題 999', '2026-12-01', '啟用', '', '999', 130, '考古題', '999', '否', owner || ''];
+t('更正答案 A/C 兩個都算對；Symbol 字元轉 α、→；筆記系統的分類對到 12 類', () => {
+  const E = makeEnv(); E.studySetup();
+  assert.strictEqual(E.studyAnsNorm_('C or A', 4), 'A/C'); assert.strictEqual(E.studyAnsNorm_('Ｂ', 4), 'B'); assert.strictEqual(E.studyAnsNorm_('E', 4), ''); assert.strictEqual(E.studyAnsNorm_('送分', 5), '');
+  E.sheets['題目'].data.push(qRow('m1', '結石', 'A/C'));
+  const q = E.studyQ_(E.sheets['題目'].data[E.sheets['題目'].data.length - 1]);
+  assert.ok(E.studyUsable_(q)); assert.ok(/α-blocker 1→2/.test(q.q), q.q);
+  assert.strictEqual(E.api('me', 'answer', { id: 'm1', choice: 'C' }).correct, true);
+  assert.strictEqual(E.api('other', 'answer', { id: 'm1', choice: 'B' }).correct, false);
+  assert.strictEqual(E.studyTopic_({ topic: '排尿障礙與婦女泌尿' }, {}), '排尿功能障礙＆女性泌尿');
+  assert.strictEqual(E.studyTopic_({ topic: '腎臟移植' }, {}), '移植');
+  const sc = E.studyMockScore_([{ id: 'm1', zone: '考古題', ans: 'A/C', topic: '結石', ch: 0 }], { m1: 'A' }, {}, {});
+  assert.strictEqual(sc.ok, 1);
+});
+
+t('AI 補主題：公用題只有管理員能補、個人題只補自己的、AI 回錯的類別不寫', () => {
+  const E = makeEnv(); E.studySetup();
+  E.sheets['題目'].data.push(qRow('p1', '', 'A'), qRow('p2', '', 'B'), qRow('p3', '其他', 'B'), qRow('u1', '', 'A', 'r3@example.com'), qRow('u2', '', 'A', 'r1@example.com'));
+  const prompts = [];
+  E.aiCall_ = (c) => { prompts.push(c[0].text); return { items: [{ id: 'p1', cat: '結石' }, { id: 'p2', cat: '亂寫的' }, { id: 'u1', cat: '小兒' }, { id: 'u2', cat: '外傷' }] }; };
+  assert.strictEqual(E.api('me', 'bank').noTopic, 1, '一般人只看到自己的');
+  let r = E.api('me', 'classify', {});
+  assert.deepStrictEqual([r.done, r.left], [1, 0]);
+  assert.ok(prompts[0].indexOf('[u1]') >= 0 && prompts[0].indexOf('[p1]') < 0 && prompts[0].indexOf('[u2]') < 0);
+  const topic = id => E.sheets['題目'].data.find(x => x[0] === id)[4];
+  assert.strictEqual(topic('u1'), '小兒泌尿'); assert.strictEqual(topic('u2'), ''); assert.strictEqual(topic('p1'), '');
+  E.admin_ = e => e === 'r3@example.com';
+  assert.strictEqual(E.api('me', 'bank').noTopic, 2, '管理員多了公用題（「其他」已經對到 12 類，不算）');
+  r = E.api('me', 'classify', {});
+  assert.deepStrictEqual([r.done, r.left], [1, 1]);
+  assert.strictEqual(topic('p1'), '結石'); assert.strictEqual(topic('p2'), '');
+});
+
 console.log(`\n全部通過（${n} 項）`);

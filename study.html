@@ -185,13 +185,15 @@ function stats(){const left=D.items.filter(x=>!ans[x.id]).length;
  <div class="stat anki ${D.anki?'on':''}" data-act="anki" role="button" tabindex="0" aria-pressed="${D.anki}"><b>${D.anki?'✓':'☐'}</b><span>Anki 已完成</span></div></div>`}
 
 function optHtml(it,k,o){const a=ans[it.id],L='ABCDE'[k];let c='';
- if(a){if(L===it.ans)c='right';else if(L===a.choice)c='wrong'}
+ if(a){if(isAns(L,it.ans))c='right';else if(L===a.choice)c='wrong'}
  return `<button class="opt ${c}" data-opt="${L}" ${a?'disabled':''}><span class="k">${L}</span><span>${esc(String(o).replace(/^[A-E][.．、)）]\s*/,''))}</span></button>`}
 
 function srcHtml(it){const where=[it.ch?`Ch ${it.ch}`:'',it.pg?`p.${it.pg}`:''].filter(Boolean).join(' ');const name=[it.src,where].filter(Boolean).join('｜');
  return `<div class="src">📖 出處：${it.link?`<a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(name||'筆記')}</a>`:esc(name||'—')}${it.chName?`　${esc(it.chName)}`:''}</div>`}
 
 let expBusy='';
+// 答案可能是更正後的「A/C」（任一個都算對）
+function isAns(L,ans){return !!L&&String(ans||'').split('/').indexOf(L)>=0}
 function expHtml(it){return it.exp?`<div class="exp">${esc(it.exp)}</div>`:`<button class="btn ghost small" data-explain="${esc(it.id)}" ${expBusy?'disabled':''}>${expBusy===it.id?'產生中…':'🤖 產生解析'}</button><span class="muted"> 這題還沒有解析，AI 寫的會標「待查證」</span>`}
 async function explainItem(id){const it=(D&&D.items.find(x=>x.id===id))||(XR&&XR.review.find(x=>x.id===id));if(!it||expBusy)return;expBusy=id;render();
  try{const r=await api('study.explain',{id});it.exp=r.exp}catch(e){alert('產生失敗：'+e.message)}expBusy='';render()}
@@ -199,7 +201,7 @@ function question(){const N=D.items.length,it=D.items[cur],a=ans[it.id];
  return `<div class="card" id="qcard"><div class="qmeta"><span>第 ${cur+1} / ${N} 題　${it.isNew?'<span class="tag">新題</span>':`<span class="tag">複習・盒 ${it.box}</span>`}${it.seen&&it.seen.length?` <span class="tag">考古題 ${it.seen.slice(-3).join('、')}${it.seen.length>1?`（${it.seen.length} 次）`:''}</span>`:''}</span><span>${esc(it.topic)}${it.ch?`・Ch ${it.ch}`:''}</span></div>
  <div class="bar"><i style="width:${Math.round(Object.keys(ans).length/N*100)}%"></i></div>
  <div class="qtext">${esc(it.q)}</div>${it.opts.map((o,k)=>optHtml(it,k,o)).join('')}
- ${a?`<div class="verdict ${a.ok?'ok':'no'}">${a.ok?'✓ 答對了':'✗ 答錯了，正確答案 '+esc(it.ans)}</div>${expHtml(it)}${srcHtml(it)}
+ ${a?`<div class="verdict ${a.ok?'ok':'no'}">${a.ok?'✓ 答對了':'✗ 答錯了，正確答案 '+esc(String(it.ans).split('/').join(' 或 '))+(/\//.test(it.ans)?'（更正後皆給分）':'')}</div>${expHtml(it)}${srcHtml(it)}
  <div class="row"><button class="btn" data-act="next">${cur+1<N?'下一題 →':'看今天的結果'}</button>${flagged[it.id]?'<span class="muted">已標記待查，會人工核對</span>':'<button class="btn ghost small" data-act="flag">⚠️ 這題有問題</button>'}</div>`:'<p class="muted" style="margin:8px 0 0">按選項作答（鍵盤 1–5 或 A–E）</p>'}</div>`}
 
 function summary(){const L=Object.values(ans),ok=L.filter(x=>x.ok).length;
@@ -356,7 +358,7 @@ function mockResult(){const R=XR,mm=Math.floor(R.used/60),ss=R.used%60;const L=R
  <div class="card"><h2>各類得分</h2><table class="chl"><tr><th>類別</th><th>答對</th><th>正確率</th></tr>${R.topics.map(t=>`<tr><td>${esc(t.topic)}</td><td class="n">${t.ok}/${t.n}</td><td class="n ${t.score<60?'low':''}">${t.score}%</td></tr>`).join('')}</table></div>
  <div class="card"><h2>逐題檢討</h2><label class="chip"><input type="checkbox" data-act="monlywrong" ${xOnlyWrong?'checked':''}> 只看答錯或沒答（${R.n-R.ok} 題）</label>
  ${L.map(x=>{const i=R.review.indexOf(x);return `<div class="rv"><div class="qmeta"><span>第 ${i+1} 題　<span class="tag">${esc(x.topic)}</span>${x.zone==='考古題'?' <span class="tag">考古題區</span>':''}</span><span class="${x.correct?'':'low'}">${x.correct?'✓ 答對':x.choice?`✗ 你選 ${esc(x.choice)}`:'— 未作答'}${x.conf?`（${{sure:'確定',two:'刪去 2 個',guess:'猜'}[x.conf]}）`:''}</span></div>
- <div class="qtext">${esc(x.q)}</div>${x.opts.map((o,k)=>{const Lt='ABCDE'[k];return `<div class="opt ${Lt===x.ans?'right':Lt===x.choice?'wrong':''}" style="cursor:default"><span class="k">${Lt}</span><span>${esc(String(o).replace(/^[A-E][.．、)）]\s*/,''))}</span></div>`}).join('')}
+ <div class="qtext">${esc(x.q)}</div>${x.opts.map((o,k)=>{const Lt='ABCDE'[k];return `<div class="opt ${isAns(Lt,x.ans)?'right':Lt===x.choice?'wrong':''}" style="cursor:default"><span class="k">${Lt}</span><span>${esc(String(o).replace(/^[A-E][.．、)）]\s*/,''))}</span></div>`}).join('')}
  ${expHtml(x)}${srcHtml(x)}</div>`}).join('')||'<p class="muted">全部答對 🎉</p>'}</div>`}
 function mockView(){const g=gate();if(g&&!D)return g;if(XR)return mockResult();if(X)return mockRun();return mockSetup()}
 function mPick(L){if(!X)return;const q=X.items[X.cur];if('ABCDE'.indexOf(L)>=q.opts.length)return;X.ans[q.id]=X.ans[q.id]===L?undefined:L;if(!X.ans[q.id]){delete X.ans[q.id];if(X.conf)delete X.conf[q.id]}mSave();render()}
@@ -460,7 +462,7 @@ function oralView(){const g=gate();if(g&&!D)return g;if(OS)return oralResult();i
 
 function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():tab==='plan'?planView():tab==='bonus'?bonusView():tab==='bank'?bankView():tab==='img'?imgView():oralView()}
 
-function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=L===it.ans,sec=Math.round((Date.now()-t0)/1000);
+function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=isAns(L,it.ans),sec=Math.round((Date.now()-t0)/1000);
  ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();render();
  const body={id:it.id,choice:L,sec,mode:'每日'};
  api('study.answer',body).catch(e=>{if(e.message==='auth')return;qSet(qGet().concat([body]))})}
@@ -576,11 +578,12 @@ function bankView(){const g=gate();if(g&&!D)return g;
  if(!BI)return '<p class="muted">載入中…</p>';
  const sec=(k,title,fmt)=>`<div class="card"><h3 style="margin:0 0 6px">${title}</h3><p class="muted" style="margin:0 0 8px">${fmt}</p>
   <div><button class="btn ghost small" data-b2="tpl" data-k="${k}">⬇ 下載範本</button> <label class="btn small" style="display:inline-block">選擇 CSV 檔<input type="file" accept=".csv,.txt,text/csv" data-b2file="${k}" style="display:none"></label></div>
-  ${BP&&BP.kind===k?(BP.err?`<p class="warn">${esc(BP.err)}</p>`:`<p>「${esc(BP.name)}」讀到 <b>${BP.rows.length}</b> 題${k==='mcq'?`（沒有答案 ${BP.rows.filter(x=>!/^[A-E]$/.test(x.ans)).length} 題會標「待查」）`:''}，沒有主題 ${BP.rows.filter(x=>!x.topic).length} 題。</p><p class="muted">第一題：${esc((BP.rows[0]||{}).q||'').slice(0,60)}</p><button class="btn" data-b2="up" ${bBusy?'disabled':''}>${bBusy?'上傳中…':'上傳（只有你看得到）'}</button>`):''}
+  ${BP&&BP.kind===k?(BP.err?`<p class="warn">${esc(BP.err)}</p>`:`<p>「${esc(BP.name)}」讀到 <b>${BP.rows.length}</b> 題${k==='mcq'?`（沒有答案 ${BP.rows.filter(x=>!/^[A-E]([/、,，]?\s*(or\s*)?[A-E]){0,3}$/i.test(String(x.ans||'').trim())).length} 題會標「待查」）`:''}，沒有主題 ${BP.rows.filter(x=>!x.topic).length} 題。</p><p class="muted">第一題：${esc((BP.rows[0]||{}).q||'').slice(0,60)}</p><button class="btn" data-b2="up" ${bBusy?'disabled':''}>${bBusy?'上傳中…':'上傳（只有你看得到）'}</button>`):''}
   </div>`;
  return `<div class="card"><h2>📂 我的題庫</h2>
   <p class="muted">把自己整理的筆試題、口試題傳上來練習。<b>只有你自己的帳號看得到、練得到</b>：不會出現在別人的每日練習、模考、口試，也不會算進別人的統計。公開的 GitHub 不會有這些題目。</p>
   <p>目前：筆試 <b>${BI.mcq}</b> 題（可出題 ${BI.usable}${BI.review?`、待查 ${BI.review}`:''}）<br>口試題：私人 <b>${BI.oral}</b>｜公用 ${BI.oralPublic}　病例：私人 <b>${BI.cases}</b>｜公用 ${BI.casesPublic}　影像：私人 <b>${BI.imgs}</b>｜公用 ${BI.imgsPublic}　（上限 ${BI.max} 題）${BI.years.length?`<br><span class="muted">年度：${BI.years.map(y=>y.year+'年 '+y.n).join('、')}</span>`:''}</p>
+  ${BI.noTopic?`<p class="warn">有 <b>${BI.noTopic}</b> 題沒有主題（考卷第 121～150 題、筆記系統的題目常這樣），統計會全算到「手術及併發症」。<button class="btn small" data-b2="cls" ${bBusy?'disabled':''}>${bBusy?'分類中…':'🤖 AI 補主題'}</button></p>`:''}
   ${bMsg?`<p class="ok">${bMsg}</p>`:''}</div>
  ${sec('mcq','筆試題（選擇題）','CSV 第一列是欄位名稱：<b>題目、A、B、C、D、E、答案</b>（必填），主題、年度、題號、解析、來源（選填）。主題寫學會 12 類之一；題號大於 120 會當成考古題區。同一題再傳一次是更新，不會重複。')}
  ${sec('oral','口試題','CSV 第一列是欄位名稱：<b>題目</b>（必填），類別、要點、出處、年份（選填）。口試模擬時，這些題會當成「考官曾經問過」的題目，AI 出病例與追問會參考。')}
@@ -599,6 +602,9 @@ function dl(name,text){const a=document.createElement('a');a.href=URL.createObje
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-b2]');if(!b)return;const k=b.dataset.k,a=b.dataset.b2;
  if(a==='reload')loadBank();
  else if(a==='tpl')dl({mcq:'筆試題範本.csv',oral:'口試題範本.csv',case:'口試病例範本.csv',img:'影像題範本.csv'}[k],{mcq:BANK.mcqTemplate,oral:BANK.oralTemplate,case:BANK.caseTemplate,img:BANK.imgTemplate}[k]());
+ else if(a==='cls'&&!bBusy){bBusy=true;bMsg='';render();let n=0;
+  try{for(let k2=0;k2<40;k2++){const r=await api('study.classify',{});n+=r.done;BI.noTopic=r.left;bMsg=`已補 ${n} 題主題${r.left?`，還剩 ${r.left} 題…`:''}`;render();if(!r.left||!r.done)break}
+   BI=await api('study.bank');D=null;P=null;if(AUTH.signedIn())load()}catch(x){alert('分類失敗：'+x.message)}bBusy=false;render()}
  else if(a==='cs'){try{await api('study.caseSet',{id:b.dataset.id,status:b.dataset.st});CL=(await api('study.cases')).list;BI=await api('study.bank')}catch(x){alert('改不了：'+x.message)}render()}
  else if(a==='cgen'&&!bBusy){bBusy=true;bMsg='';render();try{const r=await api('study.caseGen',{topic:$('#cgtopic').value});bMsg='已產生草稿「'+esc(r.title)+'」，請核對後改成已審。';CL=(await api('study.cases')).list;BI=await api('study.bank')}catch(x){alert('產生失敗：'+x.message)}bBusy=false;render()}
  else if(a==='del'){if(!confirm('刪除你上傳的所有'+({mcq:'筆試題',oral:'口試題',case:'病例',img:'影像'}[k])+'？公用的不受影響。'))return;try{const r=await api('study.bankDelete',{kind:k});bMsg='已刪除 '+(r.mcq+r.oral+r.cases+r.imgs)+' 筆';BI=await api('study.bank');CL=(await api('study.cases')).list;D=null;P=null;if(AUTH.signedIn())load()}catch(x){alert('刪不掉：'+x.message)}render()}
