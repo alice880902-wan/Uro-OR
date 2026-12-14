@@ -144,7 +144,7 @@ textarea{width:100%;min-height:110px;resize:vertical}
 const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const TABS=[['today','今日'],['plan','計畫'],['mock','模考'],['oral','口試'],['img','影像'],['prog','進度'],['bonus','加分'],['bank','題庫']];
+const TABS=[['today','今日'],['plan','計畫'],['mock','模考'],['oral','口試'],['img','影像'],['wrong','錯題'],['prog','進度'],['bonus','加分'],['bank','題庫']];
 const OK_='study:oral';
 const TOPICS=['結石','前列腺疾病含癌症','腎臟／輸尿管／膀胱腫瘤','腎上腺＆外生殖器腫瘤','生理解剖','排尿功能障礙＆女性泌尿','男性學（含生殖）','小兒泌尿','移植','感染','手術及併發症','外傷'];
 const MK='study:mock';
@@ -195,13 +195,13 @@ let expBusy='';
 // 答案可能是更正後的「A/C」（任一個都算對）
 function isAns(L,ans){return !!L&&String(ans||'').split('/').indexOf(L)>=0}
 function expHtml(it){return it.exp?`<div class="exp">${esc(it.exp)}</div>`:`<button class="btn ghost small" data-explain="${esc(it.id)}" ${expBusy?'disabled':''}>${expBusy===it.id?'產生中…':'🤖 產生解析'}</button><span class="muted"> 這題還沒有解析，AI 寫的會標「待查證」</span>`}
-async function explainItem(id){const it=(D&&D.items.find(x=>x.id===id))||(XR&&XR.review.find(x=>x.id===id));if(!it||expBusy)return;expBusy=id;render();
+async function explainItem(id){const it=(D&&D.items.find(x=>x.id===id))||(XR&&XR.review.find(x=>x.id===id))||(WR&&WR.list.find(x=>x.id===id));if(!it||expBusy)return;expBusy=id;render();
  try{const r=await api('study.explain',{id});it.exp=r.exp}catch(e){alert('產生失敗：'+e.message)}expBusy='';render()}
 function question(){const N=D.items.length,it=D.items[cur],a=ans[it.id];
  return `<div class="card" id="qcard"><div class="qmeta"><span>第 ${cur+1} / ${N} 題　${it.isNew?'<span class="tag">新題</span>':`<span class="tag">複習・盒 ${it.box}</span>`}${it.seen&&it.seen.length?` <span class="tag">考古題 ${it.seen.slice(-3).join('、')}${it.seen.length>1?`（${it.seen.length} 次）`:''}</span>`:''}</span><span>${esc(it.topic)}${it.ch?`・Ch ${it.ch}`:''}</span></div>
  <div class="bar"><i style="width:${Math.round(Object.keys(ans).length/N*100)}%"></i></div>
  <div class="qtext">${esc(it.q)}</div>${it.opts.map((o,k)=>optHtml(it,k,o)).join('')}
- ${a?`<div class="verdict ${a.ok?'ok':'no'}">${a.ok?'✓ 答對了':'✗ 答錯了，正確答案 '+esc(String(it.ans).split('/').join(' 或 '))+(/\//.test(it.ans)?'（更正後皆給分）':'')}</div>${expHtml(it)}${srcHtml(it)}
+ ${a?`<div class="verdict ${a.ok?'ok':'no'}">${a.ok?'✓ 答對了':'✗ 答錯了，正確答案 '+esc(String(it.ans).split('/').join(' 或 '))+(/\//.test(it.ans)?'（更正後皆給分）':'')}</div>${expHtml(it)}${srcHtml(it)}${relHtml(it)}${a.ok?'':'<p class="muted" style="margin:4px 0">答錯的題目會自動收進「錯題」分頁，可以寫下自己的盲點、匯出到 Anki／NotebookLM。</p>'}
  <div class="row"><button class="btn" data-act="next">${cur+1<N?'下一題 →':'看今天的結果'}</button>${flagged[it.id]?'<span class="muted">已標記待查，會人工核對</span>':'<button class="btn ghost small" data-act="flag">⚠️ 這題有問題</button>'}</div>`:'<p class="muted" style="margin:8px 0 0">按選項作答（鍵盤 1–5 或 A–E）</p>'}</div>`}
 
 function summary(){const L=Object.values(ans),ok=L.filter(x=>x.ok).length;
@@ -460,7 +460,7 @@ function oralResult(){const S=OS,st=['鑑別診斷','檢查','判讀與分期','
 function oralView(){const g=gate();if(g&&!D)return g;if(OS)return oralResult();if(OR)return oralRun();return oralSetup()}
 
 
-function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():tab==='plan'?planView():tab==='bonus'?bonusView():tab==='bank'?bankView():tab==='img'?imgView():oralView()}
+function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():tab==='plan'?planView():tab==='bonus'?bonusView():tab==='bank'?bankView():tab==='img'?imgView():tab==='wrong'?wrongView():oralView()}
 
 function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=isAns(L,it.ans),sec=Math.round((Date.now()-t0)/1000);
  ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();render();
@@ -614,7 +614,53 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
   catch(x){bMsg='';alert('上傳失敗：'+x.message)}bBusy=false;render()}});
 document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.b2file;if(!k)return;const f=e.target.files[0];if(!f)return;
  const rd=new FileReader();rd.onload=()=>{const r=k==='mcq'?BANK.mcqFromCsv(String(rd.result)):k==='case'?BANK.caseFromCsv(String(rd.result)):k==='img'?BANK.imgFromCsv(String(rd.result)):BANK.oralFromCsv(String(rd.result));BP={kind:k,name:f.name,rows:r.rows,err:r.err};bMsg='';render()};rd.readAsText(f,'utf-8')});
-function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&!P&&AUTH.signedIn())loadProg();if(tab==='plan'&&!PL&&AUTH.signedIn())loadPlan();if(tab==='bank'&&!BI&&AUTH.signedIn())loadBank()}
+// ---------- 錯題本 ----------
+let WR=null,wErr='',wTopic='',wHide=false,wOpen={};const REL={};   // WR {total,hard,topics,list}；REL 相關必背快取
+async function loadWrong(){wErr='';try{WR=await api('study.wrong',{topic:'',max:300})}catch(e){wErr=e.message}render()}
+function relHtml(it){const r=REL[it.id];
+ if(!r)return `<button class="btn ghost small" data-rel="${esc(it.id)}">📚 相關必背與筆記</button>`;
+ if(r==='busy')return '<p class="muted">找相關必背中…</p>';
+ if(r.err)return `<p class="warn">${esc(r.err)}</p>`;
+ if(!r.facts.length&&!r.chapters.length)return '<p class="muted">必背表裡沒有找到相關的條目（筆記流程補了考點卡之後會變多）。</p>';
+ return `<div class="rv"><b>📚 相關必背</b>${r.facts.map(f=>`<div style="margin:6px 0"><b>${esc(f.item)}</b>：${esc(f.content)}<div class="src">${f.link?`<a href="${esc(f.link)}" target="_blank" rel="noopener">`:''}${esc([f.src,f.ch?'Ch '+f.ch:'',f.pg?'p.'+f.pg:''].filter(Boolean).join('｜')||'筆記')}${f.link?'</a>':''}</div></div>`).join('')}
+  ${r.chapters.length?`<div class="src">📖 讀這幾章：${r.chapters.map(c=>c.link?`<a href="${esc(c.link)}" target="_blank" rel="noopener">Ch ${c.ch} ${esc(c.name)}</a>`:`Ch ${c.ch} ${esc(c.name)}`).join('、')}</div>`:''}</div>`}
+async function loadRel(id){REL[id]='busy';render();try{REL[id]=await api('study.related',{id})}catch(e){REL[id]={err:'找不到：'+e.message}}render()}
+function wrongView(){const g=gate();if(g&&!D)return g;
+ if(wErr)return `<div class="card"><p class="warn">讀不到：${esc(wErr)}</p><button class="btn ghost" data-w="reload">重新載入</button></div>`;
+ if(!WR)return '<p class="muted">載入中…</p>';
+ if(!WR.total)return '<div class="card center"><div class="big">🎯</div><h2>還沒有錯題</h2><p class="muted">每日練習、模考答錯的題目會自動收進來。</p></div>';
+ const L=WR.list.filter(x=>!wTopic||x.topic===wTopic);
+ return `<div class="card"><h2>📕 錯題本</h2><p>答錯過 <b>${WR.total}</b> 題，其中錯 2 次以上（困難觀念）<b>${WR.hard}</b> 題。已經穩定答對的會自動移出。</p>
+  <div class="row" style="flex-wrap:wrap"><button class="btn small ${wTopic?'ghost':''}" data-w="topic" data-t="">全部</button>${WR.topics.map(t=>`<button class="btn small ${wTopic===t.topic?'':'ghost'}" data-w="topic" data-t="${esc(t.topic)}">${esc(SHORT[t.topic]||t.topic)} ${t.n}${t.hard?`<span style="color:#c0392b">（${t.hard}）</span>`:''}</button>`).join('')}</div>
+  <div class="row" style="flex-wrap:wrap;margin-top:8px"><label><input type="checkbox" data-w="hide" ${wHide?'checked':''}> 先遮住答案（自己再想一次）</label>
+  <button class="btn ghost small" data-w="anki">⬇ 匯出 Anki</button><button class="btn ghost small" data-w="nblm">⬇ 匯出 NotebookLM 複習包</button></div>
+  <p class="muted" style="margin:6px 0 0">匯出的是目前篩選的 ${L.length} 題。Anki：檔案 → 匯入，選這個 .txt；NotebookLM：新增來源 → 上傳這個 .md，就能用它出測驗、做語音摘要、問問題。</p></div>
+ ${L.map(wCard).join('')}`}
+function wCard(x){const show=!wHide||wOpen[x.id];
+ return `<div class="card"><div class="qmeta"><span><span class="tag ${x.wrong>=2?'warnt':''}">錯 ${x.wrong} 次${x.n?` / 做 ${x.n} 次`:''}</span>${x.last?` <span class="muted">最近 ${esc(x.last.slice(5))}</span>`:''}${x.seen&&x.seen.length?` <span class="tag">考古題 ${esc(x.seen.slice(-3).join('、'))}</span>`:''}</span><span>${esc(x.topic)}・盒 ${x.box}</span></div>
+  <div class="qtext">${esc(x.q)}</div>${x.opts.map((o,k)=>{const Lt='ABCDE'[k];return `<div class="opt ${show&&isAns(Lt,x.ans)?'right':''}" style="cursor:default"><span class="k">${Lt}</span><span>${esc(String(o).replace(/^[A-E][.．、)）]\s*/,''))}</span></div>`}).join('')}
+  ${show?`<div class="verdict ok">答案 ${esc(String(x.ans).split('/').join(' 或 '))}</div>${expHtml(x)}${srcHtml(x)}${relHtml(x)}`:`<button class="btn small" data-w="open" data-id="${esc(x.id)}">看答案</button>`}
+  <div style="margin-top:8px"><label class="muted">✏️ 我的盲點（為什麼會錯、要記住什麼，只有你看得到）</label><textarea data-wnote="${esc(x.id)}" rows="2" style="width:100%">${esc(x.note||'')}</textarea><button class="btn ghost small" data-w="save" data-id="${esc(x.id)}">儲存盲點</button></div></div>`}
+function wList(){return WR?WR.list.filter(x=>!wTopic||x.topic===wTopic):[]}
+function plain(s){return String(s||'').replace(/^[A-E][.．、)）]\s*/,'')}
+function ankiTxt(L){const cell=s=>String(s||'').replace(/\t/g,' ').replace(/\r?\n/g,'<br>');
+ return '#separator:tab\n#html:true\n#tags column:3\n'+L.map(x=>[cell(x.q+'<br><br>'+x.opts.map((o,k)=>'ABCDE'[k]+'. '+plain(o)).join('<br>')),
+  cell('<b>答案 '+x.ans.split('/').join(' 或 ')+'</b>'+(x.exp?'<br>'+x.exp:'')+(x.note?'<br><br>✏️ 我的盲點：'+x.note:'')+'<br><br><small>'+[x.src,x.ch?'Ch '+x.ch:'',x.pg?'p.'+x.pg:''].filter(Boolean).join('｜')+'</small>'),
+  ['專科讀書::錯題','專科讀書::'+String(x.topic).replace(/[\s／＆（）()]/g,'_')].concat(x.wrong>=2?['專科讀書::困難']:[]).join(' ')].join('\t')).join('\n')+'\n'}
+function nblmMd(L){const by={};L.forEach(x=>{(by[x.topic]=by[x.topic]||[]).push(x)});
+ return `# 泌尿專科錯題複習包（${new Date().toISOString().slice(0,10)}）\n\n共 ${L.length} 題，依類別整理。每題附正確答案、解析與我自己寫的盲點。請根據這些題目找出我反覆搞錯的觀念。\n\n`+
+  Object.keys(by).map(t=>`## ${t}（${by[t].length} 題）\n\n`+by[t].map((x,i)=>`### ${i+1}. ${x.q}\n\n${x.opts.map((o,k)=>'- '+'ABCDE'[k]+'. '+plain(o)).join('\n')}\n\n- **答案**：${x.ans.split('/').join(' 或 ')}（錯 ${x.wrong} 次）\n${x.exp?`- **解析**：${x.exp}\n`:''}${x.note?`- **我的盲點**：${x.note}\n`:''}${x.src?`- 出處：${[x.src,x.ch?'Ch '+x.ch:'',x.pg?'p.'+x.pg:''].filter(Boolean).join('｜')}\n`:''}`).join('\n')).join('\n')}
+document.addEventListener('click',async e=>{const r=e.target.closest&&e.target.closest('[data-rel]');if(r){loadRel(r.dataset.rel);return}
+ const b=e.target.closest&&e.target.closest('[data-w]');if(!b||b.tagName==='INPUT')return;const a=b.dataset.w;
+ if(a==='reload')loadWrong();
+ else if(a==='topic'){wTopic=b.dataset.t;render()}
+ else if(a==='open'){wOpen[b.dataset.id]=1;render()}
+ else if(a==='anki'){const L=wList();if(L.length)dl('專科錯題_Anki.txt',ankiTxt(L))}
+ else if(a==='nblm'){const L=wList();if(L.length)dl('專科錯題_NotebookLM.md',nblmMd(L))}
+ else if(a==='save'){const id=b.dataset.id,ta=document.querySelector(`[data-wnote="${CSS.escape(id)}"]`);b.disabled=true;
+  try{const res=await api('study.note',{id,note:ta.value});const x=WR.list.find(y=>y.id===id);if(x)x.note=res.note;b.textContent='已儲存 ✓'}catch(x){alert('存不起來：'+x.message);b.disabled=false}}});
+document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.w==='hide'){wHide=e.target.checked;wOpen={};render()}});
+function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&!P&&AUTH.signedIn())loadProg();if(tab==='plan'&&!PL&&AUTH.signedIn())loadPlan();if(tab==='bank'&&!BI&&AUTH.signedIn())loadBank();if(tab==='wrong'&&!WR&&AUTH.signedIn())loadWrong()}
 document.addEventListener('change',e=>{if(e.target.id==='myear'){MY=e.target.value}});
 document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.target.value;if(oWarn){oWarn=''}clearTimeout(window._od);window._od=setTimeout(oSave,500)}});
 // 圖表的滑過提示
