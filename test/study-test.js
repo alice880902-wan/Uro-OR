@@ -743,4 +743,108 @@ t('必考急症：本月沒練過的優先出，練過就不再優先；AI 出�
   assert.ok(/病例的疾病必須是：睪丸扭轉/.test(seen[0]));
 });
 
+// ---------- 口試：6 項評分、延後評分、依據包、影像 ----------
+t('依據包：總字數上限、編號重排、已審病例與口試題會進去', () => {
+  const E = makeEnv(); E.studySetup();
+  const big = i => ({ text: 'x'.repeat(900) + i, src: 's' });
+  const L = E.studyPackTrim_(new Array(40).fill(0).map((_, i) => big(i)), 20000);
+  assert.ok(L.length > 15 && L.length < 40); assert.strictEqual(L[0].id, 'S1'); assert.strictEqual(L[L.length - 1].id, 'S' + L.length);
+  assert.ok(L.reduce((a, x) => a + x.text.length + x.src.length + 12, 0) <= 20000);
+  // 實際出題：很多必背＋已審病例，送出的依據不超過上限
+  for (let i = 0; i < 60; i++) E.sheets['必背'].data.push(['', '項目' + i, '內容'.repeat(300), '', '']);
+  E.api('me', 'upload', { kind: 'case', rows: [Object.assign({}, CASE, { topic: '手術及併發症' })] });
+  const seen = []; E.aiCall_ = p => { seen.push(p[0].text); throw new Error('stop'); };
+  assert.throws(() => E.api('me', 'oral', { topic: '手術及併發症' }), /stop/);
+  assert.ok(seen[0].length < 20000 + 3000, '依據包受上限限制，prompt 總長 ' + seen[0].length);
+  assert.ok(/病例庫 回憶錄 113/.test(seen[0]), '同類已審病例當依據');
+});
+
+const evalFake = (o) => () => Object.assign({ complete: true, followup: '', score: 6, hx: -1, comm: 8, hit: [], missed: [{ point: '漏', refs: ['S1'], general: false }], comment: 'ok' }, o || {});
+t('6 項評分表：病史、鑑別診斷、檢查、治療、併發症、溝通；寫進口試分頁；進度頁有趨勢與最弱一項', () => {
+  const E = makeEnv(); E.studySetup();
+  E.api('me', 'upload', { kind: 'case', rows: [CASE] });
+  let n = 0;
+  E.aiCall_ = () => { n++; return { complete: true, followup: '', score: n === 1 ? 9 : 5, hx: n <= 2 ? 7 : -1, comm: n === 5 ? 2 : 8, hit: [], missed: [], comment: 'c' }; };
+  const r = E.api('me', 'oral', { source: 'bank', topic: '男性學（含生殖）' });
+  let out; for (let i = 0; i < 5; i++) out = E.api('me', 'oralAnswer', { oid: r.oid, text: '答' + i });
+  const d = {}; out.summary.dims.forEach(x => { d[x.k] = x.v; });
+  assert.deepStrictEqual(plain(d), { 病史: 7, 鑑別診斷: 9, 檢查: 5, 治療: 5, 併發症: 5, 溝通: 6.8 });
+  const row = E.sheets['口試'].data[E.sheets['口試'].data.length - 1];
+  assert.strictEqual(JSON.parse(row[9]).鑑別診斷, 9);
+  assert.strictEqual(E.api('me', 'progress').oral.n, 1);
+  assert.strictEqual(E.api('me', 'progress').oral.lowest, '', '場次不到 2 場不判斷最弱');
+  // 再考一場，溝通最低
+  E.setToday('2027-01-20');
+  n = 0; E.aiCall_ = () => { n++; return { complete: true, followup: '', score: 8, hx: 8, comm: 3, hit: [], missed: [], comment: 'c' }; };
+  const r2 = E.api('me', 'oral', { source: 'bank', topic: '男性學（含生殖）' });
+  for (let i = 0; i < 5; i++) E.api('me', 'oralAnswer', { oid: r2.oid, text: '答' + i });
+  const pr = E.api('me', 'progress').oral;
+  assert.strictEqual(pr.n, 2); assert.strictEqual(pr.lowest, '溝通'); assert.strictEqual(pr.recent.length, 2);
+  assert.strictEqual(E.api('other', 'progress').oral.n, 0);
+  assert.strictEqual(E.api('me', 'oralInfo').weak, '溝通');
+  // 下次 AI 出題偏重最弱的一項
+  E.sheets['必背'].data.push(['', '假項目', '假內容', '', '']);
+  E.sheets['題目'].data.push(['x1', 'mcq', '', '', '結石', '假題？', JSON.stringify(['甲', '乙']), 'A', '', '', '', '2026-12-01', '啟用', '', '', '', '', '', '', '']);
+  const seen = []; E.aiCall_ = p => { seen.push(p[0].text); throw new Error('stop'); };
+  assert.throws(() => E.api('me', 'oral', { topic: '結石' }), /stop/);
+  assert.ok(/特別加強考核「溝通」/.test(seen[0]));
+});
+
+t('正式格式延後評分：考試中不呼叫 AI，按「產生回饋」才送出逐字稿；時間到也一樣；中途失敗可重試', () => {
+  const E = makeEnv(); E.studySetup();
+  E.api('me', 'upload', { kind: 'case', rows: [CASE] });
+  let calls = 0; E.aiCall_ = () => { calls++; throw new Error('考試中不該呼叫 AI'); };
+  const r = E.api('me', 'oral', { source: 'bank', formal: true, defer: true, topic: '男性學（含生殖）' });
+  assert.strictEqual(r.defer, true);
+  let o = E.api('me', 'oralAnswer', { oid: r.oid, text: '第一階段' });
+  assert.strictEqual(o.stage, 1); assert.strictEqual(o.follow, false);
+  o = E.api('me', 'oralAnswer', { oid: r.oid, text: '第二階段' });
+  assert.strictEqual(o.stage, 2);
+  assert.throws(() => E.api('me', 'oralFeedback', { oid: r.oid }), /還沒考完/);
+  o = E.api('me', 'oralEnd', { oid: r.oid });   // 時間到收卷
+  assert.strictEqual(o.pending, true); assert.strictEqual(calls, 0);
+  assert.strictEqual(E.sheets['口試'].data.length, 1, '還沒評分不寫口試分頁');
+  let k = 0; E.aiCall_ = () => { k++; if (k === 2) throw new Error('AI 暫時失敗'); return { complete: true, followup: '', score: 7, hx: 5, comm: 6, hit: [], missed: [], comment: 'ok' }; };
+  E.sheets['口試'].data.length = 1;
+  assert.throws(() => E.api('me', 'oralFeedback', { oid: r.oid }), /AI 暫時失敗/);
+  k = 100; E.aiCall_ = () => { k++; return { complete: true, followup: '', score: 7, hx: 5, comm: 6, hit: [], missed: [], comment: 'ok' }; };
+  const fb = E.api('me', 'oralFeedback', { oid: r.oid });
+  assert.strictEqual(fb.summary.scores.join('/'), '7/7/0/0/0', '沒答的 0 分');
+  assert.strictEqual(fb.summary.timeout, true);
+  assert.ok(/延後|正式/.test(E.sheets['口試'].data[1][8]));
+  assert.throws(() => E.api('me', 'oralFeedback', { oid: r.oid }), /找不到這場口試/);
+  // 全部答完：pending，不用等時間到
+  E.setToday('2027-02-20');
+  const r3 = E.api('me', 'oral', { source: 'bank', formal: true, defer: true, topic: '男性學（含生殖）' });
+  let q; for (let i = 0; i < 5; i++) q = E.api('me', 'oralAnswer', { oid: r3.oid, text: '答' + i });
+  assert.strictEqual(q.pending, true);
+  assert.strictEqual(E.api('me', 'oralFeedback', { oid: r3.oid }).summary.scores.filter(x => x === 7).length, 5);
+});
+
+const IMG = { url: 'https://example.com/ct1.png', topic: '結石', kind: 'ct', q: '', ans: '左輸尿管近端結石合併水腎', src: '教科書圖 12.3' };
+t('影像判讀：連結檢查（https、不收 IP／院內）、Drive 連結轉縮圖、上傳只有本人、答案要按看答案、Leitner', () => {
+  const E = makeEnv(); E.studySetup();
+  assert.strictEqual(E.studyImgUrl_('http://example.com/a.png'), ''); assert.strictEqual(E.studyImgUrl_('https://10.1.2.3/a.png'), '');
+  assert.strictEqual(E.studyImgUrl_('https://pacs.hospital.org/a'), ''); assert.strictEqual(E.studyImgUrl_('https://intranet/a'), '');
+  assert.strictEqual(E.studyImgUrl_('https://drive.google.com/file/d/1AbCdEfGhIjKlMn/view?usp=sharing'), 'https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMn&sz=w1200');
+  const up = E.api('me', 'upload', { kind: 'img', rows: [IMG, Object.assign({}, IMG, { url: 'https://pacs.hospital.org/x.png' }), Object.assign({}, IMG, { url: 'https://example.com/ct2.png', ans: '' }),
+    Object.assign({}, IMG, { url: 'https://example.com/kub.png', kind: 'KUB', ans: '病歷號 12345678' })] });
+  assert.strictEqual(up.added, 1); assert.strictEqual(up.badN, 3);
+  const row = E.sheets['影像'].data[1]; assert.strictEqual(row[3], 'CT'); assert.strictEqual(row[7], 'r3@example.com');
+  assert.strictEqual(E.api('me', 'bank').imgs, 1); assert.strictEqual(E.api('other', 'bank').imgs, 0);
+  assert.throws(() => E.api('other', 'img', {}), /沒有符合/);
+  const x = E.api('me', 'img', {}); assert.ok(!('ans' in x), '還沒看答案不給答案'); assert.strictEqual(x.q, '這張影像的重點發現與診斷？');
+  assert.throws(() => E.api('other', 'imgAnswer', { id: x.id }), /找不到/);
+  const a = E.api('me', 'imgAnswer', { id: x.id, ok: true });
+  assert.strictEqual(a.ans, IMG.ans); assert.strictEqual(a.box, 1);
+  assert.strictEqual(E.api('me', 'img', {}).due, 0, '答對後明天才到期');
+  E.setToday('2026-12-04'); assert.strictEqual(E.api('me', 'img', {}).due, 1);
+  assert.throws(() => E.api('me', 'img', { kind: 'MRI' }), /沒有符合/);
+  // 公用影像（建立者空白）大家都看得到
+  E.sheets['影像'].data.push(['ipub', 'https://example.com/pub.png', '感染', 'MRI', '公用題', '答', '', '', '啟用', '2026-12-01']);
+  assert.strictEqual(E.api('other', 'img', {}).id, 'ipub'); assert.strictEqual(E.api('other', 'bank').imgsPublic, 1);
+  assert.strictEqual(E.api('me', 'bankDelete', { kind: 'img' }).imgs, 1);
+  assert.ok(E.sheets['影像'].data.some(r => r[0] === 'ipub'));
+});
+
 console.log(`\n全部通過（${n} 項）`);

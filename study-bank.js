@@ -48,6 +48,16 @@ function caseFromCsv(text){
  for(var k in C)ix[k]=findCol(h,C[k]);
  var g=function(r,i){return i>=0&&r[i]!=null?String(r[i]).trim():''};
  return{rows:rows.slice(1).map(function(r){var o={q:g(r,ct),hx:g(r,ch)};for(var k in ix)o[k]=g(r,ix[k]);return o}),err:''}}
+function imgFromCsv(text){
+ var rows=parseCsv(text);if(rows.length<2)return{rows:[],err:'檔案裡沒有資料（第一列要是欄位名稱）'};
+ var h=rows[0],cu=findCol(h,['圖片連結','圖片','網址','連結','URL']),ca=findCol(h,['答案','解答','診斷']);
+ var miss=[];if(cu<0)miss.push('圖片連結');if(ca<0)miss.push('答案');
+ if(miss.length)return{rows:[],err:'缺少欄位：'+miss.join('、')+'。第一列欄位名稱請照 study/題庫格式.md'};
+ var ct=findCol(h,['類別','主題','分類']),ck=findCol(h,['影像種類','種類']),cq=findCol(h,['題目','問題']),cs=findCol(h,['出處','來源']);
+ var g=function(r,i){return i>=0&&r[i]!=null?String(r[i]).trim():''};
+ return{rows:rows.slice(1).map(function(r){return{url:g(r,cu),ans:g(r,ca),topic:g(r,ct),kind:g(r,ck),q:g(r,cq),src:g(r,cs)}}),err:''}}
+function imgTemplate(){return csv([['圖片連結','類別','影像種類','題目','答案','出處'],
+ ['https://example.com/範例影像.png','結石','CT','（範例）這張 CT 的重點發現與診斷？','左輸尿管近端結石合併水腎','範例：教科書圖 12.3']])}
 var q=function(s){return /[",\n\t;]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
 function csv(rows){return '﻿'+rows.map(function(r){return r.map(q).join(',')}).join('\r\n')+'\r\n'}
 // 範本用假題目，只示範格式
@@ -59,6 +69,6 @@ function oralTemplate(){return csv([['類別','題目','要點','出處','年份
  ['','（範例）只寫題目、不寫要點也可以','','','']])}
 function caseTemplate(){return csv([['類別','標題','主訴與病史','鑑別診斷','檢查與理由','影像／檢驗判讀','分期分級','治療選擇','併發症處理','追蹤','出處','狀態'],
  ['男性學（含生殖）','（範例）青少年突發陰囊疼痛','16 歲男性，突發左陰囊劇痛 3 小時，無發燒。','睪丸扭轉；副睪炎；睪丸附屬物扭轉','陰囊超音波都卜勒；不要為了等檢查延誤手術','左睪丸血流消失','','緊急手術探查，扭轉解開後固定雙側睪丸','睪丸壞死、對側睪丸固定','術後追蹤睪丸大小與生育','範例／回憶錄 113','已審']])}
-var api={caseFromCsv:caseFromCsv,caseTemplate:caseTemplate,parseCsv:parseCsv,mcqFromCsv:mcqFromCsv,oralFromCsv:oralFromCsv,mcqTemplate:mcqTemplate,oralTemplate:oralTemplate};
+var api={imgFromCsv:imgFromCsv,imgTemplate:imgTemplate,caseFromCsv:caseFromCsv,caseTemplate:caseTemplate,parseCsv:parseCsv,mcqFromCsv:mcqFromCsv,oralFromCsv:oralFromCsv,mcqTemplate:mcqTemplate,oralTemplate:oralTemplate};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.BANK=api;
 })(typeof window!=='undefined'?window:this);
