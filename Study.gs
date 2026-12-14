@@ -343,7 +343,19 @@ function studyQs_(ss, email) {
   return studyTab_(ss, '題目').rows.map(studyQ_).filter(q => q.id && (!q.owner || q.owner === me));
 }
 function studyCh_(r) {
-  return { ch: +r[0] || 0, name: String(r[1] || ''), topic: String(r[2] || ''), pri: String(r[3] || '低').trim() || '低', read: studyYes_(r[4]), anki: studyYes_(r[5]), link: String(r[8] || ''), doneOn: studyD_(r[9]) };
+  const ch = +r[0] || 0;
+  return { ch: ch, name: String(r[1] || ''), topic: String(r[2] || ''), pri: String(r[3] || '低').trim() || '低', read: studyYes_(r[4]), anki: studyYes_(r[5]), link: String(r[8] || '').trim() || studyChNotionUrl_(ch), doneOn: studyD_(r[9]) };
+}
+// 章節沒填「筆記連結」時，連到 Notion 知識庫（Campbell 目錄頁底下的「Ch N : …」頁）；沒設定 Notion 就空白
+let studyNchMem_ = null;
+function studyChNotionUrl_(ch) {
+  if (!ch) return '';
+  if (studyNchMem_ === null) {
+    studyNchMem_ = {};
+    try { if (studyProp_('STUDY_NOTION_TOKEN') && studyProp_('STUDY_NOTION_ROOT')) studyNchMem_ = studyNotionChapters_(); } catch (e) { console.log('Notion 章節目錄讀不到', e); }
+  }
+  const id = studyNchMem_[ch];
+  return id ? 'https://www.notion.so/' + id : '';
 }
 // 題目的主題：章節分頁的主題（12 類）優先，沒有才用題目自己的（舊的細分主題轉成 12 類）
 function studyTopic_(q, chMap) {
