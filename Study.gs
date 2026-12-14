@@ -15,6 +15,7 @@
 //   study.classify 沒有主題（或主題不在 12 類）的題目請 AI 分類，寫回「主題」欄：一次最多 30 題（公用題只有管理員能補，個人題只補自己的）
 //   study.plan   讀書計畫：本週該讀的章與目標、進度、預計讀完日；study.read 標章節讀完／取消；study.planSet 調整每週目標
 //   study.oral   口試模擬：開始（AI 產生病例）、每階段作答（AI 評分、最多追問一次）、結束寫「口試」分頁
+//   study.qgen   一鍵 AI 出題（指引庫 File Search，沒有就用 Notion 知識庫＋必背）→ 題目分頁狀態「待審」；study.qdrafts 待審清單；study.qdecide 採用／刪除
 //   study.cards  單字卡：今天到期與新卡、統計；study.cardCands 候選卡；study.cardDecide 保留／不要；study.cardReview 評分（SM-2）；study.cardChs／cardGen 從 Notion 知識庫某章產生卡片
 // AI 的依據（解析、口試病例、單字卡）只取 Notion 知識庫（設了 STUDY_NOTION_TOKEN 時）與必背、題目，見檔案最後「Notion 知識庫」一節；
 // 解析與口試病例另外可查 Drive 指引 PDF（Gemini File Search，設了 STUDY_FS_FOLDER 時），見最後「指引 PDF 庫」一節
@@ -367,7 +368,7 @@ function studyTopic_(q, chMap) {
   const f = String(q.topic || '').split(/[、,，]/)[0];
   return (c && c.topic) || STUDY_TOPIC_MAP[f] || f || '手術及併發症';
 }
-function studyUsable_(q) { return q.type === 'mcq' && q.opts.length >= 2 && /^[A-E](\/[A-E]){0,3}$/.test(q.ans) && ['暫停', '待查'].indexOf(q.status) < 0; }
+function studyUsable_(q) { return q.type === 'mcq' && q.opts.length >= 2 && /^[A-E](\/[A-E]){0,3}$/.test(q.ans) && ['暫停', '待查', '待審'].indexOf(q.status) < 0; }
 
 // 洗牌（rand 可換成固定的，測試用）
 function studyShuffle_(a, rand) {
@@ -569,6 +570,9 @@ function studyApi_(b) {
   if (op === 'img') return studyImgNext_(email, b);
   if (op === 'imgAnswer') return studyImgAnswer_(email, b);
   if (op === 'upload') return studyUpload_(email, b);
+  if (op === 'qgen') return studyQGen_(email, b);
+  if (op === 'qdrafts') return studyQDrafts_(email);
+  if (op === 'qdecide') return studyQDecide_(email, b);
   if (op === 'bankDelete') return studyBankDelete_(email, b);
   if (op === 'oral') return studyOralStart_(email, b);
   if (op === 'oralAnswer') return studyOralAnswer_(email, b);
@@ -2698,4 +2702,95 @@ function studyFsCiteText_(cites) {
   const by = {}, order = [];
   (cites || []).forEach(c => { if (!by[c.title]) { by[c.title] = []; order.push(c.title); } if (c.page && by[c.title].indexOf(c.page) < 0) by[c.title].push(c.page); });
   return order.slice(0, 4).map(t => t + (by[t].length ? ' ' + by[t].slice(0, 4).map(p => 'p.' + p).join('、') : '')).join('；');
+}
+
+
+// ================= 一鍵 AI 出題（取代「複製指令到 NotebookLM」） =================
+// 依據：有指引庫就用 Gemini File Search 翻 PDF，沒有就用 Notion 知識庫該主題 2 章＋必背。
+// 出好的題目寫進題目分頁、狀態「待審」（不會被抽到），使用者核對出處後按「採用」才變「啟用」。
+// 管理員勾 public：擁有者空白，採用後全科都練得到；其他人只進自己的題庫。
+const STUDY_QGEN_MAX = 5;   // 一次呼叫最多出幾題（前端會連續呼叫）
+const STUDY_QGEN_PROMPT = `你是台灣泌尿科專科醫師甄審筆試的出題委員。請出 {{n}} 題單選題（A～E 五個選項，只有一個正確答案），主題：{{topic}}。
+規則：
+1. 每題都要能在資料裡找到根據，不能用資料以外的知識；考臨床重點、指引建議、數字門檻、試驗結論，避免冷僻細節。
+2. 選項要有鑑別度（常見的誤解當誘答），不要出「以上皆是／皆非」。
+3. explanation 用繁體中文 2～3 句：為什麼正確、其他選項錯在哪。
+4. source 寫根據的文件名稱與頁碼或章節（例如「EAU Prostate Cancer 2026 p.45」「Campbell Ch 97」）。
+5. 不要出現任何真實病人姓名、病歷號、日期、醫院。不要和下面「已經有的題目」重複。
+已經有的題目：
+{{have}}
+資料：
+{{material}}{{fs}}`;
+const STUDY_QGEN_SCHEMA = { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false,
+  required: ['question', 'options', 'answer', 'explanation', 'source'], properties: { question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } }, answer: { type: 'string' }, explanation: { type: 'string' }, source: { type: 'string' } } } } } };
+const STUDY_FS_QGEN_NOTE = '\n另外用 file_search 工具查科內指引庫（指引、試驗論文 PDF），出題以指引庫為主要依據。';
+
+function studyQGen_(email, b) {
+  const topic = STUDY_CATS.map(c => c[0]).indexOf(String(b.topic || '')) >= 0 ? String(b.topic) : '';
+  if (!topic) throw new Error('請選主題');
+  const n = Math.max(1, Math.min(STUDY_QGEN_MAX, +b.n || STUDY_QGEN_MAX));
+  const pub = !!b.public && typeof admin_ === 'function' && admin_(email);
+  const owner = pub ? '' : em_(email);
+  const ss = studySS_();
+  const chMap = studyChMap_(ss);
+  const topicOf = x => studyTopic_(x, chMap);
+  const T = studyTab_(ss, '題目');
+  const mine = T.rows.map(studyQ_).filter(q => q.id && (q.owner === owner || !q.owner) && topicOf(q) === topic);
+  const have = studyShuffle_(mine.map(q => q.q)).slice(0, 40);
+  const facts = studyTab_(ss, '必背').rows.map(studyFact_).filter(f => (f.item || f.content) && topicOf(f) === topic && !studyIsMnemo_(f));
+  let mat = studyKb_(chMap, { topic: topic, nCh: 2, max: STUDY_KB_ORAL }).concat(studyOralMaterial_(studyShuffle_(facts).slice(0, 30), []));
+  mat = studyPackTrim_(mat, STUDY_PACK_MAX);
+  const useFs = studyFsOn_();
+  if (!mat.length && !useFs) throw new Error('「' + topic + '」還沒有知識庫或必背可以出題（先設定指引庫或 Notion 知識庫）');
+  const prompt = STUDY_QGEN_PROMPT.replace('{{n}}', String(n)).replace('{{topic}}', topic)
+    .replace('{{have}}', have.length ? have.map(x => '- ' + String(x).slice(0, 80)).join('\n') : '（沒有）')
+    .replace('{{material}}', mat.length ? mat.map(x => `[${x.id}] ${x.text}（出處：${x.src || '—'}）`).join('\n') : '（只用指引庫）');
+  let out = null, cites = [], via = '';
+  if (useFs) {
+    try { const x = studyFsCall_(prompt.replace('{{fs}}', STUDY_FS_QGEN_NOTE), STUDY_QGEN_SCHEMA, 8000); out = x.obj; cites = x.cites; via = '指引庫'; }
+    catch (e) { console.log('指引庫出題失敗，改用 Notion 知識庫', e); }
+  }
+  if (!out) {
+    if (!mat.length) throw new Error('指引庫出題失敗，「' + topic + '」也沒有知識庫或必背可以用');
+    out = aiCall_([{ type: 'text', text: prompt.replace('{{fs}}', '') }], { schema: STUDY_QGEN_SCHEMA, max: 8000, effort: 'medium' }); via = 'Notion 知識庫';
+  }
+  const seen = {};
+  mine.forEach(q => { seen[studyNorm_(q.q).slice(0, 60)] = 1; });
+  const today = studyToday_(), cite = studyFsCiteText_(cites);
+  const rows = [];
+  ((out && out.items) || []).forEach(it => {
+    const q = String(it.question || '').trim().slice(0, 1000);
+    const opts = (Array.isArray(it.options) ? it.options : []).map(o => String(o || '').replace(/^\s*[(（]?[A-Ea-e][)）.．、:]\s*/, '').trim()).filter(Boolean).slice(0, 5);
+    const ans = String(it.answer || '').trim().toUpperCase().replace(/[^A-E]/g, '').slice(0, 1);
+    const k = studyNorm_(q).slice(0, 60);
+    if (!q || opts.length < 4 || !ans || 'ABCDE'.indexOf(ans) >= opts.length || seen[k]) return;
+    if (studyPrivacy_(q + ' ' + opts.join(' ') + ' ' + it.explanation).length) return;
+    seen[k] = 1;
+    const src = 'AI 出題（' + via + '）｜' + String(it.source || cite || '').slice(0, 200);
+    rows.push(['g' + studyHash_(owner + '|' + k), 'mcq', '', '', topic, q, JSON.stringify(opts), ans, '【AI 出題，待核對】' + String(it.explanation || '').slice(0, 800), '', src, today, '待審', 'AI 出題，核對出處後採用', '', '', '', '', '', owner]);
+  });
+  if (rows.length) studyLock_(() => { const sh = ss.getSheetByName('題目'); sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows); });
+  return { added: rows.length, via: via, public: pub };
+}
+// 待審清單：自己的；管理員另外看公用的
+function studyQDrafts_(email) {
+  const ss = studySS_(), me = em_(email), adm = typeof admin_ === 'function' && admin_(email);
+  const list = studyTab_(ss, '題目').rows.map(studyQ_).filter(q => q.status === '待審' && (q.owner === me || (adm && !q.owner)))
+    .map(q => ({ id: q.id, topic: q.topic, q: q.q, opts: q.opts, ans: q.ans, exp: q.exp, src: q.src, pub: !q.owner }));
+  return { list: list.slice(0, 200), total: list.length };
+}
+// 採用（ok:true）→ 啟用、解析改標「待查證」；不要 → 刪掉這列
+function studyQDecide_(email, b) {
+  const id = String(b.id || ''), me = em_(email), adm = typeof admin_ === 'function' && admin_(email);
+  const ss = studySS_();
+  return studyLock_(() => {
+    const T = studyTab_(ss, '題目');
+    const i = T.rows.findIndex(r => String(r[0]) === id);
+    if (i < 0) throw new Error('找不到這題');
+    const q = studyQ_(T.rows[i]);
+    if (q.status !== '待審' || !(q.owner === me || (adm && !q.owner))) throw new Error('不能改這題');
+    if (b.ok) { T.sh.getRange(i + 2, 9, 1, 1).setValues([[q.exp.replace('【AI 出題，待核對】', '【AI 出題，已核對】')]]); T.sh.getRange(i + 2, 13, 1, 2).setValues([['啟用', '']]); }
+    else T.sh.deleteRow(i + 2);
+    return { ok: true };
+  });
 }

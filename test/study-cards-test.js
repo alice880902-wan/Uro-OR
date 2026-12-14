@@ -97,7 +97,7 @@ const ok = name => { n++; console.log('✓ ' + name); };
 
   // 題庫：NotebookLM 出題指令、貼回回覆、上傳到個人題庫
   await page.evaluate(() => { location.hash = 'bank'; });
-  await page.waitForSelector('text=用 NotebookLM 出題');
+  await page.waitForSelector('text=一鍵 AI 出題');
   await page.click('details:has([data-b2=nbp][data-k=mcq]) summary');
   await page.fill('#nbpaste-mcq', '以下是題目：\n```csv\n題目,A,B,C,D,E,答案,主題,解析,出處\n假 NotebookLM 題？,甲,乙,丙,丁,戊,C,結石,因為丙,EAU 假指引 p.3\n```');
   await page.click('[data-b2=paste][data-k=mcq]');
@@ -107,6 +107,15 @@ const ok = name => { n++; console.log('✓ ' + name); };
   const qrow = E.sheets['題目'].data.find(r => /假 NotebookLM 題/.test(r[5]));
   assert.ok(qrow && qrow.join('|').includes('EAU 假指引 p.3'), '出處存進題目');
   ok('題庫：NotebookLM 回覆貼上讀取、上傳到個人題庫');
+  E.aiCall_ = () => ({ items: [{ question: '假一鍵題？', options: ['甲', '乙', '丙', '丁', '戊'], answer: 'D', explanation: '因為丁', source: 'Campbell Ch 97' }] });
+  await page.selectOption('#qgt', '結石'); await page.selectOption('#qgn', '5');
+  await page.click('[data-qg=gen]');
+  await page.waitForSelector('text=待審（1 題）');
+  assert.ok(await page.isVisible('text=Campbell Ch 97'));
+  await page.click('[data-qg=ok]');
+  await page.waitForSelector('text=待審（1 題）', { state: 'detached' });
+  assert.strictEqual(E.sheets['題目'].data.find(r => r[5] === '假一鍵題？')[12], '啟用');
+  ok('題庫：一鍵出題 → 待審 → 採用');
 
   assert.deepStrictEqual(errs, [], '沒有 JS 錯誤');
   await browser.close();

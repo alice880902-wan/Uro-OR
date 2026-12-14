@@ -1185,4 +1185,35 @@ t('題庫上傳：管理員可以放進公用題庫（別人也練得到），�
   assert.strictEqual(E.sheets['口試題庫'].data.find(x => x[2] === '假公用口試題？')[0], '');
 });
 
+t('一鍵出題：指引庫出題寫成「待審」不出題、去重、擋病歷號；採用後可練、不要就刪；管理員可出公用題', () => {
+  const E = makeEnv({ props: { GEMINI_KEY: 'gem-key', STUDY_FS_STORE: 'fileSearchStores/s1' } }); E.studySetup();
+  E.sheets['必背'].data.push([0, 'MET', 'tamsulosin 用於遠端輸尿管結石（假資料）', '', 'AI 整理', '結石']);
+  const item = (q, extra) => Object.assign({ question: q, options: ['甲', '乙', '丙', '丁', '戊'], answer: 'B', explanation: '因為乙', source: 'EAU 假指引 p.3' }, extra || {});
+  fakeFs(E, { reply: JSON.stringify({ items: [item('假出題一？'), item('假出題一？'), item('病歷號 1234567 的病人？'), item('選項太少？', { options: ['甲', '乙'] }), item('假出題二？', { answer: '(C)' })] }) });
+  E.aiCall_ = () => { throw new Error('不該呼叫'); };
+  let r = E.api('me', 'qgen', { topic: '結石', n: 5 });
+  assert.deepStrictEqual([r.added, r.via, r.public], [2, '指引庫', false]);
+  const d = E.api('me', 'qdrafts');
+  assert.strictEqual(d.total, 2);
+  assert.ok(/EAU 假指引 p\.3/.test(d.list[0].src) && d.list[1].ans === 'C');
+  assert.ok(!E.studyQs_(E.studySS_(), 'r3@example.com').filter(E.studyUsable_).some(q => /假出題/.test(q.q)), '待審不出題');
+  r = E.api('me', 'qgen', { topic: '結石', n: 5 });
+  assert.strictEqual(r.added, 0, '和已有的重複不再寫');
+  assert.throws(() => E.api('other', 'qdecide', { id: d.list[0].id, ok: true }), /不能改/);
+  E.api('me', 'qdecide', { id: d.list[0].id, ok: true });
+  E.api('me', 'qdecide', { id: d.list[1].id, ok: false });
+  const mine = E.studyQs_(E.studySS_(), 'r3@example.com').filter(q => /假出題/.test(q.q));
+  assert.deepStrictEqual(mine.map(q => [q.q, q.status, E.studyUsable_(q)]), [['假出題一？', '啟用', true]]);
+  assert.ok(/已核對/.test(mine[0].exp));
+  assert.throws(() => E.api('me', 'qgen', { topic: '亂寫' }), /選主題/);
+  E.admin_ = e => e === 'r3@example.com';
+  fakeFs(E, { reply: JSON.stringify({ items: [item('假公用出題？')] }) });
+  r = E.api('me', 'qgen', { topic: '結石', n: 1, public: true });
+  assert.strictEqual(r.public, true);
+  assert.strictEqual(E.sheets['題目'].data.find(x => x[5] === '假公用出題？')[19], '');
+  assert.strictEqual(E.api('other', 'qdrafts').total, 0, '別人看不到待審');
+  const N = makeEnv(); N.studySetup();
+  assert.throws(() => N.api('me', 'qgen', { topic: '外傷' }), /還沒有知識庫或必背/);
+});
+
 console.log(`\n全部通過（${n} 項）`);
