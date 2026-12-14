@@ -12,6 +12,8 @@ const L = ctx;
 L.PROMPTS = vm.runInContext('PROMPTS', ctx);
 L.SCHEMAS = vm.runInContext('SCHEMAS', ctx);
 L.STUDY_QUIZ_HEADERS = vm.runInContext('STUDY_QUIZ_HEADERS', ctx);
+L.BOOK_KIND_RULES = vm.runInContext('BOOK_KIND_RULES', ctx);
+L.BOOK_CITE_RULE = vm.runInContext('BOOK_CITE_RULE', ctx);
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('✓ ' + name); };
 
@@ -269,6 +271,24 @@ t('教科書 Prompt 變數都有填到', () => {
   ['BOOK_OUTLINE', 'BOOK_DETAIL', 'BOOK_CHECK', 'BOOK_KEYPOINTS'].forEach(k => assert.ok(!/\{\{\w+\}\}/.test(L.fill_(L.PROMPTS[k], v)), k));
   ['BOOK_OUTLINE', 'BOOK_CHECK'].forEach(k => assert.ok(L.SCHEMAS[k], k));
   assert.ok(L.SCHEMAS.BLOCKS.properties.blocks.items.properties.t.enum.includes('fig'));
+  assert.ok(L.SCHEMAS.BLOCKS.properties.blocks.items.properties.t.enum.includes('warn'));
+  assert.ok(L.PROMPTS.BOOK_DETAIL.includes('{{EXTRA_RULES}}'));
+  assert.ok(/\[p\.X\]/.test(L.BOOK_CITE_RULE) && L.BOOK_CITE_RULE.includes('需核對原檔'));
+  assert.ok(L.BOOK_KIND_RULES.paper.rules.includes('PICO') && L.BOOK_KIND_RULES.paper.kp.includes('是否改變臨床決策'));
+  assert.ok(L.BOOK_KIND_RULES.guideline.kp.includes('與前版差異'));
+});
+
+t('臨床警示框：warn → 紅底 ⚠️ Callout；Markdown 備案也認得', () => {
+  const nb = L.jsonBlocksToNotion_([{ t: 'warn', x: '⚠️ **疑似尿道損傷**禁止盲目置入導尿管' }]);
+  assert.strictEqual(nb.length, 1);
+  assert.strictEqual(nb[0].type, 'callout');
+  assert.strictEqual(nb[0].callout.color, 'red_background');
+  assert.strictEqual(nb[0].callout.icon.emoji, '⚠️');
+  assert.ok(!nb[0].callout.rich_text[0].text.content.startsWith('⚠️'));
+  assert.ok(nb[0].callout.rich_text.some(r => r.annotations && r.annotations.bold));
+  assert.strictEqual(L.blocksToText_([{ t: 'warn', x: 'A' }]), '⚠️ A');
+  const md = L.markdownToJsonBlocks_ ? L.markdownToJsonBlocks_('> ⚠️ 急症\n> 一般引述') : null;
+  if (md) assert.strictEqual(md.map(b => b.t).join(), 'warn,quote');
 });
 
 t('文件類型標記：教科書／論文／指引', () => {

@@ -291,6 +291,7 @@ let quizCalls = 0;
 let enhanceCalls = 0;
 const boldRanges = [];
 const detailPrompts = [];
+const quizPrompts = [];
 let detailOk = 0;
 let kpCalls = 0;
 let dayLimited = false;
@@ -299,6 +300,7 @@ const TRANSCRIPT_A = Array.from({ length: 30 }, (_, i) => `[00:${String(i * 2).p
 function gemini(model, body) {
   const text = body.contents[0].parts.map(x => x.text || '').join('');
   calls.gen.push({ model, kind: text.slice(0, 20) });
+  if (text.includes('考點卡')) quizPrompts.push(text);
   const ok = (t, fr) => ({ code: 200, body: { candidates: [{ content: { parts: [{ text: t }] }, finishReason: fr || 'STOP' }] } });
   const hasPdf = body.contents[0].parts.some(x => x.file_data && x.file_data.mime_type === 'application/pdf');
   if (text.includes('請掃描附上 PDF 的全文') && opt.slides) {
@@ -811,7 +813,10 @@ function checkShelf(out) {
   assert.strictEqual(uploads.filter(u => u.auth === 'Bearer dept-token').length, 2, '每個 workspace 用自己的 token 上傳');
   assert.ok(Object.values(files).filter(f => f.name.startsWith('圖片索引_')).every(f => f.trashed), '圖片索引用完刪掉');
   assert.ok(txt('c12').includes('🧠 考點卡'), '教科書有考點卡');
-  assert.ok(!txt(paper.id).includes('考點卡'), '論文不在 BOOK_QUIZ_KINDS：沒有考點卡');
+  assert.ok(txt(paper.id).includes('考點卡'), '論文也有考點卡');
+  assert.ok(quizPrompts.some(t => t.includes('期刊論文') && t.includes('3 題單選題') && t.includes('5 張填空卡')), '論文用 BOOK_QUIZ_COUNTS：3 題＋5 張');
+  assert.ok(quizPrompts.some(t => t.includes('教科書章節') && t.includes('10 題單選題')), '教科書照 BOOK_QUIZ_MCQ');
+  assert.ok(detailPrompts.some(t => t.includes('期刊論文') && t.includes('PICO 摘要') && t.includes('需核對原檔') && t.includes('warn 區塊')), '論文細節萃取有 PICO、數值出處、警示框規則');
   const anki = Object.keys(subfolders).find(k => subfolders[k].name === 'Anki');
   assert.ok(anki && subfolders[anki].parent === 'book', 'Anki 資料夾建在 BOOK_FOLDER_ID 底下');
   const csv12 = Object.values(files).find(f => f.folder === anki && f.name === 'Ch 12.csv');

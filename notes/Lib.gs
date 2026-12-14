@@ -225,6 +225,13 @@ function jsonBlocksToNotion_(list) {
       return;
     }
     if (!x) return;
+    if (t === 'warn') {              // 臨床警示框：絕對禁忌、急症處理順序、紅旗 → 紅底 ⚠️ Callout
+      const rt = richText_(x.replace(/^⚠️\s*/, ''));
+      for (let i = 0; i < rt.length; i += NOTION_RT_ITEMS) {
+        out.push(nb_('callout', { rich_text: rt.slice(i, i + NOTION_RT_ITEMS), icon: { type: 'emoji', emoji: '⚠️' }, color: 'red_background' }));
+      }
+      return;
+    }
     if (t === 'fig') {
       const rt = richText_('[圖像描述：' + x.replace(/^\[?\s*圖像描述\s*[:：]\s*/, '').replace(/\]\s*$/, '') + ']');
       for (let i = 0; i < rt.length; i += NOTION_RT_ITEMS) {
@@ -298,7 +305,8 @@ function markdownToJsonBlocks_(md) {
     else if ((m = tr.match(/^\[\s*圖像描述\s*[:：]\s*(.*?)\]?$/))) out.push({ t: 'fig', x: m[1] });
     else if ((m = raw.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/))) {
       out.push({ t: /\d/.test(m[2]) ? 'ol' : 'ul', x: m[3], lv: m[1].replace(/\t/g, '  ').length >= 2 ? 1 : 0 });
-    } else if ((m = tr.match(/^>\s?(.*)$/))) out.push({ t: 'quote', x: m[1] });
+    } else if ((m = tr.match(/^>\s?⚠️\s*(.*)$/))) out.push({ t: 'warn', x: m[1] });
+    else if ((m = tr.match(/^>\s?(.*)$/))) out.push({ t: 'quote', x: m[1] });
     else out.push({ t: 'p', x: tr });
     i++;
   }
@@ -348,6 +356,7 @@ function blocksToText_(list) {
     if (b.t === 'table') return (b.rows || []).map(r => '| ' + (r || []).join(' | ') + ' |').join('\n');
     if (b.t === 'eq') return '$$' + x + '$$';
     if (b.t === 'fig') return '[圖像描述：' + x + ']';
+    if (b.t === 'warn') return '⚠️ ' + x;
     return x;
   }).filter(Boolean).join('\n');
 }

@@ -14,22 +14,22 @@ const BOOK_KIND_RULES = {
   textbook: {
     name: '教科書章節',
     structure: '請直接從 PDF 的章節大標題開始，並將其設定為 h1。章節內的次級小標（Section）設定為 h2。內文中的細項子標題設定為 h3。',
-    rules: '條列細節：包含所有定義、分類、理論依據與變數。',
+    rules: '條列細節：包含所有定義、分類、理論依據與變數。解剖構造與生理／病生理機轉要寫完整（位置、相鄰關係、血管神經、機轉的因果順序）。原文有鑑別診斷時整理成 table（欄位例如：疾病｜特徵｜檢查｜鑑別重點）。手術或處置的適應症、禁忌症、步驟與併發症處置要分開寫清楚；併發症處置、處理流程依順序用 ol 寫成步驟。這些都只在原文有寫時才整理，原文沒有的不要補。',
     kp: '請先掃描全文，將 PDF 內標註為「Key Points」或「Summary」框格中的所有內容原文提取出來，不得遺漏任何一項。請以條列式呈現並整理成簡短易讀的重點整理。',
     kpNone: '原文沒有 Key Points／Summary 框格，以下依各節重點整理。'
   },
   paper: {
     name: '期刊論文',
     structure: '依論文原本的大段落設定 h1（例如 Background／Introduction、Methods、Results、Discussion、Conclusion，照原文標題），段落內的小節設定為 h2，細項設定為 h3。',
-    rules: '研究設計：研究類型（RCT、前瞻／回溯世代、病例對照、統合分析…）、族群與收案條件、介入與對照、主要與次要終點、追蹤時間、統計方法都要寫。結果：所有數據（人數、事件數、HR／OR／RR、95% CI、p 值、NNT）一律保留，主要結果用 table 整理。討論：作者的解讀、與其他研究的比較、研究限制（限制獨立一個 h2「研究限制」）。',
-    kp: '請整理這篇論文的重點：研究問題、研究設計與族群、主要結果（附關鍵數據）、作者結論、研究限制、臨床意義。若原文有「Key Points」「Take-home message」「Highlights」「Patient summary」等框格，先完整提取框格內容，不得遺漏任何一項。',
+    rules: '研究設計：研究類型（RCT、前瞻／回溯世代、病例對照、統合分析…）、族群與收案條件、介入與對照、主要與次要終點、追蹤時間、統計方法都要寫。原創研究（RCT、世代研究、病例對照）在 Methods 的第一個區塊放 h2「PICO 摘要」與 table（欄位：項目｜內容；列：研究類型、族群 (P)、介入 (I)、對照 (C)、主要終點 (O)、次要終點、追蹤時間、樣本數）；綜論 (review) 不用。結果：所有數據（人數、事件數、HR／OR／RR、95% CI、p 值、NNT）一律保留；主要與次要終點用 table 整理（欄位：終點｜介入組｜對照組｜效果值 (95% CI)｜p 值）；原文有次族群 (subgroup) 分析時，把有意義或作者特別提到的次族群結果整理成 table；原文有不良事件 (AE) 資料時，Grade ≥3 不良事件整理成 table（欄位：不良事件｜介入組｜對照組）。討論：作者的解讀、與其他研究的比較、研究限制（限制獨立一個 h2「研究限制」）。',
+    kp: '請整理這篇論文的重點：研究問題、研究設計與族群、主要結果（附關鍵數據：效果值、95% CI、p 值）、作者結論、研究限制。最後一點用「**是否改變臨床決策**：」開頭，只根據作者自己的說法（作者認為應改變／支持現行做法／需要更多研究，以及適用的族群）；作者沒有明確表示就寫「原文未明確說明」，不要自己判斷。若原文有「Key Points」「Take-home message」「Highlights」「Patient summary」等框格，先完整提取框格內容，不得遺漏任何一項。',
     kpNone: ''
   },
   guideline: {
     name: '臨床指引',
     structure: '依指引原本的大章節設定 h1，章節內的小節設定為 h2，細項設定為 h3。',
-    rules: '建議條文：每一條建議（Recommendation／Statement）都要寫，文字忠實原文，並附上建議強度（Strong／Weak、Grade A／B／C…）與證據等級（Level of evidence），同一節的建議用 table 整理（欄位：建議｜強度｜證據等級）。支持建議的關鍵證據與數據也要保留。',
-    kp: '請先掃描全文，將 PDF 內「Summary of recommendations」「Key recommendations」「Key Points」「Summary」等框格或總表的所有內容提取出來，不得遺漏任何一項；建議條文附上強度與證據等級，以條列或 table 呈現。',
+    rules: '建議條文：每一條建議（Recommendation／Statement）都要寫，文字忠實原文，並附上建議強度（Strong／Weak、Grade A／B／C…）與證據等級（Level of evidence），同一節的建議用 table 整理（欄位：建議｜強度｜證據等級）。支持建議的關鍵證據與數據也要保留。原文有標示本版新增或修改的內容（New、Changed、Updated、「與前版差異」「What is new」等標記或段落）時，該條建議在 table 的建議欄開頭加「🆕」；原文沒有標示的不要自己判斷哪些是新的。',
+    kp: '請先掃描全文，將 PDF 內「Summary of recommendations」「Key recommendations」「Key Points」「Summary」等框格或總表的所有內容提取出來，不得遺漏任何一項；建議條文附上強度與證據等級，以條列或 table 呈現。原文有「What is new」「Summary of changes」或標示本版新增／修改的建議時，最後加 h3「🆕 與前版差異／本版更新重點」並完整列出；原文沒有標示就不要寫這一段。',
     kpNone: '原文沒有建議總表或 Key Points 框格，以下依各章節的主要建議整理。'
   },
   slides: {
@@ -40,6 +40,12 @@ const BOOK_KIND_RULES = {
     kpNone: '投影片沒有總結頁，以下依各段落重點整理。'
   }
 };
+
+// 數值出處（BOOK_CITE_NUMBERS 開啟時代入 BOOK_DETAIL 的 {{EXTRA_RULES}}）
+const BOOK_CITE_RULE = '數值出處：藥物劑量、檢驗切點、TNM 分期與風險分組條件、HR／OR／RR、95% CI、p 值這類數值，在那一句或那一格後面標出處：[p.X]（X＝PDF 頁碼，第一頁＝1），數值來自原文表格時寫 [Table 編號]（例如 [Table 15.2]）。看不清楚、跨頁斷行接不起來、或圖表上無法確定的數值，禁止猜測，照看得到的寫並在後面標「⚠️ 需核對原檔 [p.X]」。';
+
+// 臨床警示框（BOOK_WARN_CALLOUT 開啟時代入 BOOK_DETAIL 的 {{EXTRA_RULES}}）
+const BOOK_WARN_RULE = '臨床警示框：原文的絕對禁忌症、急症處理順序、不可錯過的臨床紅旗（例如「疑似尿道損傷禁止盲目置入導尿管，先做逆行性尿道造影」）用 warn 區塊寫，一個區塊一件事、寫成完整的一句或一小段（可用 **粗體** 與 ==螢光筆==）；同樣的內容不要在條列裡再寫一次。只用在真正的警訊，一個 Task 通常 0～3 個，不要把一般重點都做成警示框。';
 
 const BOOK_FAITHFUL_RULE = '保持客觀：請忠實反映原文，不要用你自己的知識補充、推論或更新；數字、劑量、單位、百分比、年份、分期分級、研究與藥物名稱必須和原文一致。';
 
@@ -219,10 +225,11 @@ const PROMPTS = {
 7. 結構化表格：針對複雜的比較概念（如 A 與 B 的差異），請製作 table 呈現。針對文章內已有的表格也製作成簡易好讀的 table（數據都要保留）。
 8. ${BOOK_FAITHFUL_RULE}
 9. 語言：{{LANGUAGE}}
-10. 不要寫引用標記（例如 [1]），不要畫 ASCII 文字圖、方框圖。
+10. 不要寫參考文獻的引用編號（例如 [1]、[12–14]），不要畫 ASCII 文字圖、方框圖。
+{{EXTRA_RULES}}
 
 輸出格式（JSON）：blocks 陣列，每個區塊：
-- t：h1／h2／h3（標題）、p（段落）、ul（項目符號）、ol（編號清單）、quote（引述）、eq（獨立公式）、table（表格）、fig（圖像描述）
+- t：h1／h2／h3（標題）、p（段落）、ul（項目符號）、ol（編號清單）、quote（引述）、eq（獨立公式）、table（表格）、fig（圖像描述）、warn（臨床警示框）
 - x：文字內容。行內只用 **粗體**、==螢光筆== 與 $公式$；簡單比較直接寫符號（≥ ≤ > <），只有分數、根號、上下標才用 LaTeX。
 - lv：條列層級，0＝第一層，1＝第二層（只有 ul／ol 用）
 - rows：只有 table 用，二維陣列，第一列是欄位名稱
@@ -298,7 +305,7 @@ const SCHEMAS = {
         items: {
           type: 'OBJECT',
           properties: {
-            t: { type: 'STRING', enum: ['h1', 'h2', 'h3', 'p', 'ul', 'ol', 'quote', 'eq', 'table', 'fig'] },
+            t: { type: 'STRING', enum: ['h1', 'h2', 'h3', 'p', 'ul', 'ol', 'quote', 'eq', 'table', 'fig', 'warn'] },
             x: { type: 'STRING' },
             lv: { type: 'INTEGER' },
             pg: { type: 'INTEGER' },
