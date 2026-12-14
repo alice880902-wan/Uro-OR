@@ -1,0 +1,359 @@
+// ===== 外科讀書（surg.html）：外科專科（外專）與 ATLS 的考古題刷題、模考、重點 =====
+// 和泌尿專科讀書（Study.gs）分開：題庫是另一份 Google 試算表，ID 放指令碼屬性 SURG_SHEET_ID（repo 是公開的，不寫進程式）。
+// 誰能用：和專科讀書一樣（核可帳號、管理員、指令碼屬性 STUDY_USERS），另外可以用 SURG_USERS 多開放幾個 email（逗號分隔）。
+// 題目一律由使用者自己在網站上傳（CSV），只有本人看得到、練得到；管理員上傳時可以勾「公用」給登入的核可帳號共用。
+// 考古題、ATLS 教材有著作權：題目內容不能 commit 到 GitHub，也不做「有連結就能看」的頁面。
+// 第一次設定：建一份空白試算表 → 指令碼屬性 SURG_SHEET_ID 填它的 ID → 在編輯器執行 surgSetup（之後會自動補分頁）。
+
+const SURG_TABS = {
+  '題目': ['id', '考試', '擁有者', '主題', '題目', '選項', '答案', '解析', '來源', '年度', '題號', '狀態', '建立日期'],
+  '重點': ['id', '考試', '擁有者', '主題', '內容', '出處', '建立日期'],
+  '狀態': ['使用者', '題目 id', '盒號', '下次日期', '作答次數', '答對次數', '最後作答'],
+  '作答': ['時間', '使用者', '考試', '題目 id', '模式', '作答', '對錯'],
+  '模考': ['時間', '使用者', '考試', '題數', '答對', '分數', '各主題', '用時秒']
+};
+// 兩種考試。主題清單只是建議（上傳時可以寫別的主題，統計照實際主題分）；外專的分類與計分方式還沒和學會簡章核對。
+const SURG_EXAMS = {
+  surg: { name: '外科專科', short: '外專', mockN: 100, pass: 0.6,
+    cats: ['上消化道', '肝膽胰脾', '大腸直腸肛門', '乳房', '內分泌（甲狀腺、副甲狀腺、腎上腺）', '疝氣與腹壁', '外傷與重症', '心臟血管外科', '胸腔外科', '小兒外科', '整形與燒燙傷', '神經外科', '泌尿科', '移植', '腫瘤學', '基礎（生理、營養、感染、輸液與輸血）', '麻醉與圍手術期'] },
+  atls: { name: 'ATLS', short: 'ATLS', mockN: 40, pass: 0.8,
+    cats: ['初步評估與處置', '呼吸道與通氣', '休克', '胸部創傷', '腹部與骨盆創傷', '頭部創傷', '脊椎與脊髓創傷', '肌肉骨骼創傷', '熱傷害（燒燙傷、凍傷）', '兒童創傷', '老年創傷', '孕婦創傷與親密暴力', '轉送至確定性治療'] }
+};
+const SURG_BOX_DAYS = [0, 1, 3, 7, 14, 30, 60];   // 盒號 0～6 的間隔天數（答對升一盒、答錯回 0）
+const SURG_DAILY = 20;                             // 每日題數（先出到期的複習題，不夠再補新題）
+const SURG_UPLOAD_MAX = 1500, SURG_OWN_MAX = 5000;  // 單次上傳、個人題庫上限（題目＋重點各自計）
+const SURG_PUB = '公用';
+const SURG_TZ = 'Asia/Taipei';
+
+// ---------- 小工具 ----------
+function surgToday_() { return Utilities.formatDate(new Date(), SURG_TZ, 'yyyy-MM-dd'); }
+function surgNow_() { return Utilities.formatDate(new Date(), SURG_TZ, 'yyyy-MM-dd HH:mm:ss'); }
+function surgD_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, SURG_TZ, 'yyyy-MM-dd');
+  const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? m[0] : '';
+}
+function surgAddDays_(d, n) {
+  const t = new Date(d + 'T00:00:00Z');
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+}
+function surgExam_(x) {
+  const k = String(x || '');
+  if (!SURG_EXAMS[k]) throw new Error('不認得的考試：' + k);
+  return k;
+}
+// 答案：A～E，學會更正後兩個都給分寫 A/C
+function surgAns_(raw, n) {
+  const s = String(raw || '').replace(/[Ａ-Ｅａ-ｅ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).toUpperCase();
+  const L = (s.match(/[A-E]/g) || []).filter((c, i, a) => a.indexOf(c) === i && 'ABCDE'.indexOf(c) < n);
+  if (!L.length || /送分/.test(s)) return '';
+  if (s.replace(/[^A-Z]/g, '').replace(/OR/g, '').length !== L.length) return '';   // 混了其他字（例如「見解析」）就當沒答案
+  return L.join('/');
+}
+function surgRight_(c, ans) { return !!c && String(ans || '').split('/').indexOf(String(c)) >= 0; }
+function surgKey_(s) { return String(s || '').replace(/[\s\p{P}\p{S}]/gu, '').slice(0, 60); }
+// 隱私檢查（和專科讀書同一套）：病歷號、身分證號、電話
+function surgPrivacy_(text) {
+  const t = String(text || '');
+  const why = [];
+  if (/[A-Za-z][12]\d{8}/.test(t)) why.push('身分證號');
+  if (/(?:^|\D)09\d{2}[-\s]?\d{3}[-\s]?\d{3}(?!\d)/.test(t) || /(?:^|\D)0\d{1,2}[-\s)]\d{3,4}[-\s]?\d{4}(?!\d)/.test(t)) why.push('電話');
+  const rest = t.replace(/[A-Za-z][12]\d{8}/g, ' ').replace(/(?:^|\D)09\d{2}[-\s]?\d{3}[-\s]?\d{3}(?!\d)/g, ' ');
+  if (/(?:^|\D)\d{7,}(?!\d)/.test(rest)) why.push('病歷號（7 位以上數字）');
+  return why;
+}
+function surgShuffle_(a, rand) {
+  rand = rand || Math.random;
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+  return a;
+}
+function surgNext_(st, correct, today) {
+  const box = correct ? Math.min(SURG_BOX_DAYS.length - 1, (st ? st.box : 0) + 1) : 0;
+  return { box: box, due: surgAddDays_(today, correct ? SURG_BOX_DAYS[box] : 1) };
+}
+
+// ---------- 試算表 ----------
+function surgSS_() {
+  const id = PropertiesService.getScriptProperties().getProperty('SURG_SHEET_ID');
+  if (!id) throw new Error('還沒設定外科讀書的題庫試算表（指令碼屬性 SURG_SHEET_ID）');
+  const ss = SpreadsheetApp.openById(id);
+  surgEnsure_(ss);
+  return ss;
+}
+function surgEnsure_(ss) {
+  const C = CacheService.getScriptCache(), K = 'surg:ok:' + ss.getId() + ':' + JSON.stringify(SURG_TABS).length;
+  if (C.get(K)) return;
+  Object.keys(SURG_TABS).forEach(t => {
+    const H = SURG_TABS[t];
+    const sh = ss.getSheetByName(t) || ss.insertSheet(t);
+    const cur = sh.getLastRow() ? sh.getRange(1, 1, 1, H.length).getValues()[0] : [];
+    if (H.some((h, i) => String(cur[i] || '') !== h)) {
+      sh.getRange(1, 1, 1, H.length).setValues([H]).setFontWeight('bold');
+      sh.setFrozenRows(1);
+    }
+  });
+  C.put(K, '1', 21600);
+}
+function surgSetup() { surgSS_(); }
+function surgTab_(ss, t) {
+  const sh = ss.getSheetByName(t);
+  const n = sh.getLastRow();
+  return { sh: sh, rows: n > 1 ? sh.getRange(2, 1, n - 1, SURG_TABS[t].length).getValues() : [] };
+}
+function surgLock_(f) {
+  const L = LockService.getScriptLock();
+  L.waitLock(20000);
+  try { return f(); } finally { L.releaseLock(); }
+}
+
+// ---------- 登入與權限 ----------
+function surgUser_(sess) {
+  const e = sessEmail_(sess);
+  if (!e) throw new Error('auth');
+  const P = PropertiesService.getScriptProperties();
+  const extra = emails_(P.getProperty('STUDY_USERS')).concat(emails_(P.getProperty('SURG_USERS')));
+  if (!(approved_(e) || admin_(e) || extra.indexOf(em_(e)) >= 0)) throw new Error('surg-denied');
+  return em_(e);
+}
+function surgMine_(owner, email) { const o = em_(owner); return o === email || String(owner) === SURG_PUB; }
+
+// 題目列 → 物件
+function surgQ_(r, i) {
+  let opts = [];
+  try { opts = JSON.parse(r[5] || '[]'); } catch (e) { opts = []; }
+  return { row: i + 2, id: String(r[0]), exam: String(r[1]), owner: String(r[2]), topic: String(r[3] || '未分類'), q: String(r[4]), opts: Array.isArray(opts) ? opts.map(String) : [],
+    ans: String(r[6] || ''), exp: String(r[7] || ''), src: String(r[8] || ''), year: String(r[9] || ''), no: String(r[10] || ''), status: String(r[11] || '') };
+}
+function surgUsable_(q) { return q.opts.length >= 2 && /^[A-E](\/[A-E]){0,3}$/.test(q.ans) && q.status !== '待查' && q.status !== '暫停'; }
+// 這個人在這個考試看得到的題目（自己的＋公用的）
+function surgQs_(ss, email, exam) {
+  return surgTab_(ss, '題目').rows.map(surgQ_).filter(q => q.exam === exam && surgMine_(q.owner, email));
+}
+function surgStates_(ss, email) {
+  const m = {};
+  surgTab_(ss, '狀態').rows.forEach((r, i) => {
+    if (em_(r[0]) !== email) return;
+    m[String(r[1])] = { row: i + 2, box: +r[2] || 0, due: surgD_(r[3]), n: +r[4] || 0, ok: +r[5] || 0, last: surgD_(r[6]) };
+  });
+  return m;
+}
+function surgItem_(q, st) {
+  return { id: q.id, topic: q.topic, q: q.q, opts: q.opts, ans: q.ans, exp: q.exp, src: q.src || (q.owner === SURG_PUB ? '公用題庫' : '個人題庫'),
+    year: q.year, no: q.no, box: st ? st.box : null, seen: st ? st.n : 0 };
+}
+
+// ---------- API ----------
+function surgApi_(b) {
+  const op = String(b.action || '').replace(/^surg\./, '');
+  const email = surgUser_(b.sess);
+  if (op === 'info') return surgInfo_(email, b);
+  if (op === 'today') return surgTodayApi_(email, b);
+  if (op === 'answer') return surgAnswer_(email, b);
+  if (op === 'mock') return surgMock_(email, b);
+  if (op === 'mockSubmit') return surgMockSubmit_(email, b);
+  if (op === 'wrong') return surgWrong_(email, b);
+  if (op === 'notes') return surgNotes_(email, b);
+  if (op === 'upload') return surgUpload_(email, b);
+  if (op === 'bankDelete') return surgBankDelete_(email, b);
+  throw new Error('未知的動作：' + op);
+}
+
+// 總覽：題數、今日到期、各主題正確率、重點數、最近模考
+function surgInfo_(email, b) {
+  const exam = surgExam_(b.exam), ss = surgSS_(), today = surgToday_();
+  const qs = surgQs_(ss, email, exam), st = surgStates_(ss, email);
+  const use = qs.filter(surgUsable_);
+  const topics = {};
+  use.forEach(q => {
+    const t = topics[q.topic] = topics[q.topic] || { topic: q.topic, n: 0, seen: 0, tries: 0, ok: 0 };
+    t.n++;
+    const s = st[q.id];
+    if (s) { t.seen++; t.tries += s.n; t.ok += s.ok; }
+  });
+  const notes = surgTab_(ss, '重點').rows.filter(r => String(r[1]) === exam && surgMine_(r[2], email)).length;
+  const mocks = surgTab_(ss, '模考').rows.filter(r => em_(r[1]) === email && String(r[2]) === exam).slice(-5)
+    .map(r => ({ at: String(r[0]), n: +r[3], ok: +r[4], score: +r[5] }));
+  return {
+    exam: exam, name: SURG_EXAMS[exam].name, cats: SURG_EXAMS[exam].cats, mockN: SURG_EXAMS[exam].mockN, pass: SURG_EXAMS[exam].pass,
+    total: use.length, mine: qs.filter(q => em_(q.owner) === email).length, pub: qs.filter(q => q.owner === SURG_PUB).length,
+    review: qs.filter(q => q.status === '待查').length,
+    due: use.filter(q => st[q.id] && st[q.id].due && st[q.id].due <= today).length,
+    fresh: use.filter(q => !st[q.id]).length,
+    topics: Object.keys(topics).map(k => topics[k]).map(t => ({ topic: t.topic, n: t.n, seen: t.seen, acc: t.tries ? Math.round(t.ok / t.tries * 100) : null }))
+      .sort((a, c) => (a.acc == null) - (c.acc == null) || (a.acc || 0) - (c.acc || 0) || c.n - a.n),
+    notes: notes, mocks: mocks, admin: admin_(email)
+  };
+}
+
+// 今日題目：到期的複習題（盒號低的先），不夠再補新題（各主題輪流），可指定只練某個主題
+function surgTodayApi_(email, b) {
+  const exam = surgExam_(b.exam), ss = surgSS_(), today = surgToday_();
+  const topic = String(b.topic || '');
+  const st = surgStates_(ss, email);
+  const use = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => !topic || q.topic === topic);
+  return { list: surgPick_(use, st, today, Math.max(5, Math.min(100, +b.n || SURG_DAILY))).map(q => surgItem_(q, st[q.id])) };
+}
+function surgPick_(use, st, today, n, rand) {
+  const due = use.filter(q => st[q.id] && st[q.id].due && st[q.id].due <= today)
+    .sort((a, c) => st[a.id].box - st[c.id].box || (st[a.id].due < st[c.id].due ? -1 : st[a.id].due > st[c.id].due ? 1 : 0));
+  const out = due.slice(0, n);
+  const room = n - out.length;
+  if (room > 0) {
+    const by = {};
+    surgShuffle_(use.filter(q => !st[q.id]), rand).forEach(q => { (by[q.topic] = by[q.topic] || []).push(q); });
+    const ks = Object.keys(by);
+    let k = 0, added = 0;
+    while (added < room && ks.some(t => by[t].length)) {
+      const t = ks[k++ % ks.length];
+      if (by[t].length) { out.push(by[t].shift()); added++; }
+    }
+  }
+  return out;
+}
+
+function surgAnswer_(email, b) {
+  const exam = surgExam_(b.exam), id = String(b.id || ''), choice = String(b.choice || '').toUpperCase().slice(0, 1);
+  return surgLock_(() => {
+    const ss = surgSS_(), today = surgToday_();
+    const q = surgQs_(ss, email, exam).filter(x => x.id === id)[0];
+    if (!q) throw new Error('找不到這一題');
+    const ok = surgRight_(choice, q.ans);
+    surgSaveState_(ss, email, q.id, ok, today, surgStates_(ss, email)[q.id]);
+    ss.getSheetByName('作答').appendRow([surgNow_(), email, exam, q.id, b.mode === 'wrong' ? '錯題' : '每日', choice, ok ? '對' : '錯']);
+    return { correct: ok, ans: q.ans, exp: q.exp };
+  });
+}
+function surgSaveState_(ss, email, id, ok, today, st) {
+  const nx = surgNext_(st, ok, today);
+  const sh = ss.getSheetByName('狀態');
+  const row = [email, id, nx.box, nx.due, (st ? st.n : 0) + 1, (st ? st.ok : 0) + (ok ? 1 : 0), today];
+  if (st) sh.getRange(st.row, 1, 1, row.length).setValues([row]);
+  else sh.appendRow(row);
+}
+
+// 模考：隨機抽題，各主題依題庫比例；作答完一次交卷
+function surgMock_(email, b) {
+  const exam = surgExam_(b.exam), ss = surgSS_();
+  const use = surgQs_(ss, email, exam).filter(surgUsable_);
+  const n = Math.max(5, Math.min(200, +b.n || SURG_EXAMS[exam].mockN));
+  return { list: surgShuffle_(use.slice()).slice(0, n).map(q => surgItem_(q, null)).map(x => Object.assign(x, { ans: undefined, exp: undefined })), sec: 60 };
+}
+function surgMockSubmit_(email, b) {
+  const exam = surgExam_(b.exam);
+  const ans = Array.isArray(b.answers) ? b.answers.slice(0, 200) : [];
+  if (!ans.length) throw new Error('沒有作答');
+  return surgLock_(() => {
+    const ss = surgSS_(), today = surgToday_(), now = surgNow_();
+    const qs = {};
+    surgQs_(ss, email, exam).forEach(q => { qs[q.id] = q; });
+    const st = surgStates_(ss, email);
+    const by = {}, log = [], detail = [];
+    let ok = 0;
+    const done = {};
+    ans.forEach(a => {
+      const q = qs[String(a.id)];
+      if (!q || done[q.id]) return;
+      done[q.id] = 1;
+      const c = String(a.choice || '').toUpperCase().slice(0, 1), r = surgRight_(c, q.ans);
+      if (r) ok++;
+      const t = by[q.topic] = by[q.topic] || { n: 0, ok: 0 };
+      t.n++; if (r) t.ok++;
+      log.push([now, email, exam, q.id, '模考', c, r ? '對' : '錯']);
+      if (c) surgSaveState_(ss, email, q.id, r, today, st[q.id]);   // 有作答的才進複習排程
+      detail.push({ id: q.id, choice: c, ans: q.ans, correct: r, exp: q.exp });
+    });
+    const n = detail.length;
+    if (!n) throw new Error('這些題目已經不在題庫裡');
+    const score = Math.round(ok / n * 1000) / 10;
+    const topics = Object.keys(by).map(k => ({ topic: k, n: by[k].n, ok: by[k].ok }));
+    if (log.length) { const sh = ss.getSheetByName('作答'); sh.getRange(sh.getLastRow() + 1, 1, log.length, log[0].length).setValues(log); }
+    ss.getSheetByName('模考').appendRow([now, email, exam, n, ok, score, JSON.stringify(topics), Math.max(0, Math.round(+b.sec || 0))]);
+    return { n: n, ok: ok, score: score, pass: score >= SURG_EXAMS[exam].pass * 100, topics: topics, detail: detail };
+  });
+}
+
+// 錯題本：答錯過、而且還沒升到第 3 盒的題目
+function surgWrong_(email, b) {
+  const exam = surgExam_(b.exam), ss = surgSS_();
+  const st = surgStates_(ss, email);
+  const list = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => st[q.id] && st[q.id].n > st[q.id].ok && st[q.id].box < 3)
+    .sort((a, c) => (st[c.id].n - st[c.id].ok) - (st[a.id].n - st[a.id].ok)).slice(0, 100);
+  return { list: list.map(q => surgItem_(q, st[q.id])) };
+}
+
+function surgNotes_(email, b) {
+  const exam = surgExam_(b.exam), ss = surgSS_();
+  return { list: surgTab_(ss, '重點').rows.filter(r => String(r[1]) === exam && surgMine_(r[2], email))
+    .map(r => ({ id: String(r[0]), topic: String(r[3] || '未分類'), text: String(r[4]), src: String(r[5] || ''), pub: String(r[2]) === SURG_PUB })) };
+}
+
+// 上傳（瀏覽器已用 study-bank.js 把 CSV 轉成列）：kind=mcq 題目、note 重點。同一題（前 60 字相同）更新不新增
+function surgUpload_(email, b) {
+  const exam = surgExam_(b.exam), kind = b.kind === 'note' ? 'note' : 'mcq';
+  const pub = !!b.pub;
+  if (pub && !admin_(email)) throw new Error('只有管理員可以放進公用題庫');
+  const owner = pub ? SURG_PUB : email;
+  const rows = Array.isArray(b.rows) ? b.rows : [];
+  if (!rows.length) throw new Error('沒有資料');
+  if (rows.length > SURG_UPLOAD_MAX) throw new Error('一次最多 ' + SURG_UPLOAD_MAX + ' 筆');
+  return surgLock_(() => {
+    const ss = surgSS_(), today = surgToday_();
+    const tab = kind === 'note' ? '重點' : '題目';
+    const T = surgTab_(ss, tab);
+    const have = {};
+    let own = 0;
+    T.rows.forEach((r, i) => {
+      if (String(r[1]) !== exam || String(r[2]) !== owner) return;
+      own++;
+      have[surgKey_(r[4])] = { row: i + 2, id: String(r[0]) };
+    });
+    let add = 0, upd = 0, rev = 0;
+    const bad = [], appends = [], seen = {};
+    rows.forEach((x, i) => {
+      x = x || {};
+      const text = String(kind === 'note' ? x.text || '' : x.q || '').trim();
+      const line = '第 ' + (i + 2) + ' 列';
+      if (!text) { bad.push(line + '：沒有' + (kind === 'note' ? '重點內容' : '題目')); return; }
+      const all = [text, x.exp, x.src, x.topic].concat(x.opts || []).join(' ');
+      const why = surgPrivacy_(all);
+      if (why.length) { bad.push(line + '：疑似有' + why.join('、') + '，已擋下'); return; }
+      const k = surgKey_(text);
+      if (seen[k]) return;
+      seen[k] = 1;
+      let row;
+      if (kind === 'note') {
+        row = [null, exam, owner, String(x.topic || '').slice(0, 60), text.slice(0, 5000), String(x.src || '').slice(0, 300), today];
+      } else {
+        const opts = (x.opts || []).map(s => String(s).replace(/^\s*[(（]?[A-Ea-e][)）.、:：]\s*/, '').trim()).filter(Boolean).slice(0, 5);
+        if (opts.length < 2) { bad.push(line + '：選項少於 2 個'); return; }
+        const ans = surgAns_(x.ans, opts.length);
+        if (!ans) rev++;
+        row = [null, exam, owner, String(x.topic || '').slice(0, 60), text.slice(0, 5000), JSON.stringify(opts.map(s => s.slice(0, 1000))), ans,
+          String(x.exp || '').slice(0, 5000), String(x.src || '').slice(0, 300), String(x.year || '').slice(0, 10), String(x.no || '').slice(0, 10), ans ? '' : '待查', today];
+      }
+      const h = have[k];
+      if (h) { row[0] = h.id; T.sh.getRange(h.row, 1, 1, row.length).setValues([row]); upd++; }
+      else { row[0] = (kind === 'note' ? 'n' : 'q') + Utilities.getUuid().replace(/-/g, '').slice(0, 10); appends.push(row); add++; }
+    });
+    if (!pub && own + appends.length > SURG_OWN_MAX) throw new Error('個人' + (kind === 'note' ? '重點' : '題庫') + '最多 ' + SURG_OWN_MAX + ' 筆，這次上傳會超過');
+    if (appends.length) T.sh.getRange(T.sh.getLastRow() + 1, 1, appends.length, appends[0].length).setValues(appends);
+    return { add: add, upd: upd, rev: rev, bad: bad.length, notes: bad.slice(0, 20) };
+  });
+}
+
+// 刪除自己上傳的題目或重點（公用的要管理員勾 pub 才刪得到）
+function surgBankDelete_(email, b) {
+  const exam = surgExam_(b.exam), kind = b.kind === 'note' ? 'note' : 'mcq';
+  const pub = !!b.pub;
+  if (pub && !admin_(email)) throw new Error('只有管理員可以刪公用題庫');
+  const owner = pub ? SURG_PUB : email;
+  return surgLock_(() => {
+    const ss = surgSS_();
+    const T = surgTab_(ss, kind === 'note' ? '重點' : '題目');
+    const del = [];
+    T.rows.forEach((r, i) => { if (String(r[1]) === exam && String(r[2]) === owner) del.push(i + 2); });
+    for (let i = del.length - 1; i >= 0; i--) T.sh.deleteRow(del[i]);
+    return { n: del.length };
+  });
+}
