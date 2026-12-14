@@ -1184,14 +1184,63 @@ function csParseRecordText_(text, f) {
 }
 
 // ---------- 自動填寫的紀錄（判斷欄位是不是程式填的、之後有沒有被人改過）----------
-// 指令碼屬性 ccA_<病歷號> = {c4:雜湊,…, pf:草稿改日期前的討論會日期, ps:原狀態, pd:草稿設定的日期雜湊}
+// 每位病人一筆 {c4:雜湊,…, pf:草稿改日期前的討論會日期, ps:原狀態, pd:草稿設定的日期雜湊}
 function csHash_(v) {
   const s = v instanceof Date ? Utilities.formatDate(v, 'Asia/Taipei', 'yyyy-MM-dd') : String(v == null ? '' : v).trim().replace(/^'/, '');
   if (!s) return '';
   return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, s, Utilities.Charset.UTF_8)).slice(0, 10);
 }
-function csAutoGet_(mrn) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('ccA_' + mrn) || '{}'); } catch (e) { return {}; } }
-function csAutoSet_(mrn, o) { PropertiesService.getScriptProperties().setProperty('ccA_' + mrn, JSON.stringify(o)); }
+// 存在追蹤表的隱藏分頁「自動紀錄」（A 病歷號、B 紀錄 JSON），一次執行只讀一次。
+// 舊版存在指令碼屬性 ccA_<病歷號>（每人一筆，屬性會越來越多）：第一次讀到時搬進分頁並刪掉屬性。
+const CS_AUTO_SHEET = '自動紀錄';
+let csAutoMem_ = null;
+function csAutoStore_() {
+  if (csAutoMem_) return csAutoMem_;
+  const ss = SpreadsheetApp.openById(CANCER_ID);
+  let sh = ss.getSheetByName(CS_AUTO_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(CS_AUTO_SHEET);
+    sh.getRange(1, 1, 1, 2).setValues([['病歷號', '程式自動填寫的紀錄（判斷欄位有沒有被人改過，請勿修改）']]);
+    sh.setFrozenRows(1);
+    sh.hideSheet();
+  }
+  const n = Math.max(sh.getLastRow(), 1);
+  const row = new Map(), val = new Map();
+  (n > 1 ? sh.getRange(2, 1, n - 1, 2).getValues() : []).forEach((r, i) => {
+    const m = String(r[0]).replace(/^'/, '').trim();
+    if (m && !row.has(m)) { row.set(m, i + 2); val.set(m, String(r[1] || '')); }
+  });
+  csAutoMem_ = { sh: sh, row: row, val: val, next: n + 1 };
+  const P = PropertiesService.getScriptProperties(), all = P.getProperties();
+  const old = Object.keys(all).filter(k => /^ccA_/.test(k));
+  if (old.length) {
+    const add = [];
+    old.forEach(k => {
+      const m = k.slice(4).trim();
+      if (!m || val.has(m)) return;
+      row.set(m, csAutoMem_.next + add.length); val.set(m, all[k]);
+      add.push(["'" + m, all[k]]);
+    });
+    if (add.length) { sh.getRange(csAutoMem_.next, 1, add.length, 2).setValues(add); csAutoMem_.next += add.length; }
+    old.forEach(k => P.deleteProperty(k));
+  }
+  return csAutoMem_;
+}
+// 想馬上搬（不等週四掃描）：在編輯器執行一次
+function cancerMoveAutoProps() {
+  const st = csAutoStore_();
+  return '自動紀錄分頁共 ' + st.row.size + ' 人；指令碼屬性已沒有 ccA_ 開頭的紀錄';
+}
+function csAutoGet_(mrn) {
+  try { return JSON.parse(csAutoStore_().val.get(String(mrn).trim()) || '{}'); } catch (e) { return {}; }
+}
+function csAutoSet_(mrn, o) {
+  const st = csAutoStore_(), m = String(mrn).trim(), s = JSON.stringify(o || {});
+  if (!m || st.val.get(m) === s) return;
+  if (st.row.has(m)) st.sh.getRange(st.row.get(m), 2).setValue(s);
+  else { st.sh.getRange(st.next, 1, 1, 2).setValues([["'" + m, s]]); st.row.set(m, st.next++); }
+  st.val.set(m, s);
+}
 
 // 未來場次的「給放射科」名單是草稿：同一個檔案改版後被刪掉的人，退回加入前的討論會日期與狀態
 // 指令碼屬性 ccRoster = {檔案ID: {d:'yyyy-MM-dd', m:[病歷號]}}
