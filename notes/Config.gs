@@ -107,8 +107,11 @@ const CONFIG = {
   BOOK_QUIZ: true,                 // ⑦ 考點卡：核心重點之後加「🧠 考點卡」（必背表、單選題、填空卡；答案收在 toggle），填空卡另存 Anki CSV
   BOOK_QUIZ_MCQ: 10,               // 每章單選題題數
   BOOK_QUIZ_CLOZE: 20,             // 每章填空卡張數
-  BOOK_QUIZ_KINDS: ['textbook', 'guideline'],   // 哪些文件類型做考點卡（textbook／paper／guideline／slides）
+  BOOK_QUIZ_KINDS: ['textbook', 'guideline', 'paper'],   // 哪些文件類型做考點卡（textbook／paper／guideline／slides）
+  BOOK_QUIZ_COUNTS: { paper: { mcq: 3, cloze: 5 } },   // 個別類型的題數（沒列的用上面兩個）：論文只出 3 題自測＋5 張填空卡
   BOOK_PAGE_TAGS: true,            // 每個 h2 標題後面由程式加上「（p.起頁–迄頁）」
+  BOOK_CITE_NUMBERS: true,         // 劑量、切點、分期條件、HR／CI／p 值後面標 [p.X] 或 [Table X]；看不清楚的數值標「⚠️ 需核對原檔 [p.X]」不猜
+  BOOK_WARN_CALLOUT: true,         // 絕對禁忌症、急症處理順序、臨床紅旗做成紅底 ⚠️ 警示框（Notion Callout）
   BOOK_DETAIL_CHAPTERS: [],        // 空陣列＝全部章節照舊；有列章號（例如 [12, 130]）時，不在清單的章節跳過 ③④，只做 ⑥⑦
   BOOK_MAX_MB: 50,                 // Gemini 讀 PDF 的上限是 50 MB
   BOOK_MAX_PAGES: 120,             // 每個 Task 都要附整份 PDF：太多頁會很快用完額度，請先拆成單章
