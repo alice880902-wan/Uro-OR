@@ -42,7 +42,7 @@ function splitBlocks(text) {
   const blocks = [];
   let cur = null, next = 1;
   lines.forEach(line => {
-    const m = line.match(/^\s*(\d{1,3})\s*[.、．)）]\s*(.*)$/);
+    const m = line.match(/^\s*(\d{1,3})\s*\\?[.、．)）]\s*(.*)$/);
     if (m && +m[1] === next) { if (cur) blocks.push(cur); cur = { no: +m[1], lines: [m[2]] }; next++; }
     else if (cur) cur.lines.push(line);
   });
@@ -62,8 +62,8 @@ function parseBlock(b) {
   meta.cat = grab(/類別\s*[:：]?\s*([^\s　]+)/);
   meta.ref = grab(/參考(?:資料)?\s*[:：]?\s*([^\n]+)/);
   t = t.replace(/^\s+/, '');
-  const m1 = t.match(/^[(（]\s*([A-E]|送分|全給分|＊|\*)\s*[)）]\s*/) || t.match(/^([A-E])(?=\s+[　-鿿])\s*/);
-  if (m1) { answer = m1[1]; t = t.slice(m1[0].length); }
+  const m1 = t.match(/^[(（]\s*([A-E]|送分|全給分|＊|\*)\s*[)）]\s*/) || t.match(/^([A-EＡ-Ｅ](?:\s+or\s+[A-E])*|送分|全給分)(?=\s+[^\s(（])\s*/);
+  if (m1) { answer = m1[1].replace(/[Ａ-Ｅ]/, c => 'ABCDE'[c.charCodeAt(0) - 0xFF21]); t = t.slice(m1[0].length); }
   if (!answer && a2) answer = a2;
   // 選項：依序找 (A)(B)(C)(D)(E)
   const pos = [];
