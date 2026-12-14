@@ -1,21 +1,29 @@
 const B=require('../study-bonus.js');let n=0;const eq=(a,b,m)=>{if(JSON.stringify(a)!==JSON.stringify(b)){console.error('FAIL',m,a,b);process.exit(1)}n++};
-const st=B.defaults();// 假分數，只測規則
-st.pts.journal=[[4,2,1,1,1,1],[2,1,1,1,1,1]];st.pts.intl=[3,2,1];st.pts.other=[1,0.8,0.5];st.pts.local=[0.3,0.2,0.1,0.2,0.2];
-st.items=[
- {sec:'journal',kind:0,cat:0,authors:2},          // 4/2=2
- {sec:'journal',kind:1,cat:1,authors:1},          // 1
- {sec:'journal',kind:0,cat:0,authors:1,dup:true}, // 0
- {sec:'intl',mode:0},                             // 3
- {sec:'intl',mode:0,half:true},                   // 1.5
- {sec:'other',mode:0,meet:'X',year:'2026'},{sec:'other',mode:1,meet:'X',year:'2026'}, // 同會議上限0.5
- {sec:'other',mode:0,meet:'Y',year:'2026'},{sec:'other',mode:0,meet:'Z',year:'2026'},{sec:'other',mode:0,meet:'W',year:'2026'}, // 0.5+0.5+0.5... 
- {sec:'local',mode:0,meet:'L',year:'2026'},{sec:'local',mode:0,meet:'L',year:'2026'}];
-let r=B.calc(st);
-eq(r.secs.journal.capped,3,'期刊');eq(r.secs.intl.capped,4.5,'國際');
-eq(r.secs.other.capped,2,'其它國際每會議0.5：X,Y,Z,W 共2.0');
-eq(r.secs.local.capped,0.4,'國內同會議上限0.4');
-eq(r.total,9.9,'總分');
-st.caps.other=1;r=B.calc(st);eq(r.secs.other.capped,1,'其它國際上限');
-st.items.push({sec:'intl',mode:0});r=B.calc(st);eq(r.total,10,'總上限10');
+const st=B.defaults(),R=()=>B.calc(st);
+const one=it=>{st.items=[it];return R().total};
+eq(one({sec:'journal',kind:0,cat:0,authors:1}),3,'前34%原著 3');
+eq(one({sec:'journal',kind:1,cat:1,authors:1}),1.33,'中段文獻回顧 1.33');
+eq(one({sec:'journal',kind:2,cat:5,authors:1}),0.33,'後段短評 0.33');
+eq(one({sec:'journal',kind:0,cat:0,authors:2}),1.5,'共同作者除以人數');
+eq(one({sec:'journal',kind:0,cat:0,authors:1,cites:5}),4,'引用 UROLOGICAL SCIENCE 每篇上限1分');
+eq(one({sec:'journal',kind:0,cat:0,authors:1,cites:2}),3.6,'引用2篇 0.6');
+eq(one({sec:'journal',kind:0,cat:0,dup:true}),0,'重複不計');
+eq(one({sec:'intl',mode:0}),2,'AUA口頭 2');eq(one({sec:'intl',mode:1}),1.5,'AUA海報 1.5');eq(one({sec:'intl',mode:2}),2,'EAU海報 2');
+eq(one({sec:'intl',mode:0,half:true}),1,'會議與期刊同篇折半');
+// 簡章第十點的範例：其它國際 1.5 ＋ 國內 2.0 → 合計上限 3；AUA/EAU 8 不受限；總計 10
+const M=(sec,mode,meet,year)=>({sec,mode,meet,year});
+st.items=[M('intl',0),M('intl',1),M('intl',0),M('intl',1),M('intl',2),M('intl',2),
+ M('other',0,'ISTUA','2016'),M('other',0,'ISTUA','2016'),M('other',0,'JUA','2017'),M('other',0,'JUA','2017'),M('other',0,'WCE','2017'),M('other',0,'WCE','2017'),
+ M('local',0,'TUA年會','2016'),M('local',1,'TUA年會','2016'),M('local',2,'TUA年會','2016'),
+ M('local',1,'TUA半年會','2017'),M('local',1,'TUA半年會','2017'),M('local',2,'TUA半年會','2017'),
+ M('local',1,'TUA年會','2017'),M('local',1,'TUA年會','2017'),M('local',0,'外科年會','2018'),M('local',1,'外科年會','2018'),M('local',2,'外科年會','2018'),
+ M('local',0,'TUA年會','2019'),M('local',3,'TUA年會','2019')];
+let r=R();
+eq(r.secs.other.capped+r.secs.local.capped,3,'其它國際＋國內合計 3');
+eq(r.secs.intl.capped,11,'AUA/EAU 不受上限');
+eq(r.total,10,'總上限 10');
+st.items=[M('other',0,'X','2026'),M('other',1,'X','2026'),M('other',0,'Y','2026')];
+eq(R().total,1,'同一次會議 0.5');
+st.items=[M('local',0,'L','1'),M('local',3,'L','1')];eq(R().total,0.4,'國內同一次會議 0.4');
 eq(B.calc(B.defaults()).total,0,'空表');
 console.log('study-bonus-test: '+n+' 項通過');
