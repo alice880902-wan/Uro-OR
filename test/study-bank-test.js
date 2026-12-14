@@ -19,4 +19,9 @@ t('口試題與範本：範本讀得回來', () => {
   const m=B.mcqFromCsv(B.mcqTemplate());assert.strictEqual(m.err,'');assert.strictEqual(m.rows.length,2);assert.strictEqual(m.rows[0].ans,'A');assert.strictEqual(m.rows[0].opts.length,5);
   const o=B.oralFromCsv(B.oralTemplate());assert.strictEqual(o.err,'');assert.strictEqual(o.rows.length,2);
 });
+t('病例：欄位別名、必填、範本讀得回來', () => {
+  const r=B.caseFromCsv(B.caseTemplate());assert.strictEqual(r.err,'');assert.strictEqual(r.rows.length,1);
+  assert.strictEqual(r.rows[0].q,'（範例）青少年突發陰囊疼痛');assert.strictEqual(r.rows[0].img,'左睪丸血流消失');assert.strictEqual(r.rows[0].status,'已審');
+  assert.ok(/缺少欄位：主訴與病史/.test(B.caseFromCsv('標題\n甲').err));
+});
 console.log('\n全部通過（'+n+' 項）');
