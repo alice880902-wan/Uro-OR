@@ -936,7 +936,7 @@ function icsFeed_(me,withR,all){
   const tx=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/[,;]/g,m=>'\\'+m);
   const ymd=s=>s.replace(/-/g,''),hm=t=>t.replace(':','')+'00',p1=t=>String(Math.min(+t.slice(0,2)+1,23)).padStart(2,'0')+t.slice(2);
   const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z',nm=P?(P.full||P.n):'';
-  const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//uro-or//calendar-feed//ZH','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:'+tx('泌尿科行事曆'+(all?'（全部）':nm?'（'+nm+'）':'')),'X-WR-TIMEZONE:Asia/Taipei','REFRESH-INTERVAL;VALUE=DURATION:PT6H','X-PUBLISHED-TTL:PT6H',
+  const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//uro-or//calendar-feed//ZH','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:'+tx('泌尿科行事曆'+(all?'（全部）':nm?'（'+nm+'）':'')),'X-WR-TIMEZONE:Asia/Taipei','X-URO-FEED:2;'+(all?'all':'me')+(withR?';r':''),'REFRESH-INTERVAL;VALUE=DURATION:PT6H','X-PUBLISHED-TTL:PT6H',
     'BEGIN:VTIMEZONE','TZID:Asia/Taipei','BEGIN:STANDARD','DTSTART:19700101T000000','TZOFFSETFROM:+0800','TZOFFSETTO:+0800','TZNAME:CST','END:STANDARD','END:VTIMEZONE'];
   out.forEach(o=>{const t=/^\d\d:\d\d/.test(o.time||'')?o.time.slice(0,5):'',e=o.end&&o.end>o.date?o.end:o.date;
     L.push('BEGIN:VEVENT','UID:'+String(o.uid).replace(/[^\w@.\-]/g,c=>'_'+c.charCodeAt(0).toString(16))+'@uro-calendar','DTSTAMP:'+stamp,'SUMMARY:'+tx(o.title));
