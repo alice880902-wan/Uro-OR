@@ -171,6 +171,7 @@ function planBook_(job) {
     book: String(o.book_title || '').slice(0, 80),
     cite: kind === 'paper' ? String(o.short_cite || '').slice(0, 120) : '',
     speaker: kind === 'slides' ? (job.meta.speaker || String(o.speaker || '').trim()).slice(0, 60) : '',
+    lt: kind === 'slides' ? ((() => { try { refreshAutoRoutes_(false); } catch (e) {} })(), normType_(job.meta.ltype) || detectType_(`${job.meta.title || ''} ${job.fileName} ${docTitle} ${o.book_title || ''}`) || 'other') : '',
     tags: userTags.length ? userTags : aiTags,
     merge: '',
     pages: {},
@@ -320,6 +321,11 @@ function resolveBookDest_(s, c) {
   const K = s.kind.toUpperCase();
   const pre = c.t.prefix;
   const slides = s.kind === 'slides';
+  // 投影片依課程類型分到子頁面（前綴_ROUTE_VS 等，和錄音筆記相同）
+  if (slides && s.lt) {
+    const r = routeFor_(c, s);
+    if (r) return r.type === 'db' ? { type: 'db', dbId: r.dbId, date: 1 } : { type: 'child', parent: r.pageId, parentType: 'page', under: r.label };
+  }
   // 投影片是課程筆記：預設寫進課程筆記資料庫、填上課日期與講者；不走知識庫的 PDF_PAGE_ID／BOOK_DATABASE_ID
   const parent = secretOrEmpty_(`${pre}_${K}_PAGE_ID`) || (slides ? '' : secretOrEmpty_(`${pre}_PDF_PAGE_ID`));
   if (parent) {
@@ -435,7 +441,7 @@ function ensureBookPage_(job, s, c) {
   const db = notion_('get', `/databases/${dbId}`);
   const schema = resolveDatabaseSchema_(db.properties || {});
   const date = d.type === 'db' && !d.date ? '' : job.classDate;
-  const page = notion_('post', '/pages', { parent: { database_id: dbId }, icon: icon, properties: buildProps_(schema, s.title, date, s.tags, s.speaker || '', job.fileUrl) });
+  const page = notion_('post', '/pages', { parent: { database_id: dbId }, icon: icon, properties: buildProps_(schema, s.title, date, s.tags, s.speaker || '', job.fileUrl, db.properties) });
   Logger.log(`已在「${c.t.label}」資料庫建立頁面：${s.title}｜分類：${(s.tags || []).join(', ')}`);
   return { id: page.id, url: page.url || '' };
 }

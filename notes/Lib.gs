@@ -1709,3 +1709,112 @@ function studyMergeRows_(existing, rows, keyOf, keep) {
   });
   return out;
 }
+
+// ---------- 課程類型：決定寫到科內 Notion 的哪個子頁面（VS lecture、Journal reading…） ----------
+
+const LECTURE_TYPES = { vs: 'VS lecture', journal: 'Journal reading', book: 'Book reading', seven: '七院聯合討論會', other: '其他課程／演講' };
+
+function normLectureType_(k) {
+  k = String(k || '').trim().toLowerCase();
+  return LECTURE_TYPES[k] ? k : '';
+}
+
+// 從標題、檔名、表單選項文字判斷；看不出來回傳 ''
+function lectureTypeFromText_(t) {
+  const s = String(t || '');
+  if (/七院/.test(s)) return 'seven';
+  if (/\bvs\s*(lecture|課|教學)|主治(醫師)?(教學|授課|課程)|VS\s*lecture/i.test(s)) return 'vs';
+  if (/journal|期刊|文獻(研讀|導讀)|paper\s*reading/i.test(s)) return 'journal';
+  if (/book\s*reading|讀書會|AUA\s*update/i.test(s)) return 'book';
+  if (/其他課程|學會演講|研討會/.test(s)) return 'other';
+  return '';
+}
+
+// 選單欄位（select／multi_select）只填既有選項：「陳致豪醫師」對到「陳致豪」、「排尿障礙與婦女泌尿」用別名對到「功能泌尿」；對不到回傳 ''
+function matchOption_(value, options, aliases) {
+  const norm = x => String(x || '').replace(/醫師|醫生|主任|教授|副院長|院長|Dr\.?|Prof\.?/gi, '').replace(/[\s·・.,，]/g, '').toLowerCase();
+  const v = norm(value);
+  if (!v || !options || !options.length) return '';
+  const cands = [value].concat((aliases && aliases[value]) || []);
+  for (const c of cands) {
+    const n = norm(c);
+    const hit = options.find(o => norm(o) === n);
+    if (hit) return hit;
+  }
+  return options.find(o => { const n = norm(o); return n.length >= 2 && (v.indexOf(n) >= 0 || n.indexOf(v) >= 0); }) || '';
+}
+
+// 管理者自己加的分類：關鍵字（逗號、頓號、換行分隔）出現在標題或檔名就算；types＝[{ key, words }]
+function lectureTypeFromWords_(t, types) {
+  const s = String(t || '').toLowerCase();
+  for (const x of types || []) {
+    const ws = String(x.words || '').split(/[,，、;；\n]/).map(w => w.trim().toLowerCase()).filter(w => w.length >= 2);
+    if (ws.some(w => s.indexOf(w) >= 0)) return x.key;
+  }
+  return '';
+}
+
+// Notion 連結 → 頁面／資料庫 ID（32 碼）；網址的 ?v=… 是檢視的 ID，不要
+function notionIdFromLink_(s) {
+  const path = String(s || '').trim().split('?')[0].split('#')[0].replace(/-/g, '');
+  const all = path.match(/[0-9a-f]{32}/gi);
+  return all ? all[all.length - 1].toLowerCase() : '';
+}
+
+// ---------- 自動偵測筆記分類：Notion 指定區塊裡的每個頁面／資料庫＝一類 ----------
+
+function routeNorm_(s) {
+  return String(s || '').replace(/[\u{1F000}-\u{1FAFF}☀-➿️]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+// items：依頁面上的順序攤平 [{ kind: 'h', level, text } | { kind: 'page'|'db', id, title }]
+// heading 空白＝全部；有填＝只取標題含這幾個字的那一段（到下一個同級或更大的標題為止）
+function pickUnderHeading_(items, heading) {
+  const want = routeNorm_(heading);
+  if (!want) return (items || []).filter(x => x.kind !== 'h');
+  const out = [];
+  let on = false;
+  let lv = 0;
+  (items || []).forEach(x => {
+    if (x.kind === 'h') {
+      if (routeNorm_(x.text).indexOf(want) >= 0) { on = true; lv = x.level; }
+      else if (on && x.level <= lv) on = false;
+      return;
+    }
+    if (on) out.push(x);
+  });
+  return out;
+}
+
+// 頁面裡有內嵌資料庫：只有一個就用它；好幾個就挑名稱和頁面名稱對得上的；都對不上回傳 ''（在頁面底下建子頁面）
+function chooseRouteDb_(pageTitle, dbs) {
+  const list = (dbs || []).filter(d => d && d.id);
+  if (list.length === 1) return list[0].id;
+  const p = routeNorm_(pageTitle);
+  const hit = list.find(d => routeNorm_(d.title) && (routeNorm_(d.title) === p || p.indexOf(routeNorm_(d.title)) >= 0 || routeNorm_(d.title).indexOf(p) >= 0));
+  return hit ? hit.id : '';
+}
+
+// 名稱 → 固定的分類代碼（同一個頁面名稱每次都一樣）
+function autoRouteKey_(name) {
+  let h = 5381;
+  const s = routeNorm_(name);
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return 'a' + h.toString(36);
+}
+
+// 手動設定的分類＋自動偵測到的（同名以手動為準；off＝不要使用的名稱）
+function mergeRoutes_(manual, auto, off) {
+  const offSet = {};
+  (off || []).forEach(n => { offSet[routeNorm_(n)] = 1; });
+  const have = {};
+  (manual || []).forEach(r => { have[routeNorm_(r.name)] = 1; });
+  const out = (manual || []).slice();
+  (auto || []).forEach(a => {
+    const n = routeNorm_(a.name);
+    if (!n || have[n] || offSet[n]) return;
+    have[n] = 1;
+    out.push({ key: autoRouteKey_(a.name), name: a.name, words: a.name.replace(/[\u{1F000}-\u{1FAFF}☀-➿️]/gu, '').trim(), ids: a.ids || {}, auto: true });
+  });
+  return out;
+}

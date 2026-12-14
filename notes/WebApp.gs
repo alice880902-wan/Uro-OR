@@ -36,7 +36,7 @@ function hubApi_(b) {
   if (!me) throw new Error('auth');
   const staff = !!(me.ok || me.admin || me.edit);
   if (b.op === 'whoami') {
-    const w = { email: me.email, staff: staff, admin: !!me.admin, owner: Session.getEffectiveUser().getEmail() };
+    const w = { email: me.email, staff: staff, admin: !!me.admin, owner: Session.getEffectiveUser().getEmail(), types: routeTypes_().map(r => ({ key: r.key, name: r.name })) };
     // 「📂 從我的雲端硬碟選」：Google Picker 的 API 金鑰與 Cloud 專案編號（瀏覽器用的公開金鑰，限制網域；存在指令碼屬性，不放 repo）
     if (staff) Object.assign(w, { pickerKey: secretOrEmpty_('PICKER_API_KEY'), pickerApp: secretOrEmpty_('PICKER_APP_ID'), browse: browseRoots_().length > 0 });
     return w;
@@ -51,6 +51,11 @@ function hubApi_(b) {
   if (b.op === 'recent' || b.op === 'rerun') {
     if (!me.admin) throw new Error('只有管理員可以重跑');
     return b.op === 'recent' ? recentProcessed_() : rerunFile_(b, me);
+  }
+  if (b.op === 'routes' || b.op === 'routes_save') {
+    if (!me.admin) throw new Error('只有管理員可以修改筆記分類');
+    if (b.op === 'routes') return routesInfo_(true);
+    return saveRoutes_(b.types, b.scan, b.off);
   }
   if (b.op === 'action') {
     if (!me.admin) throw new Error('只有管理員可以操作控制台');
@@ -362,11 +367,72 @@ function upCommit_(b, me) {
     title: String(m.title || '').trim().slice(0, 80),
     speaker: String(m.speaker || '').trim().slice(0, 60),
     date: /^\d{4}-\d{2}-\d{2}$/.test(String(m.date || '')) ? String(m.date) : '',
-    tags: [].concat(m.tags || []).map(String).filter(x => CONFIG.UROLOGY_CATEGORIES.indexOf(x) >= 0)
+    tags: [].concat(m.tags || []).map(String).filter(x => CONFIG.UROLOGY_CATEGORIES.indexOf(x) >= 0),
+    ltype: normType_(m.ltype)
   };
   registerUploads_(meta, audio, slides, pdfs, formBookKind_(b.pdfKind));
   Logger.log(`科務入口上傳（${me.email}）：${meta.title || '(未填名稱)'}，錄音 ${audio.length}、投影片 ${slides.length}、PDF ${pdfs.length}`);
   return { audio: audio.length, slides: slides.length, pdf: pdfs.length };
+}
+
+// ---------- 筆記分類（科務入口控制台編輯） ----------
+// 編輯畫面要的資料：手動分類、自動偵測到的分類（含有沒有關掉）、偵測範圍
+function routesInfo_(rescan) {
+  let auto = {};
+  try { auto = refreshAutoRoutes_(!!rescan); } catch (e) { auto = { errors: [e.message] }; }
+  const saved = loadJson_(PropertiesService.getScriptProperties(), ROUTES_KEY, null);
+  const manual = manualRoutes_(saved);
+  const off = routeOff_(saved).map(routeNorm_);
+  const manualNames = manual.map(r => routeNorm_(r.name));
+  return {
+    types: manual,
+    auto: (auto.types || []).map(a => ({ name: a.name, ids: a.ids, off: off.indexOf(routeNorm_(a.name)) >= 0, dup: manualNames.indexOf(routeNorm_(a.name)) >= 0 })),
+    scan: routeScan_(saved),
+    scannedAt: auto.at ? fmtTime_(auto.at) : '',
+    errors: auto.errors || [],
+    targets: notionTargets_().map(t => ({ key: t.key, label: t.label }))
+  };
+}
+
+// types：[{ key（新的留空）, name, words, links: { 目標 key: Notion 連結或 ID } }]；存檔後馬上檢查每個位置能不能寫
+// scan：{ 目標 key: { page: 連結, heading } }；off：不要使用的自動分類名稱（沒傳就保留原本的）
+function saveRoutes_(types, scan, off) {
+  const sp = PropertiesService.getScriptProperties();
+  const prev = loadJson_(sp, ROUTES_KEY, null);
+  const list = [].concat(types || []).slice(0, 30);
+  const used = {};
+  const out = list.map((x, i) => {
+    const name = String(x.name || '').trim().slice(0, 40);
+    if (!name) throw new Error(`第 ${i + 1} 類沒有名稱`);
+    let key = String(x.key || '').replace(/[^\w]/g, '').slice(0, 20);
+    if (!key || key === 'other' || used[key]) key = 't' + Date.now().toString(36) + i;
+    used[key] = 1;
+    const ids = {};
+    Object.keys(x.links || {}).forEach(t => {
+      const raw = String(x.links[t] || '').trim();
+      if (!raw) return;
+      const id = notionIdFromLink_(raw);
+      if (!id) throw new Error(`「${name}」的 Notion 連結看不懂：${raw.slice(0, 60)}`);
+      ids[t] = id;
+    });
+    return { key: key, name: name, words: String(x.words || '').trim().slice(0, 200), ids: ids };
+  });
+  let sc = routeScan_(prev);
+  if (scan) {
+    sc = {};
+    Object.keys(scan).forEach(t => {
+      const raw = String((scan[t] && scan[t].page) || '').trim();
+      if (!raw) return;
+      const id = notionIdFromLink_(raw);
+      if (!id) throw new Error('自動偵測的上層頁面連結看不懂：' + raw.slice(0, 60));
+      sc[t] = { page: id, heading: String(scan[t].heading || '').trim().slice(0, 40) };
+    });
+  }
+  const offList = Array.isArray(off) ? off.map(x => String(x).slice(0, 60)).slice(0, 50) : routeOff_(prev);
+  sp.setProperty(ROUTES_KEY, JSON.stringify({ types: out, scan: sc, off: offList, at: Date.now() }));
+  Object.keys(ROUTE_CACHE).forEach(k => delete ROUTE_CACHE[k]);
+  const info = routesInfo_(true);
+  return Object.assign(info, { report: routeReport_() });
 }
 
 // ---------- 處理狀態、控制台 ----------
@@ -406,6 +472,14 @@ function executeAction_(action, p) {
   if (action === 'reconcile_all_recent') { reconcileAllRecentDates(); return '已統整最近 14 個上課日期。'; }
   if (action === 'reset_pause') { resetErrorPause(); return '已解除自動暫停。'; }
   if (action === 'update_now') return notesUpdateNow();
+  if (action === 'check_notion') {
+    const lines = notionTargets_().map(t => {
+      useTarget_(t);
+      try { const db = resolveNotionDatabase_(); return `✓ 「${t.label}」課程筆記資料庫：${(db.title || []).map(x => x.plain_text).join('') || db.id}`; }
+      catch (e) { return `✗ 「${t.label}」課程筆記資料庫：${e.message}`; }
+    });
+    return lines.concat(routeReport_()).join('\n');
+  }
   throw new Error('未知的指令：' + action);
 }
 
@@ -449,6 +523,7 @@ function onNoteFormSubmit(e) {
     if (title === F.title) meta.title = String(v || '').trim().slice(0, 80);
     else if (title === F.speaker) meta.speaker = String(v || '').trim().slice(0, 60);
     else if (title === F.date) meta.date = /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : '';
+    else if (F.ltype && title === F.ltype) meta.ltype = normType_(String(v || '').trim()) || detectType_(v);
     else if (title === F.tags) meta.tags = (Array.isArray(v) ? v : String(v || '').split(/[,，、]/)).map(x => String(x).trim()).filter(x => CONFIG.UROLOGY_CATEGORIES.indexOf(x) >= 0);
     else if (title === F.audio) audio = [].concat(v || []);
     else if (title === F.slides) slides = [].concat(v || []);

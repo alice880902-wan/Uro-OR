@@ -157,6 +157,8 @@ function checkSetup() {
       }
     });
   });
+  // 依課程類型分到子頁面
+  routeReport_().forEach(l => Logger.log(l));
   Logger.log('模型（品質）：' + candidateModels_('quality').join(', '));
   Logger.log('模型（大量）：' + candidateModels_('bulk').join(', '));
 }
@@ -283,7 +285,7 @@ function startNextJob_(sp) {
     info: picked.info,
     classDate: picked.classDate,
     slidesIds: picked.slidesIds,
-    meta: { title: meta.title || '', speaker: meta.speaker || '', tags: meta.tags || [], email: meta.email || '', redo: !!meta.redo },
+    meta: { title: meta.title || '', speaker: meta.speaker || '', tags: meta.tags || [], email: meta.email || '', redo: !!meta.redo, ltype: normType_(meta.ltype) },
     fails: 0
   };
   saveJob_(sp, job);
@@ -635,7 +637,9 @@ function planSessions_(job, P) {
   const sameDayIds = {};
   sameDay.forEach(p => { sameDayIds[normalizeNotionId_(p.id)] = p.id; });
 
+  try { refreshAutoRoutes_(false); } catch (e) { Logger.log('自動偵測筆記分類略過：' + e); }
   const prompt = fill_(PROMPTS.SESSIONS, {
+    LECTURE_TYPES: sessionsTypeText_(),
     SEG_COUNT: N,
     TASK_SEGS: Math.max(1, Math.round(CONFIG.TASK_MAX_CHARS * 0.8 / CONFIG.SEGMENT_CHARS)),
     EXISTING_PAGES: sameDay.length
@@ -644,7 +648,7 @@ function planSessions_(job, P) {
     CATEGORIES: CONFIG.UROLOGY_CATEGORIES.join(', '),
     TRANSCRIPT: formatSegments_(segs, 1, N)
   });
-  const r = callGemini_([{ text: prompt }], { tier: 'quality', schema: SCHEMAS.SESSIONS, temperature: 0.2, tag: '場次拆解' });
+  const r = callGemini_([{ text: prompt }], { tier: 'quality', schema: sessionsSchema_(), temperature: 0.2, tag: '場次拆解' });
   let raw = [];
   try { raw = parseJsonLoose_(r.text).sessions || []; } catch (e) { Logger.log('場次拆解 JSON 解析失敗，整份當作一場：' + e); }
 
@@ -672,6 +676,8 @@ function planSessions_(job, P) {
       title: (single && userTitle) ? userTitle : (String(s.title || '').replace(/^#+\s*/, '').trim() || `${fm.rawBaseName}（場次 ${idx + 1}）`),
       speaker: (single && job.meta.speaker) ? job.meta.speaker : String(s.speaker || '').trim(),
       tags: (single && userTags.length) ? userTags : aiTags,
+      // 課程類型：上傳時選的 > 標題／檔名關鍵字 > AI 判斷（決定寫到 Notion 哪個子頁面）
+      lt: (single && normType_(job.meta.ltype)) || detectType_(`${userTitle || ''} ${fm.rawBaseName} ${s.title || ''}`) || normType_(s.lecture_type) || 'other',
       from: s.from,
       to: s.to,
       merge: merge,
@@ -853,6 +859,8 @@ function ensurePages_(job, s, ctxs) {
 
 function ensurePageFor_(job, s, c, primary) {
   if (job.mode === 'book') return ensureBookPage_(job, s, c);
+  const r = routeFor_(c, s);
+  if (r) return ensureRoutedPage_(job, s, c, r);
   let mergeId = '';
   if (primary) mergeId = s.merge;
   else if (s.mergeTitle) {
@@ -872,6 +880,216 @@ function ensurePageFor_(job, s, c, primary) {
   }
   const page = createNotionPage_(c.dbId, buildProps_(c.schema, s.title, job.classDate, s.tags, s.speaker, job.fileUrl), []);
   Logger.log(`已在「${c.t.label}」建立頁面：${s.title}｜講者：${s.speaker || '未提及'}｜分類：${(s.tags || []).join(', ')}`);
+  return { id: page.id, url: page.url || '' };
+}
+
+// ---------- 依課程類型分到子頁面（前綴_ROUTE_類型） ----------
+
+const ROUTE_CACHE = {};
+const ROUTES_KEY = 'NOTE_ROUTES_V1';
+const ROUTES_AUTO_KEY = 'NOTE_ROUTES_AUTO_V1';
+
+// 筆記分類（課程類型 → Notion 子頁面）：存在指令碼屬性 NOTE_ROUTES_V1，科務入口「📝 筆記 › 筆記分類」可以新增、修改、刪除
+// 沒存過就用預設（VS lecture、Journal reading、Book reading、七院聯合討論會；位置來自 CONFIG.NOTION_ROUTES）
+// 每一類：{ key, name 名稱, words 關鍵字, ids: { 目標 key: 頁面或資料庫 ID } }
+function routeTypes_() {
+  const saved = loadJson_(PropertiesService.getScriptProperties(), ROUTES_KEY, null);
+  return mergeRoutes_(manualRoutes_(saved), loadJson_(PropertiesService.getScriptProperties(), ROUTES_AUTO_KEY, {}).types || [], routeOff_(saved));
+}
+
+// 手動設定的分類（沒存過用預設：VS lecture、Journal reading、Book reading、七院聯合討論會）
+function manualRoutes_(saved) {
+  if (saved && Array.isArray(saved.types)) return saved.types;
+  const R = CONFIG.NOTION_ROUTES || {};
+  return Object.keys(LECTURE_TYPES).filter(k => k !== 'other').map(k => {
+    const ids = {};
+    Object.keys(R).forEach(t => { if (R[t] && R[t][k]) ids[t] = R[t][k]; });
+    return { key: k, name: LECTURE_TYPES[k], words: '', ids: ids };
+  });
+}
+
+// 自動偵測的範圍：{ 目標 key: { page, heading } }（存過用存的，空物件＝關掉）
+function routeScan_(saved) {
+  return saved && saved.scan ? saved.scan : (CONFIG.NOTION_ROUTE_SCAN || {});
+}
+
+// 不要使用的自動分類名稱
+function routeOff_(saved) {
+  if (saved && Array.isArray(saved.off)) return saved.off;
+  const sc = CONFIG.NOTION_ROUTE_SCAN || {};
+  return [].concat.apply([], Object.keys(sc).map(k => sc[k].skip || []));
+}
+
+// 重新掃描 Notion（最多每小時一次；force＝馬上）。每個目標：指定頁面（標題底下）的分頁與資料庫 → 分類
+function refreshAutoRoutes_(force) {
+  const sp = PropertiesService.getScriptProperties();
+  const cur = loadJson_(sp, ROUTES_AUTO_KEY, {});
+  if (!force && cur.at && Date.now() - cur.at < 3600e3) return cur;
+  const scan = routeScan_(loadJson_(sp, ROUTES_KEY, null));
+  const byName = {};
+  const errors = [];
+  notionTargets_().forEach(t => {
+    const sc = scan[t.key];
+    if (!sc || !sc.page) return;
+    useTarget_(t);
+    try {
+      const items = pickUnderHeading_(flattenNotionPage_(notionIdFromLink_(sc.page) || sc.page, 0), sc.heading || '');
+      items.forEach(x => {
+        const name = String(x.title || '').trim();
+        if (!name) return;
+        let id = x.id;
+        if (x.kind === 'page') {
+          const dbs = [];
+          try {
+            const j = notion_('get', `/blocks/${x.id}/children?page_size=50`);
+            (j.results || []).forEach(b => { if (b.type === 'child_database') dbs.push({ id: b.id, title: (b.child_database && b.child_database.title) || '' }); });
+          } catch (e) {}
+          id = chooseRouteDb_(name, dbs) || x.id;
+        }
+        const k = routeNorm_(name);
+        byName[k] = byName[k] || { name: name, ids: {} };
+        byName[k].ids[t.key] = id.replace(/-/g, '');
+      });
+    } catch (e) {
+      errors.push(`「${t.label}」：${e.message}`);
+    }
+  });
+  if (notionTargets_()[0]) useTarget_(notionTargets_()[0]);
+  const out = { at: Date.now(), types: Object.keys(byName).map(k => byName[k]), errors: errors };
+  // 掃描失敗就保留上次的結果
+  if (errors.length && !out.types.length && cur.types) out.types = cur.types;
+  sp.setProperty(ROUTES_AUTO_KEY, JSON.stringify(out));
+  if (errors.length) Logger.log('自動偵測筆記分類失敗：' + errors.join('；'));
+  return out;
+}
+
+// 頁面內容依順序攤平：標題、分頁、內嵌資料庫（會進到欄位、toggle、標題 toggle 裡，最多 3 層）
+function flattenNotionPage_(id, depth) {
+  const out = [];
+  let cursor = '';
+  for (let n = 0; n < 10; n++) {
+    const j = notion_('get', `/blocks/${id}/children?page_size=100${cursor ? '&start_cursor=' + cursor : ''}`);
+    (j.results || []).forEach(b => {
+      const h = /^heading_([123])$/.exec(b.type);
+      if (h) out.push({ kind: 'h', level: +h[1], text: ((b[b.type] && b[b.type].rich_text) || []).map(r => r.plain_text || (r.text && r.text.content) || '').join('') });
+      if (b.type === 'child_page') out.push({ kind: 'page', id: b.id, title: (b.child_page && b.child_page.title) || '' });
+      else if (b.type === 'child_database') out.push({ kind: 'db', id: b.id, title: (b.child_database && b.child_database.title) || '' });
+      else if (b.has_children && depth < 3 && ['column_list', 'column', 'toggle', 'synced_block', 'callout', 'heading_1', 'heading_2', 'heading_3'].indexOf(b.type) >= 0) {
+        flattenNotionPage_(b.id, depth + 1).forEach(x => out.push(x));
+      }
+    });
+    if (!j.has_more || !j.next_cursor) break;
+    cursor = j.next_cursor;
+  }
+  return out;
+}
+
+function routeName_(k) {
+  if (k === 'other') return LECTURE_TYPES.other;
+  const x = routeTypes_().find(r => r.key === k);
+  return x ? x.name : k;
+}
+
+// 課程類型代碼是否有效（有效的分類或 other）
+function normType_(k) {
+  k = String(k || '').trim();
+  if (!k) return '';
+  if (k.toLowerCase() === 'other') return 'other';
+  const list = routeTypes_();
+  const hit = list.find(r => r.key === k) || list.find(r => r.key.toLowerCase() === k.toLowerCase()) || list.find(r => r.name === k);
+  return hit ? hit.key : '';
+}
+
+// 從標題、檔名判斷：管理者設的關鍵字 > 內建規則（只認還存在的分類）
+function detectType_(text) {
+  const list = routeTypes_();
+  return lectureTypeFromWords_(text, list) || normType_(lectureTypeFromText_(text));
+}
+
+// 場次拆解的 prompt 與 JSON 格式：分類清單隨設定變動
+function sessionsTypeText_() {
+  return routeTypes_().map(r => `${r.key}＝${r.name}${r.words ? `（${r.words}）` : ''}`).concat(['other＝其他（學會演講、研討會、院際會議等，或都不像）']).join('；');
+}
+
+function sessionsSchema_() {
+  const sc = JSON.parse(JSON.stringify(SCHEMAS.SESSIONS));
+  sc.properties.sessions.items.properties.lecture_type.enum = routeTypes_().map(r => r.key).concat(['other']);
+  return sc;
+}
+
+// 子頁面 ID：指令碼屬性 前綴_ROUTE_類型 優先（填 off＝關掉），其次 CONFIG.NOTION_ROUTES[目標][類型]
+function routeId_(t, k) {
+  const v = secretOrEmpty_(`${t.prefix}_ROUTE_${String(k).toUpperCase()}`);
+  if (/^off$/i.test(v)) return '';
+  if (v) return v;
+  const x = routeTypes_().find(r => r.key === k);
+  return (x && x.ids && x.ids[t.key]) || '';
+}
+
+// 檢查每個子頁面能不能寫、欄位怎麼對應（checkSetup 與科務入口控制台共用）
+function routeReport_() {
+  const lines = [];
+  notionTargets_().forEach(t => routeTypes_().map(r => r.key).forEach(k => {
+    if (!routeId_(t, k)) return;
+    try {
+      const r = routeFor_({ t: t }, { lt: k });
+      const sc = r.schema;
+      lines.push(`✓ 「${t.label}」${routeName_(k)} → ${r.type === 'db' ? `資料庫（標題 ${sc.titleProp}、日期 ${sc.dateProp || '－'}、講者 ${sc.speakerProp ? sc.speakerProp.name : '－'}、分類 ${sc.tagsProp ? sc.tagsProp.name : '－'}）` : '頁面底下建子頁面'}`);
+    } catch (e) {
+      lines.push(`✗ 「${t.label}」${routeName_(k)}：${e.message}`);
+    }
+  }));
+  useTarget_(notionTargets_()[0] || NT);
+  if (!lines.length) lines.push('沒有設定子頁面：筆記都寫進課程筆記資料庫。');
+  return lines;
+}
+
+// 這個目標、這個課程類型有沒有指定子頁面：資料庫 → {type:'db'}；頁面 → {type:'page'}；沒設 → null
+function routeFor_(c, s) {
+  const k = normType_(s && s.lt);
+  if (!k || k === 'other') return null;
+  const prop = `${c.t.prefix}_ROUTE_${k.toUpperCase()}`;
+  const id = routeId_(c.t, k);
+  if (!id) return null;
+  const ck = c.t.key + ':' + id;
+  if (ROUTE_CACHE[ck]) return ROUTE_CACHE[ck];
+  useTarget_(c.t);
+  let r = null;
+  try {
+    const db = notion_('get', `/databases/${id}`);
+    r = { type: 'db', dbId: db.id, props: db.properties || {}, schema: resolveDatabaseSchema_(db.properties || {}), label: routeName_(k), prop: prop };
+  } catch (e) {
+    if (e.code !== 404 && e.code !== 400) throw e;
+    const page = fetchNotionPage_(id);
+    if (!page) throw systemError_(`找不到「${routeName_(k)}」的資料庫或頁面（${id}）：可能被移走或刪除，或沒有分享給這個 connection；要改位置就設指令碼屬性 ${prop}（填 off 關掉）。`);
+    r = { type: 'page', pageId: page.id, label: routeName_(k), prop: prop };
+  }
+  ROUTE_CACHE[ck] = r;
+  return r;
+}
+
+function ensureRoutedPage_(job, s, c, r) {
+  s.routed = s.routed || {};
+  s.routed[c.t.key] = 1;
+  if (r.type === 'page') {
+    const title = `${job.classDate ? job.classDate + ' ' : ''}${s.title}`.slice(0, 200);
+    const page = notion_('post', '/pages', { parent: { page_id: r.pageId }, properties: { title: { title: [{ text: { content: title } }] } } });
+    if (s.speaker) appendBlocks_(page.id, textBlocks_('paragraph', `**講者**：${s.speaker}`));
+    Logger.log(`已在「${c.t.label}」的「${r.label}」底下建立頁面：${title}`);
+    return { id: page.id, url: page.url || '' };
+  }
+  // 資料庫：同一天、同標題（同一堂課的 Part 2）就接在後面
+  if (r.schema.dateProp && job.classDate) {
+    const same = getSameDayNotionPages_(r.dbId, r.schema, job.classDate).find(p => p.title === s.title);
+    if (same) {
+      appendBlocks_(same.id, [nb_('divider', {})]);
+      Logger.log(`已合併到「${c.t.label}」「${r.label}」既有頁面：${s.title}`);
+      const pg = fetchNotionPage_(same.id);
+      return { id: same.id, url: (pg && pg.url) || '' };
+    }
+  }
+  const page = createNotionPage_(r.dbId, buildProps_(r.schema, s.title, job.classDate, s.tags, s.speaker, job.fileUrl, r.props), []);
+  Logger.log(`已在「${c.t.label}」的「${r.label}」資料庫建立頁面：${s.title}｜講者：${s.speaker || '未提及'}`);
   return { id: page.id, url: page.url || '' };
 }
 
@@ -923,14 +1141,16 @@ function finishJob_(job, sp, ctxs) {
     // 教科書不做當日統整，核心重點已寫在每章最後
     return;
   }
-  // 資料庫沒有日期欄位的目標不會做當日統整（無法依日期找同一天的頁面）：檔案完成就直接補核心重點
+  // 資料庫沒有日期欄位的目標、分到子頁面的筆記，不會做當日統整：檔案完成就直接補核心重點
   const noDate = ctxs.filter(c => !c.schema || !c.schema.dateProp);
-  noDate.forEach(c => job.sessions.forEach(s => {
+  ctxs.forEach(c => job.sessions.forEach(s => {
     const pg = s.pages && s.pages[c.t.key];
     if (!pg || s.off[c.t.key]) return;
+    if (noDate.indexOf(c) < 0 && !(s.routed && s.routed[c.t.key])) return;
+    useTarget_(c.t);
     try { ensureKeyPoints_(c, pg.id, { title: s.title, speaker: s.speaker }); } catch (e) { if (e.kind === 'quota') throw e; Logger.log(`「${c.t.label}」核心重點失敗：` + e); }
   }));
-  if (noDate.length) useTarget_(ctxs[0].t);
+  useTarget_(ctxs[0].t);
   if (!CONFIG.AUTO_RECONCILE_SAME_DAY) {
     // 不做當日統整時，檔案完成就補核心重點
     ctxs.filter(c => noDate.indexOf(c) < 0).forEach(c => job.sessions.forEach(s => {
@@ -1233,9 +1453,9 @@ function resolveDatabaseSchema_(props) {
   if (CONFIG.NOTION_DATE_PROP && props[CONFIG.NOTION_DATE_PROP] && props[CONFIG.NOTION_DATE_PROP].type === 'date') dateProp = CONFIG.NOTION_DATE_PROP;
   else dateProp = keys.find(k => props[k].type === 'date') || null;
 
-  const speakerName = findPropByCandidates_(props, [CONFIG.NOTION_SPEAKER_PROP, 'Speaker', 'speaker', 'spearker', '講者'], ['multi_select', 'select', 'rich_text']);
+  const speakerName = findPropByCandidates_(props, [CONFIG.NOTION_SPEAKER_PROP, 'Speaker', 'speaker', 'spearker', '講者', '主講', '講師', 'VS'], ['multi_select', 'select', 'rich_text']);
   const speakerProp = speakerName ? { name: speakerName, type: props[speakerName].type } : null;
-  let tagsName = findPropByCandidates_(props, [CONFIG.NOTION_TAGS_PROP, '分類', '分類標籤', '標籤', 'Tags', 'Category'], ['multi_select', 'select'], speakerName);
+  let tagsName = findPropByCandidates_(props, [CONFIG.NOTION_TAGS_PROP, '分類', '類別', '分類標籤', '標籤', 'Tags', 'Category'], ['multi_select', 'select'], speakerName);
   if (!tagsName) tagsName = keys.find(k => k !== speakerName && ['multi_select', 'select'].indexOf(props[k].type) >= 0) || null;
   const tagsProp = tagsName ? { name: tagsName, type: props[tagsName].type } : null;
   const srcName = CONFIG.NOTION_SOURCE_PROP && props[CONFIG.NOTION_SOURCE_PROP] && props[CONFIG.NOTION_SOURCE_PROP].type === 'url' ? CONFIG.NOTION_SOURCE_PROP : null;
@@ -1252,15 +1472,25 @@ function findPropByCandidates_(props, candidates, allowedTypes, excludeName) {
   return null;
 }
 
-function buildProps_(schema, title, classDate, tags, speaker, sourceUrl) {
+// dbProps（選填）：資料庫的欄位定義。選單欄位已經有選項時，只填對得上的選項（不新增）
+function buildProps_(schema, title, classDate, tags, speaker, sourceUrl, dbProps) {
+  const opts = name => {
+    const p = dbProps && dbProps[name];
+    const o = p && ((p.select && p.select.options) || (p.multi_select && p.multi_select.options));
+    return o && o.length ? o.map(x => x.name) : null;
+  };
   const p = { [schema.titleProp]: { title: [{ text: { content: String(title).slice(0, 200) } }] } };
   if (schema.dateProp && classDate) p[schema.dateProp] = { date: { start: classDate } };
   if (schema.tagsProp) {
-    const v = buildTagsPayload_(tags, schema.tagsProp.type);
+    const o = opts(schema.tagsProp.name);
+    const list = o ? (tags || []).map(t => matchOption_(t, o, CONFIG.TAG_ALIASES)).filter(Boolean) : tags;
+    const v = buildTagsPayload_(list, schema.tagsProp.type);
     if (v) p[schema.tagsProp.name] = v;
   }
   if (schema.speakerProp && speaker) {
-    const v = buildSingleValuePayload_(speaker, schema.speakerProp.type);
+    const o = schema.speakerProp.type === 'rich_text' ? null : opts(schema.speakerProp.name);
+    const sp = o ? matchOption_(speaker, o) : speaker;
+    const v = sp ? buildSingleValuePayload_(sp, schema.speakerProp.type) : null;
     if (v) p[schema.speakerProp.name] = v;
   }
   if (schema.sourceProp && sourceUrl) p[schema.sourceProp] = { url: sourceUrl };

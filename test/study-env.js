@@ -13,11 +13,13 @@ function fakeSheet(name) {
       const rg = {
         getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => { const row = data[r - 1 + i] || []; return row[c - 1 + j] == null ? '' : row[c - 1 + j]; })),
         setValues: v => { assert.strictEqual(v.length, nr, name + ' setValues 列數'); v.forEach((row, i) => { assert.strictEqual(row.length, nc, name + ' setValues 欄數'); const d = data[r - 1 + i] = data[r - 1 + i] || []; row.forEach((x, j) => { d[c - 1 + j] = x; }); }); return rg; },
-        setFontWeight: () => rg, insertCheckboxes: () => rg
+        setFontWeight: () => rg, insertCheckboxes: () => rg,
+        clearContent: () => { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (data[r - 1 + i]) data[r - 1 + i][c - 1 + j] = ''; return rg; }
       };
       return rg;
     },
     appendRow: row => { data.push(row.slice()); },
+    deleteRow: r => { data.splice(r - 1, 1); },
     setFrozenRows: () => {}
   };
   return sh;
@@ -44,7 +46,7 @@ function makeEnv(opt) {
     emails_: s => String(s || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase()).filter(x => /@/.test(x))
   };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(root, 'Study.gs'), 'utf8') + '\nthis.STUDY_TABS=STUDY_TABS;this.STUDY_CAMPBELL=STUDY_CAMPBELL;this.STUDY_BOX_DAYS=STUDY_BOX_DAYS;', ctx, { filename: 'Study.gs' });
+  vm.runInContext(fs.readFileSync(path.join(root, 'Study.gs'), 'utf8') + '\nthis.STUDY_TABS=STUDY_TABS;this.STUDY_CAMPBELL=STUDY_CAMPBELL;this.STUDY_BOX_DAYS=STUDY_BOX_DAYS;this.STUDY_CATS=STUDY_CATS;', ctx, { filename: 'Study.gs' });
   ctx.setToday = d => { today = d; };
   ctx.sheets = sheets;
   ctx.props = props;

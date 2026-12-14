@@ -68,6 +68,20 @@ assert.ok(!D('12/1 W9 Hb11 Cr1.0', '12/1 W9 Hb11 Cr1.0 K3.2'), '多了新項目�
 const m2 = H.merge('12/1 W8.1 Cr1.2', ['12/01 W 8.1 Cr 1.20', '12/2 Cr1.1', '12/2  Cr 1.1']);
 assert.deepStrictEqual(m2.add, ['12/2 Cr1.1']); assert.strictEqual(m2.dup, 2);
 
+// 整理 A+ 的寫法：Drain 不寫日期、不加冒號，Foley 不寫最近一班；藥物不寫日期，手術保留日期
+assert.strictEqual(H.tidy(3, '12/3 F: 1200->900(300)'), 'F 1200->900');
+assert.strictEqual(H.tidy(3, 'Foley：800->600'), 'Foley 800->600');
+assert.strictEqual(H.tidy(3, '12/3 c: 300->150(40)'), 'c 300->150(40)', 'CWV 保留最近一班');
+assert.strictEqual(H.tidy(3, 'p(R): 550->200(50)'), 'p(R) 550->200(50)', 'Pigtail 保留最近一班');
+assert.strictEqual(H.tidy(3, 'P(L) 400->350'), 'P(L) 400->350');
+assert.strictEqual(H.tidy(3, '12/3 拔F'), '拔F');
+assert.strictEqual(H.tidy(4, '12/3 Cefuroxime D3'), 'Cefuroxime D3');
+assert.strictEqual(H.tidy(4, '12/3 Hold Plavix'), 'Hold Plavix');
+assert.strictEqual(H.tidy(4, "12/3 R't URS-SM"), "12/3 R't URS-SM", '手術保留日期');
+assert.strictEqual(H.tidy(5, '12/3 Cr1.1'), '12/3 Cr1.1', '其他欄不動');
+assert.ok(H.question('', row).includes('Drain 與藥物不寫日期'), '輸出規定一定附上（就算 prompt 被改過）');
+assert.ok(H.suggest(['', '', '', 'F: 1200->900(300)', '', '', ''], '【Drain】\n12/2 F 1200->900').dup === 1, '交班單舊寫法有冒號也認得是重複');
+
 // 建議：只列有新內容的欄位
 const s = H.suggest(row, reply);
 assert.deepStrictEqual(s.cols.map(c => c.j), [3, 4, 5, 6]);
@@ -96,7 +110,7 @@ assert.strictEqual(ctx.f('a', 'ab'), null);
 // Code.gs：hoAddLines_ 新行加在最後、A+ 建議標黃底
 {
   const L = gs.split('\n'), i = L.findIndex(l => l.startsWith('function hoAddLines_('));
-  let src2 = ''; for (let k = i; k < L.length; k++) { src2 += L[k] + '\n'; if (/\}\)\}\s*$/.test(L[k])) break; }
+  let src2 = ''; for (let k = i; k < L.length; k++) { src2 += L[k] + '\n'; if (/(\}\)\}|return out\})\s*$/.test(L[k])) break; }
   const mkP = (t, cell) => { const p = { t, bg: [], getType: () => 'P', asParagraph: () => p, getText: () => p.t, setText(v) { p.t = v; return p; },
     editAsText: () => ({ setBackgroundColor: (a, b, c) => p.bg.push([a, b, c]) }) }; return p; };
   const mkC = t => { const c = { ps: [] }; t.split('\n').forEach(x => c.ps.push(mkP(x))); Object.assign(c, { getNumChildren: () => c.ps.length, getChild: k => c.ps[k], appendParagraph: v => { const p = mkP(v); c.ps.push(p); return p; } }); return c; };
@@ -107,7 +121,32 @@ assert.strictEqual(ctx.f('a', 'ab'), null);
   c = mkC('a\n'); c2.f(c, ['b'], false);
   assert.deepStrictEqual(c.ps.map(p => p.t), ['a', 'b']); assert.deepStrictEqual(c.ps[1].bg, [[0, 0, null]], '直接寫入不標黃');
   c = mkC('a'); c2.f(c, ['b'], true); assert.deepStrictEqual(c.ps.map(p => p.t), ['a', 'b']);
+  // 天數更新：同一種藥的舊行只改天數、刪掉新行；黃底的舊行、天數沒比較新的不動
+  const fsrc = n => { const j = L.findIndex(l => l.startsWith('function ' + n + '(')); let o = ''; for (let k = j; k < L.length; k++) { o += L[k] + '\n'; if (k > j && /^\S/.test(L[k + 1] || 'x')) break; } return o; };
+  const mkQ = (t, hl) => { const q = { t, hl, getType: () => 'P', asParagraph: () => q, getText: () => q.t,
+    editAsText: () => ({ insertText(at, v) { q.t = q.t.slice(0, at) + v + q.t.slice(at); }, deleteText(a, b) { q.t = q.t.slice(0, a) + q.t.slice(b + 1); } }) }; return q; };
+  const mkD = rows => { const c = { ps: rows.map(r => mkQ(r[0], r[1])) }; c.ps.forEach(q => { q.removeFromParent = () => c.ps.splice(c.ps.indexOf(q), 1); });
+    Object.assign(c, { getNumChildren: () => c.ps.length, getChild: k => c.ps[k], getChildIndex: q => c.ps.indexOf(q) }); return c; };
+  const c3 = { DocumentApp: { ElementType: { PARAGRAPH: 'P' } } }; vm.createContext(c3);
+  vm.runInContext(fsrc('hoPara_') + 'function hoIsHl_(p){return !!p.hl}\n' + fsrc('hoDayKey_') + fsrc('hoDayMerge_') + 'this.m=hoDayMerge_;this.k=hoDayKey_;', c3);
+  assert.strictEqual(c3.k('11/30 Cefuroxime D1'), c3.k('Cefuroxime  D12'), '日期、空白不影響');
+  assert.strictEqual(c3.k('Lasix 20mg'), '');
+  let d = mkD([['12/1 RIRS'], ['11/30 Cefuroxime D1'], ['Cefuroxime D5']]);
+  assert.strictEqual(c3.m(d, d.ps[2]), true); assert.deepStrictEqual(d.ps.map(q => q.t), ['12/1 RIRS', '11/30 Cefuroxime D5'], '改舊行天數');
+  d = mkD([['Cefuroxime D9'], ['Cefuroxime D10']]); c3.m(d, d.ps[1]); assert.deepStrictEqual(d.ps.map(q => q.t), ['Cefuroxime D10'], '位數變多');
+  d = mkD([['Cefuroxime D5'], ['Cefuroxime D3']]); assert.strictEqual(c3.m(d, d.ps[1]), false, '天數沒比較新不合併');
+  d = mkD([['Cefuroxime D3', 1], ['Cefuroxime D5']]); assert.strictEqual(c3.m(d, d.ps[1]), false, '黃底的舊行不動');
+  d = mkD([['Ceftriaxone D3'], ['Cefuroxime D5']]); assert.strictEqual(c3.m(d, d.ps[1]), false, '不同藥不合併');
+  const hd = fs.readFileSync(path.join(__dirname, '..', 'HandoffDoc.gs'), 'utf8');
+  assert.ok(/hdDayMerge_\(cell, p\)/.test(hd) && /function hdDayKey_/.test(hd), '交班單側邊欄接受時也合併天數');
 }
+// core：天數更新的比對
+assert.strictEqual(H.dayOld('Cefuroxime D5', ['12/1 RIRS', '11/30 Cefuroxime D1']), '11/30 Cefuroxime D1');
+assert.deepStrictEqual(H.merge('Cefuroxime D3', ['Cefuroxime D3', 'Cefuroxime D2']).add, [], '天數沒比較新算重複');
+assert.deepStrictEqual(H.merge('', ['Cefazolin D1', 'Cefazolin D2']).add, ['Cefazolin D2'], '同一種藥只留最新天數');
+assert.strictEqual(H.tidy(4, '12/2 Lasix 20mg IV Q12H'), 'Lasix 20mg IV Q12H', '有劑量的藥物去日期');
+assert.strictEqual(H.tidy(4, "12/3 R't RIRS"), "12/3 R't RIRS", '手術保留日期');
+assert.ok(/預防性抗生素/.test(H.question('', [], new Date())) && /removed/.test(H.question('自訂', [], new Date())), '自訂 prompt 也帶新規則');
 
 // manifest 指到的檔案都存在
 const man = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'manifest.json'), 'utf8'));
@@ -170,6 +209,36 @@ assert.ok(zsrc.length > 500, '找不到 ZIP 區段');
 const zctx = { TextEncoder, Blob, Uint8Array, Uint32Array, DataView, ArrayBuffer, Date }; vm.createContext(zctx);
 vm.runInContext(zsrc + '\nthis.ZIP=ZIP;', zctx);
 assert.strictEqual(zctx.ZIP.crc(new TextEncoder().encode('123456789')), 0xCBF43926);
+// 書籤版：bookmarklet.js 帶 __hoxBM 標記（下載頁 loader 靠它確認抓到對的檔）、content.js 認得書籤模式
+const bmSrc = fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'bookmarklet.js'), 'utf8');
+assert.ok(bmSrc.indexOf('__hoxBM') > 0, 'bookmarklet.js 要有 __hoxBM');
+assert.ok(/sessionStorage/.test(bmSrc) && !/localStorage/.test(bmSrc), '書籤版登入只存 sessionStorage');
+new Function(bmSrc);
+assert.ok(/window\.__hoxBM/.test(fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'content.js'), 'utf8')), 'content.js 要認得書籤模式');
+const ldm = ah.match(/const hoxLoaderSrc=(.*);\nconst hoxHref/);
+assert.ok(ldm, '找不到書籤 loader');
+const ldr = new Function('HOX_SRC', 'return ' + ldm[1])(['https://x/']);
+new Function(ldr);
+assert.ok(ldr.includes("'bookmarklet.js?t='") && ldr.includes("indexOf('__hoxBM')"), 'loader 抓 bookmarklet.js 並檢查標記');
+assert.ok(ldr.includes('連不到程式來源'), 'loader 中文提示解碼正確');
+// 快速登入：面板只收 GitHub Pages 送來的登入碼；下載頁只送給院內網域（不能用 '*'）
+{
+  const cs = fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'content.js'), 'utf8');
+  assert.ok(/e\.origin !== QORIGIN/.test(cs) && /QORIGIN = 'https:\/\/ttimcom-hue\.github\.io'/.test(cs), '快速登入要檢查來源');
+  assert.ok(/HOXQ_ORIGINS=\['https:\/\/intranet\.chimei\.org\.tw','http:\/\/intranet\.chimei\.org\.tw'\]/.test(ah) && !/postMessage\([^)]*'\*'/.test(ah), '登入碼只送院內網域');
+  assert.ok(/id="qok"/.test(ah), '要按「允許」才送');
+}
+// 交班單側邊欄做的書籤（HandoffDoc.gs 的 hdBmHref_）和下載頁用同一個載入程式
+{
+  const hdg = fs.readFileSync(path.join(__dirname, '..', 'HandoffDoc.gs'), 'utf8');
+  const a = ah.match(/const hoxLoaderSrc='\(function\(\)\{var S='\+JSON\.stringify\(HOX_SRC\)\+"(.*?)";\n/);
+  const b = hdg.match(/';var S=' \+ JSON\.stringify\(HD_HOX_SRC\) \+ (".*?");\n/);
+  assert.ok(a && b && JSON.parse(b[1]) === a[1], '兩邊書籤載入程式要一樣');
+  assert.ok(hdg.includes(JSON.stringify(['https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/aplus-ext/', 'https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/aplus-ext/', 'https://ttimcom-hue.github.io/Uro-OR/aplus-ext/']).replace(/","/g, "', '").replace(/^\["/, "['").replace(/"\]$/, "']")), '來源一樣');
+  const bm = fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'bookmarklet.js'), 'utf8'), cs = fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'content.js'), 'utf8');
+  assert.ok(/window\.__hoxTok = null/.test(bm) && /tk\.exp > Date\.now\(\)/.test(bm), '書籤版收交班單書籤的登入憑證、過期不用');
+  assert.ok(/if \(BM \|\| !a/.test(cs), '書籤版不續期（不然會登出書籤的憑證）');
+}
 (async () => {
   const buf = Buffer.from(await zctx.ZIP.build([{ name: 'aplus-ext/a.txt', data: new TextEncoder().encode('hi') }, { name: 'aplus-ext/安裝說明.md', data: new TextEncoder().encode('說明') }]).arrayBuffer());
   assert.strictEqual(buf.readUInt32LE(0), 0x04034b50);

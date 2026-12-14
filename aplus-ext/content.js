@@ -8,6 +8,7 @@
 (function () {
   if (window.top !== window || document.getElementById('hox-root')) return;
   const H = window.HOX;
+  const BM = !!window.__hoxBM; // 書籤版（bookmarklet.js）：沒有背景程式，登入只存在這個分頁
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const store = {
     get: k => new Promise(r => chrome.storage.local.get(k, v => r(v[k]))),
@@ -26,7 +27,7 @@
   const S = {
     open: false, auth: null, prompt: '', showPrompt: false, msg: '', loading: false,
     rows: [], sel: {}, res: {}, running: false, stop: false,
-    sched: { on: false, times: '06:30', doc: true }, showSched: false
+    sched: { on: false, times: '06:30', doc: true }, showSched: false, autoDoc: true
   };
   const ho = (op, extra) => gs(Object.assign({ action: 'ho', op, sess: S.auth && S.auth.token }, extra || {}));
 
@@ -47,7 +48,7 @@
   // 自動續期：剩不到 25 天就用目前的憑證換一組新的 30 天憑證（伺服器的登入碼 code → claim），使用者不用再登入
   async function renew() {
     const a = S.auth;
-    if (!a || a.exp - Date.now() > 25 * 864e5) return;
+    if (BM || !a || a.exp - Date.now() > 25 * 864e5) return;   // 書籤版不續期：登入只到關掉分頁，交班單書籤的短效憑證也不延長
     try {
       const code = await gs({ action: 'code', sess: a.token });
       const v = await gs({ action: 'claim', code });
@@ -95,18 +96,23 @@
   }
 
   // 定時自動整理（背景程式在設定的時間叫這裡）：重讀交班單、全選、跑一輪，跑完跳通知。只產生建議，不自動寫入。
-  async function autorun() {
+  // cmd＝交班網站遙控的指令編號：一定黃底寫進交班單，開始與結果回報給網站（只有人數）
+  async function autorun(cmd) {
     if (S.running) return { ok: false, err: '上一輪還在跑' };
     if (!S.auth) return { ok: false, err: '外掛還沒設定登入碼' };
+    const rep = (st, msg) => { if (cmd) gs({ action: 'ho', op: 'astat', sess: S.auth && S.auth.token, id: cmd, st, msg }).catch(() => {}); };
     (async () => {
       S.open = true; S.res = {};
       await renew(); await load(true);
-      if (!S.auth || !S.rows.length) { chrome.runtime.sendMessage({ type: 'notify', title: 'A+ 交班小幫手：自動整理失敗', message: S.msg || '交班單「目前住院中」沒有病人' }); return; }
+      if (!S.auth || !S.rows.length) { const m = S.msg || '交班單「目前住院中」沒有病人'; chrome.runtime.sendMessage({ type: 'notify', title: 'A+ 交班小幫手：自動整理失敗', message: m }); rep('err', m); return; }
       S.rows.forEach(r => { S.sel[r.mrn] = true; });
+      rep('run', '整理中：' + S.rows.length + ' 位，一位約 30 秒到 1 分鐘');
       const c = await runAll();
       const tail = (c.none ? '、' + c.none + ' 位沒有新內容' : '') + (c.err ? '、' + c.err + ' 位失敗' : '');
-      if (S.sched.doc !== false && c.ok) {
+      if (!c.ok) rep(c.err && !c.none ? 'err' : 'done', '沒有新內容可寫' + tail + (c.err ? '（失敗多半是 A+ 頁面被登出或 A+我要問連不上）' : ''));
+      if ((cmd || S.sched.doc !== false) && c.ok) {
         const w = await writeAll(true);
+        rep(w.ok ? 'done' : 'err', '黃底寫進交班單 ' + w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位寫入失敗）' : '') + tail);
         chrome.runtime.sendMessage({ type: 'notify', title: '交班建議已用黃底寫進交班單（' + new Date().toTimeString().slice(0, 5) + '）',
           message: w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位寫入失敗，請在 A+ 頁面確認）' : '') + tail + '。手機打開交班網站（黃部長住院）或交班單側邊欄「A+ 建議」接受或拒絕。' });
       } else chrome.runtime.sendMessage({ type: 'notify', title: '交班建議準備好了（' + new Date().toTimeString().slice(0, 5) + '）',
@@ -118,7 +124,7 @@
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (!m) return;
     if (m.type === 'busy?') reply({ busy: busy() });
-    else if (m.type === 'autorun') autorun().then(reply);
+    else if (m.type === 'autorun') autorun(m.cmd).then(reply);
     else return;
     return true;
   });
@@ -208,7 +214,10 @@
         const p = x.pick[c.j];
         h += `<div class="col"><div class="h"><input type="checkbox" data-on="${esc(r.mrn)}|${c.j}" ${p.on ? 'checked' : ''}>${esc(c.name)}</div>
           ${String(r.c[c.j] || '').trim() ? `<div class="old">${esc(String(r.c[c.j]).trim())}</div>` : ''}
-          <textarea rows="${Math.min(8, Math.max(2, p.v.split('\n').length + 1))}" data-v="${esc(r.mrn)}|${c.j}">${esc(p.v)}</textarea></div>`;
+          <textarea rows="${Math.min(8, Math.max(2, p.v.split('\n').length + 1))}" data-v="${esc(r.mrn)}|${c.j}">${esc(p.v)}</textarea>${(() => {
+            const olds = String(r.c[c.j] || '').split('\n'), u = p.v.split('\n').map(l => [l, H.dayOld(l, olds)]).filter(a => a[1]);
+            return u.length ? `<div class="mut">↻ 只更新天數（接受後改交班單原本那行，不多一行）：${u.map(a => esc(a[1].trim()) + ' → ' + esc(a[0].trim())).join('、')}</div>` : '';
+          })()}</div>`;
       });
       if (x.sug.cols.length && x.st !== 'done') h += `<div class="row"><button class="y" data-hl="${esc(r.mrn)}" ${x.st === 'saving' ? 'disabled' : ''} title="寫進交班單、標黃底，之後在 Google 文件逐條接受或拒絕">🟨 黃底寫進文件</button><button class="w" data-write="${esc(r.mrn)}" ${x.st === 'saving' ? 'disabled' : ''}>✅ 直接寫入</button><button data-skip="${esc(r.mrn)}">略過</button></div>`;
       if (x.note) h += `<div class="note">${esc(x.note)}</div>`;
@@ -217,19 +226,33 @@
     return h + '</div>';
   }
 
+  async function claim(code) {
+    code = String(code || '').trim().toUpperCase();
+    try { const v = await gs({ action: 'claim', code }); S.auth = { token: v.token, exp: v.exp, me: v.me }; await store.set('auth', S.auth); S.msg = ''; load(false); }
+    catch (x) { S.msg = /code/.test(x.message) ? '登入碼錯誤或已過期（10 分鐘內有效、只能用一次）' : '登入失敗：' + x.message; render(); }
+  }
+  // 快速登入：科務入口的下載頁（#hoxlogin 小視窗）按「允許」後把一次性登入碼 postMessage 回來；只收 GitHub Pages 那一頁送來的
+  const QORIGIN = 'https://ttimcom-hue.github.io', QLOGIN = QORIGIN + '/Uro-OR/aplus.html#hoxlogin';
+  window.addEventListener('message', e => {
+    if (e.origin !== QORIGIN || !e.data || typeof e.data.hoxCode !== 'string' || !/^[A-Za-z0-9]{6,9}$/.test(e.data.hoxCode) || S.auth) return;
+    S.open = true; claim(e.data.hoxCode);
+  });
   function render() {
     if (!S.open) { root.innerHTML = `<style>${CSS}</style><button class="fab" data-open>🔄 交班</button>`; return; }
     let b = '';
     if (!S.auth) {
-      b += `<p><b>第一次使用設定（只要一次）</b>：寫入交班單要確認是黃部長交班單的共用對象。</p>
-        <ol class="mut"><li>在自己手機或電腦打開科務入口 →「👤 我的帳號」→ 產生登入碼</li><li>把 8 碼輸入下面。之後外掛會自動續期，不用再登入（超過 30 天都沒用才要重設）。</li></ol>
-        <div class="row"><input type="text" id="code" maxlength="9" placeholder="例：AB12CD34" style="text-transform:uppercase"><button class="p" data-claim>登入</button></div>`;
+      b += `<p><b>${BM ? '登入' : '第一次使用設定（只要一次）'}</b>：寫入交班單要確認是黃部長交班單的共用對象。</p>
+        <ol class="mut"><li>在自己手機或電腦打開科務入口 →「👤 我的帳號」→ 產生登入碼</li><li>${BM ? '把 8 碼輸入下面。書籤版只記到關掉這個分頁為止，下次在別台電腦要再產生一次。' : '把 8 碼輸入下面。之後外掛會自動續期，不用再登入（超過 30 天都沒用才要重設）。'}</li></ol>
+        <div class="row"><input type="text" id="code" maxlength="9" placeholder="例：AB12CD34" style="text-transform:uppercase"><button class="p" data-claim>登入</button></div>
+        <div class="row"><button class="p" data-qlogin title="開一個小視窗到科務入口；這台電腦的 Chrome 已登入科務入口（Google 帳號）時，按「允許」就好，不用輸入登入碼">🔑 快速登入（不用輸入碼）</button></div>
+        <p class="mut">快速登入：這台電腦登入過科務入口就只要按「允許」；沒登入過會先請你用 Google 帳號登入。小視窗被擋時請允許彈出式視窗。</p>`;
     } else {
       b += `<div class="row"><span class="mut">已登入：${esc(S.who || (S.auth.me && (S.auth.me.name || S.auth.me.email)) || '')}</span>
         <button data-load ${S.loading || S.running ? 'disabled' : ''}>↻ 重讀交班單</button>
         <button data-tp>${S.showPrompt ? '收起 Prompt' : '⚙ Prompt'}</button>
-        <button data-ts>${S.showSched ? '收起定時' : '⏰ 定時'}</button>
-        <button data-logout title="清除這台電腦的設定">解除設定</button></div>`;
+        ${BM ? '' : `<button data-ts>${S.showSched ? '收起定時' : '⏰ 定時'}</button>`}
+        <button data-logout title="清除這台電腦的設定">${BM ? '登出' : '解除設定'}</button></div>`;
+      if (BM) b += '<div class="mut">⚡ 書籤版（臨時用）：關掉或重新整理這個分頁就要重新點書籤；登入只保留到關掉分頁。沒有定時整理與手機遙控。</div>';
       b += S.sched.on ? `<div class="mut">⏰ 每天 ${esc(H.parseTimes(S.sched.times).join('、'))} 自動整理（這個 A+ 頁面要一直開著）${S.sched.doc !== false ? '，跑完用黃底寫進交班單，在 Google 文件確認' : '，只產生建議，寫入仍要你在這裡確認'}</div>` : '';
       if (S.showSched) b += `<div class="card" style="margin-left:0"><label><input type="checkbox" id="son" ${S.sched.on ? 'checked' : ''}> 每天定時自動用 A+ 整理所有住院病人</label>
         <div><label><input type="checkbox" id="sdoc" ${S.sched.doc !== false ? 'checked' : ''}> 整理完自動用黃底寫進交班單（到 Google 文件側邊欄「A+ 建議」逐條接受／拒絕）</label></div>
@@ -242,8 +265,9 @@
       if (S.rows.length) {
         const all = S.rows.every(r => S.sel[r.mrn]), pend = Object.values(S.res).filter(x => x.st === 'ok').length;
         b += `<div class="row"><label><input type="checkbox" data-all ${all ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 全選（目前住院中 ${S.rows.length} 位）</label>
-          ${S.running ? '<button data-stop>⏹ 停止</button>' : '<button class="p" data-run>▶ 逐一用 A+ 整理</button>'}
+          ${S.running ? '<button data-stop>⏹ 停止</button>' : `<button class="p" data-run>${S.autoDoc ? '▶ 整理並黃底寫進交班單' : '▶ 逐一用 A+ 整理'}</button>`}
           ${!S.running && pend ? `<button class="y" data-hlall>🟨 ${pend} 位全部黃底寫進文件</button>` : ''}</div>`;
+        b += `<div class="mut"><label><input type="checkbox" id="adoc" ${S.autoDoc ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 整理完直接全部黃底寫進交班單（之後在交班網站或交班單側邊欄接受／拒絕）</label></div>`;
         b += S.rows.map(patient).join('');
       }
     }
@@ -263,19 +287,18 @@
   }
 
   root.addEventListener('click', async e => {
-    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-ts],[data-saves],[data-runnow]');
+    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-qlogin],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-ts],[data-saves],[data-runnow]');
     if (!t) return;
     if (t.hasAttribute('data-open')) { S.open = true; render(); await renew(); if (S.auth && !S.rows.length) load(false); return; }
     if (t.hasAttribute('data-close')) { S.open = false; render(); return; }
-    if (t.hasAttribute('data-claim')) {
-      const code = (root.getElementById('code').value || '').trim().toUpperCase();
-      try { const v = await gs({ action: 'claim', code }); S.auth = { token: v.token, exp: v.exp, me: v.me }; await store.set('auth', S.auth); S.msg = ''; load(false); }
-      catch (x) { S.msg = /code/.test(x.message) ? '登入碼錯誤或已過期（10 分鐘內有效、只能用一次）' : '登入失敗：' + x.message; render(); }
-      return;
+    if (t.hasAttribute('data-claim')) { claim(root.getElementById('code').value); return; }
+    if (t.hasAttribute('data-qlogin')) {
+      const w = window.open(QLOGIN, 'hoxqlogin', 'width=480,height=640');
+      S.msg = w ? '請在跳出的小視窗按「允許登入」…' : '小視窗被擋住了：請在網址列右邊允許彈出式視窗，或改用登入碼。'; render(); return;
     }
     if (t.hasAttribute('data-load')) { load(true); return; }
     if (t.hasAttribute('data-logout')) {
-      if (!confirm('清除這台電腦的設定？之後要重新輸入登入碼。')) return;
+      if (!confirm(BM ? '登出？之後要重新登入；從交班單產生的書籤也會失效。' : '清除這台電腦的設定？之後要重新輸入登入碼。')) return;
       const tok = S.auth && S.auth.token; S.auth = null; S.rows = []; S.res = {}; await store.del('auth');
       if (tok) gs({ action: 'logout', sess: tok }).catch(() => {});
       render(); return;
@@ -283,7 +306,11 @@
     if (t.hasAttribute('data-tp')) { S.showPrompt = !S.showPrompt; render(); return; }
     if (t.hasAttribute('data-savep')) { S.prompt = root.getElementById('prompt').value; await store.set('prompt', S.prompt); S.showPrompt = false; S.msg = 'Prompt 已儲存'; render(); return; }
     if (t.hasAttribute('data-resetp')) { S.prompt = H.DEFAULT_PROMPT; await store.del('prompt'); render(); return; }
-    if (t.hasAttribute('data-run')) { runAll(); return; }
+    if (t.hasAttribute('data-run')) {
+      const c = await runAll();
+      if (c && S.autoDoc && c.ok && !S.stop) { const w = await writeAll(true); S.msg = '整理完：' + c.ok + ' 位有新內容，已黃底寫進交班單 ' + w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位失敗，看各病人的訊息）' : '') + (c.err ? '；' + c.err + ' 位 A+ 失敗' : '') + '。到交班網站（手機可用）或交班單側邊欄「A+ 建議」接受或拒絕。'; render(); }
+      return;
+    }
     if (t.hasAttribute('data-stop')) { S.stop = true; S.msg = '跑完目前這位就停'; render(); return; }
     if (t.hasAttribute('data-write')) { write(t.getAttribute('data-write'), false); return; }
     if (t.hasAttribute('data-hl')) { write(t.getAttribute('data-hl'), true); return; }
@@ -301,6 +328,7 @@
   root.addEventListener('change', e => {
     const t = e.target;
     if (t.hasAttribute('data-sel')) { S.sel[t.getAttribute('data-sel')] = t.checked; render(); }
+    else if (t.id === 'adoc') { S.autoDoc = t.checked; store.set('autoDoc', t.checked); render(); }
     else if (t.hasAttribute('data-all')) { S.rows.forEach(r => { S.sel[r.mrn] = t.checked; }); render(); }
     else if (t.hasAttribute('data-on')) { const [m, j] = t.getAttribute('data-on').split('|'); S.res[m].pick[j].on = t.checked; }
   });
@@ -318,6 +346,7 @@
     await renew();
     S.prompt = (await store.get('prompt')) || H.DEFAULT_PROMPT;
     S.sched = Object.assign(S.sched, (await store.get('sched')) || {});
+    const ad = await store.get('autoDoc'); if (ad === false) S.autoDoc = false;
     render();
   })();
 })();

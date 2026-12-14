@@ -51,6 +51,31 @@ const CONFIG = {
   NOTION_SOURCE_PROP: '',          // 選填：URL 類型欄位（例如「原始檔」），放 Drive 原檔連結；頁面內容不放原檔 Callout
   AUTO_RECONCILE_SAME_DAY: true,   // 同日檔案都處理完後，自動拆場／講者介紹／Q&A 歸位
 
+  // 依課程類型分到 Notion 的子頁面（指令碼屬性，每個目標各自設定；沒設的類型照常寫進課程筆記資料庫）
+  //   前綴_ROUTE_VS／_ROUTE_JOURNAL／_ROUTE_BOOK／_ROUTE_SEVEN＝資料庫 ID（建一筆）或頁面 ID（在底下建子頁面）
+  //   例：NOTION_DEPT_ROUTE_VS＝科內「VS lecture」資料庫。課程類型＝上傳時選的 > 標題／檔名關鍵字 > AI 判斷
+  //   選單欄位（例如 VS lecture 的「VS」「類別」）只填既有選項；分類用 TAG_ALIASES 對應
+  // 預設的子頁面位置（指令碼屬性有設就以指令碼屬性為準；指令碼屬性填 off 可以關掉某一項）
+  NOTION_ROUTES: {
+    dept: {
+      vs: '215297bd59bd8034bc3ef8687dd6112c',        // 科內「VS lecture」資料庫（主題、Date、VS、類別）
+      journal: '2c0297bd59bd80148a3fe4366237cdcf',   // 科內「Journal reading」頁的「Journal」資料庫
+      book: '215297bd59bd80dc97e5fa8130e5b5bf',      // 科內「Book reading」頁「其他報告檔案」資料庫
+      seven: '208297bd59bd80b499e1e635e06cea08'      // 科內「七院聯合討論會」頁面（底下建子頁面）
+    }
+  },
+  // 自動偵測筆記分類：在 Notion 這一頁（標題底下）新增頁面或資料庫，就自動變成一類（每小時重新掃描；科務入口「📂 筆記分類」可以改、可以關掉某一類）
+  //   page＝上層頁面 ID；heading＝只看這個標題底下（空白＝整頁）；skip＝不要變成分類的頁面名稱
+  NOTION_ROUTE_SCAN: {
+    dept: { page: 'a40ece61b33441b8950284c54ab01f55', heading: '教學相關事務', skip: ['泌尿醫學知識庫'] }   // 科內首頁「教學相關事務」
+  },
+  TAG_ALIASES: {
+    '排尿障礙與婦女泌尿': ['功能泌尿', '功能性泌尿學', '排尿障礙'],
+    '小兒泌尿': ['小兒'],
+    '微創與達文西手術': ['微創', '手術', '達文西'],
+    '腎臟移植': ['移植']
+  },
+
   // 5. 泌尿科分類（AI 只會從這裡挑）
   UROLOGY_CATEGORIES: ['腫瘤', '結石', '男性學', '排尿障礙與婦女泌尿', '微創與達文西手術', '感染', '小兒泌尿', '腎臟移植', '其他'],
 
@@ -63,7 +88,8 @@ const CONFIG = {
     audio: '錄音檔',
     slides: '投影片（選填）',
     pdf: 'PDF 檔',                 // PDF 轉筆記表單（PDF_FORM_ID）：教科書章節、論文、指引
-    pdfKind: '文件類型'            // 選項：自動判斷／教科書／論文／指引／投影片
+    pdfKind: '文件類型',           // 選項：自動判斷／教科書／論文／指引／投影片
+    ltype: '課程類型'              // 選填，選項：VS lecture／Journal reading／Book reading／七院聯合討論會／其他課程或演講（決定分到 Notion 哪個子頁面）
   },
 
   // 7. 檔案與執行

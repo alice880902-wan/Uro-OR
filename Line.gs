@@ -20,6 +20,7 @@ const LINE_HELP = [
   '・讀書：專科讀書今日待做；讀書提醒 開／關：每天 7 點私訊提醒、週日週報',
   '・#公告 內容：同步到科務入口與晨會網站',
   '・傳會議圖片後打 #會議（私訊我可以直接傳圖或貼網址）：AI 放進行事曆',
+  '・#會議 後面直接貼公告文字（例：半年會預報、CCC 時間）：AI 讀出日期放進行事曆',
   '・網站：https://ttimcom-hue.github.io/Uro-OR/hub.html',
 ].join('\n');
 
@@ -57,6 +58,7 @@ function lineEvent_(ev) {
   if (!r) return;
   if (r.doc) return lineDoc_(ev, r.doc.id, r.doc.name);
   if (r.url) return lineUrl_(ev, r.url);
+  if (r.text) return lineTextCal_(ev, r.text);
   return lineReply_(ev, r.msgs);
 }
 
@@ -71,6 +73,8 @@ function lineCommand_(t, uid, dm) {
   if (/^(#|＃)會議/.test(c)) {
     const u = c.match(/https?:\/\/\S+/);
     if (u) return { url: u[0] };
+    const body = c.replace(/^(#|＃)會議[:：\s]*/, '').trim();
+    if (body.length >= 10) return { text: body };   // 「#會議」後面直接貼公告文字
     const p = CacheService.getScriptCache().get('lineimg:' + uid);
     if (p) { CacheService.getScriptCache().remove('lineimg:' + uid); return { doc: JSON.parse(p) }; }
     return nt('請先傳會議的圖片或 PDF，再打 #會議（15 分鐘內）；也可以打「#會議 網址」。');
@@ -272,6 +276,11 @@ function lineDoc_(ev, id, name) {
     const got = calDocRun_(doc, fname, {});
     msg = lineSave_('l:' + id, 'LINE：' + fname, got, () => attSave_(bytes, mt, fname));
   } catch (e) { msg = '辨識失敗：' + String(e.message || e).slice(0, 120); }
+  lineReply_(ev, [lineText_(msg)]);
+}
+function lineTextCal_(ev, text) {
+  let msg;
+  try { const v = meetingText_({ text }, true); msg = v.n ? lineResult_(v.n, 0, '', 0, '公告') + '\n' + v.items.slice(0, 8).map(x => `・${x.d.slice(5).replace('-', '/')} ${x.title}${x.who ? '（' + x.who + '）' : ''}`).join('\n') : '這段文字沒有讀到會議或日期。'; } catch (e) { msg = '辨識失敗：' + String(e.message || e).slice(0, 120); }
   lineReply_(ev, [lineText_(msg)]);
 }
 function lineUrl_(ev, url) {

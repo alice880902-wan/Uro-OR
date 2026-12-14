@@ -13,8 +13,9 @@ else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
+<script src="demo.js?v=1"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="行事曆"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="calendar.webmanifest"><link rel="apple-touch-icon" href="calendar-apple-touch-icon.png?v=2"><link rel="icon" type="image/png" href="calendar-favicon.png?v=2"><meta name="theme-color" content="#4b3b8f"><meta property="og:title" content="泌尿科 科內行事曆"><meta property="og:description" content="晨會、癌症討論會、Seminar、學會與科內活動・每個人是否參加"><meta property="og:image" content="og-calendar.png?v=2"><meta property="og:type" content="website">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="行事曆"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="calendar.webmanifest"><link rel="apple-touch-icon" href="calendar-apple-touch-icon.png?v=3"><link rel="icon" type="image/png" href="calendar-favicon.png?v=3"><meta name="theme-color" content="#4b3b8f"><meta property="og:title" content="泌尿科 科內行事曆"><meta property="og:description" content="晨會、癌症討論會、Seminar、學會與科內活動・每個人是否參加"><meta property="og:image" content="og-calendar.png?v=3"><meta property="og:type" content="website">
 <title>泌尿科 科內行事曆</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
@@ -133,6 +134,14 @@ td.cl{cursor:pointer}td.cl:hover .st{outline:2px solid var(--scrub)}
  table.stack thead{display:none}table.stack tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}table.stack td{border:0;padding:0}table.stack td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--mut)}
 }
 @media(min-width:700px){.imodal{align-items:center}}
+/* 手機月曆：格子太窄放不下活動名稱，改成分類顏色的小圓點；點那一天，下面列出完整活動並自動捲過去 */
+@media (max-width:700px){
+ .mc{flex-direction:row;flex-wrap:wrap;align-content:flex-start;gap:3px;min-height:56px;padding:3px}
+ .mc .dn{flex:none;margin-right:100%}
+ .mc .pill{flex:none;width:9px;height:9px;padding:0!important;border:0;border-radius:50%;background:var(--c);font-size:0!important;pointer-events:none}
+ .mc .more{display:none}
+ .mc .lvx{width:100%}
+}
 @media print{header,.bar .seg,.cats,.foot,.hside{display:none}body{background:#fff}}
 </style>
 </head>
@@ -196,9 +205,9 @@ let S={people:null,cfg:null,mp:null,md:null,cal:null,cc:LS.get('cccache'),err:''
 /* 打開先畫上次的資料（本機 or:calcache），背景讀到最新的再重畫；只有名冊、行事曆、班表，沒有病人資料 */
 {const c=LS.get('calcache');if(c&&typeof c==='object')Object.assign(S,c)}
 let edit=!!LS.get('calEdit'),me=LS.get('calMe')||(window.AUTH?AUTH.prefs().me:'')||'',hideCats=LS.get('calHide')||[],noRoutine=!!LS.get('calNoRoutine');
-let cur=today,sel=today,openKey='',form=null,imp=null,gOpen=false,gR=!!LS.get('calGR');
+let cur=today,sel=today,openKey='',form=null,imp=null,gOpen=false,gR=!!LS.get('calGR'),gAll=!!LS.get('calGAll');
 const page=()=>{const h=location.hash.slice(1);return ['month','week','list','att','setup'].includes(h)?h:'month'};
-const CAL=()=>{const c=S.cal||(S.cal={});c.events=c.events||[];if(!c.rules)c.rules=DEF_RULES.map(x=>({...x}));c.skip=c.skip||{};c.att=c.att||{};c.mcat=c.mcat||{};c.hideM=c.hideM||{};c.hideO=c.hideO||{};
+const CAL=()=>{const c=S.cal||(S.cal={});c.events=c.events||[];if(!c.rules)c.rules=DEF_RULES.map(x=>({...x}));c.skip=c.skip||{};c.att=c.att||{};c.mcat=c.mcat||{};c.hideM=c.hideM||{};c.hideO=c.hideO||{};c.who=c.who||{};
  /* 舊資料的預設例行還沒填時間地點 → 補上 */
  c.rules.forEach(r=>{const d=DEF_RULES.find(x=>x.id===r.id);if(d&&!r.time&&!r.place){r.time=d.time;r.place=d.place}});return c};
 
@@ -207,6 +216,12 @@ const ROLE_ORD='VSFRNP';   // 主治、Fellow、住院醫師、專科護理師�
 const lvN=p=>p.role==='R'?(p.lv==='CR'?9:+String(p.lv||'').replace(/\D/g,'')||0):0;
 const PPL=()=>((S.people&&S.people.people)||[]).filter(p=>p&&p.id&&p.on!==false).sort((a,b)=>ROLE_ORD.indexOf(a.role)-ROLE_ORD.indexOf(b.role)||lvN(b)-lvN(a)||String(a.n).localeCompare(String(b.n),'zh-Hant'));
 const pname=p=>p.full||p.n;
+/* 報告人員：單次活動存在 event.who（人員 id）；匯入的（行程表 PDF、貼上文字、截圖、議程）存在 calendar/events.who[場次鍵]；
+   還沒選過的，用 AI 讀到的名字（whoTxt：全名、簡稱、英文名／LINE 暱稱）對名冊 */
+const whoMatch=t=>{const L=PPL(),out=[];String(t||'').split(/[、,，\/／\s]+/).map(s=>s.replace(/^@/,'').replace(/(醫師|主任|部長|學長|學姐|總醫師)$/,'').trim()).filter(s=>s.length>=2).forEach(s=>{const lo=s.toLowerCase();
+  const p=L.find(x=>x.full===s||x.n===s)||L.find(x=>String(x.en||'').split(/[,，、\/]/).some(a=>a.trim().toLowerCase()===lo))||L.find(x=>x.full&&s.length>=2&&x.full.endsWith(s));if(p&&!out.includes(p.id))out.push(p.id)});return out};
+const presenters=o=>{if(!o)return{ids:[],auto:false};const v=o.src==='e'?o.who:CAL().who[o.key];if(Array.isArray(v))return{ids:v,auto:false};const ids=whoMatch(o.whoTxt);return{ids,auto:ids.length>0}};
+const pnames=ids=>ids.map(id=>{const p=PPL().find(x=>x.id===id);return p?pname(p):''}).filter(Boolean);
 const plv=p=>p.role==='R'?(p.lv||'R'):p.role==='F'?'Fellow':p.role==='NP'?(p.lv||'專師'):(p.lv||'主治');
 const GRP=[['VS','主治醫師'],['F','Fellow'],['R','住院醫師'],['NP','專科護理師']];
 /* 只有重要醫學會（學會／研討會，不含投稿截止）和 Seminar 要調查出席，其他活動不顯示出席 */
@@ -273,7 +288,7 @@ function occs(a,b,all){const C=CAL(),out=[];
    if(!near(r.rule.title,x.title))r.title=r.rule.title+'：'+[...(r.subT=r.subT||[]),x.title].join('、'),r.subT.push(x.title);return}
   if(out.some(o=>o.src!=='r'&&o.date===x.d&&near(o.title,x.title)))return;
   const cat=/醫學會|院際會議|投稿截止|報名|錄取/.test(x.kind||'')?'conf':x.kind==='課程'?'teach':(g=>g==='other'?'teach':g)(guessCat(x.title));
-  out.push({id:key,title:x.title,date:x.d,end:x.end||'',time:x.t||'',tend:x.tend||'',place:x.place||'',note:[x.who,x.note].filter(Boolean).join('；'),cat,aud:'all',key,src:'a',kind:x.kind,srcL:x.src||'',url:x.url||'',sk:x.sk,file:x.file||null,hidden:hid})});
+  out.push({id:key,title:x.title,date:x.d,end:x.end||'',time:x.t||'',tend:x.tend||'',place:x.place||'',note:x.note||'',whoTxt:x.who||'',cat,aud:'all',key,src:'a',kind:x.kind,srcL:x.src||'',url:x.url||'',sk:x.sk,file:x.file||null,hidden:hid})});
  /* Chart run 不預報，改成一週前在行事曆放一則提醒 */
  ((S.mc&&S.mc.items)||[]).forEach(x=>{if(!x||!x.d||!x.title||!/Chart run/i.test(x.title))return;const d=addD(x.d,-7);if(d>b||d<a)return;const key='a:提醒'+x.title.replace(/@/g,'').slice(0,26)+'@'+d;
   const hid=!!(C.hideO[key]||autoHidden(d,'提醒：下週 '+x.title));if(hid&&!all)return;
@@ -333,7 +348,7 @@ function evCard(o,opt){opt=opt||{};const p=meP(),inv=p&&invited(o).includes(p);
  return `<div class="ev${o.src==='o'||o.src==='g'?' ocr':''}" style="--c:${CC[o.cat]||'#888'}" data-act="open" data-k="${esc(o.key)}" role="button" tabindex="0">
   ${opt.noTime?'':`<div class="tm">${esc(tmTxt(o))||'<span class="note">—</span>'}</div>`}
   <div class="bd">${opt.noTime&&tmTxt(o)?`<span class="tm">${esc(tmTxt(o))}</span> `:''}<b>${esc(o.title)}</b> ${catChip(o.cat)}${o.end&&o.end>o.date?` <span class="note">${esc(dateTxt(o))}</span>`:''}
-   <div class="meta">${[o.place?'📍 '+esc(o.place):'',o.src==='r'?'🔁 例行':'',o.src==='m'?'🕣 晨會網站':'',o.src==='o'?'🔍 截圖辨識・待確認':'',o.src==='a'?'🤖 '+esc(o.kind||'行程表'):'',o.sub?'📋 '+o.sub.map(esc).join('、'):'',o.src==='g'?'🕣 議程提到・待確認':'',o.src==='l'?'🗓️ 調度板':'',o.pre?'🎤 晨會預報'+(o.preWho?'（'+esc(o.preWho)+'）':''):''].filter(Boolean).join('・')}</div>
+   <div class="meta">${[o.place?'📍 '+esc(o.place):'',o.src==='r'?'🔁 例行':'',o.src==='m'?'🕣 晨會網站':'',o.src==='o'?'🔍 截圖辨識・待確認':'',o.src==='a'?'🤖 '+esc(o.kind||'行程表'):'',o.sub?'📋 '+o.sub.map(esc).join('、'):'',o.src==='g'?'🕣 議程提到・待確認':'',o.src==='l'?'🗓️ 調度板':'',o.pre?'🎤 晨會預報'+(o.preWho?'（'+esc(o.preWho)+'）':''):'',(w=>w.length?'👤 '+esc(w.join('、')):'')(pnames(presenters(o).ids))].filter(Boolean).join('・')}</div>
    ${o.cat==='mtg'&&agendaOf(o.date).length&&!opt.noAgenda?`<div class="meta">議程 ${agendaOf(o.date).length} 項</div>`:''}</div>
   <div class="side">${cntHtml(o)}${inv?rsvp(o,p,true):''}</div></div>`}
 const catBar=()=>`<div class="cats">${CATS.map(([k,n,c])=>`<button class="cat ${hideCats.includes(k)?'off':''}" style="--c:${c}" data-act="cat" data-c="${k}" aria-pressed="${!hideCats.includes(k)}">${n}</button>`).join('')}</div>`;
@@ -402,13 +417,15 @@ function setupPage(){const C=CAL(),R=C.rules.filter(r=>!r.del);
  <section class="card"><h2>🕣 晨會網站的重要會議 <small>雙向同步：在月曆點會議可直接編輯、刪除（晨會網站一起更新）；這裡改分類或只在行事曆不顯示</small></h2>
   ${mev.length?`<table class="stack"><tbody>${mev.map(e=>`<tr><td data-l="會議"><b>${esc(e.title)}</b> <span class="note">${md(e.date)}${e.end&&e.end>e.date?' ～ '+md(e.end):''}</span></td><td data-l="分類"><select data-ch="mcat" data-id="${esc(e.id)}">${ECATS.map(([k,n])=>`<option value="${k}" ${(C.mcat[e.id]||mDefCat(e.title))===k?'selected':''}>${n}</option>`).join('')}</select></td><td data-l="顯示"><label class="row" style="gap:4px"><input type="checkbox" data-ch="hideM" data-id="${esc(e.id)}" ${C.hideM[e.id]?'':'checked'} style="min-height:0">顯示在行事曆</label></td></tr>`).join('')}</tbody></table>`:'<p class="note">晨會網站目前沒有登記的會議。</p>'}
   <p class="note"><a href="meeting.html#plan">到晨會網站新增會議 →</a></p></section>`}
-function aiSection(){const M=S.mc||{},L=M.items||[],src={};L.forEach(x=>{if(/^[ufw]:/.test(x.sk||'')){(src[x.sk]=src[x.sk]||{n:0,label:x.src}).n++}});
+let aiTxtMsg='';
+function aiSection(){const M=S.mc||{},L=M.items||[],src={};L.forEach(x=>{if(/^[ufwlt]:/.test(x.sk||'')){(src[x.sk]=src[x.sk]||{n:0,label:x.src}).n++}});
  /* 新版 Apps Script 有 files（含只有班表、沒有會議的檔案） */
  (M.files||[]).forEach(f=>{const o=src[f.k]=src[f.k]||{n:f.n,label:f.src};o.extra=[f.duty?`值班 ${f.dn} 天（${+f.duty.slice(0,4)}/${+f.duty.slice(5)}）`:'',f.lv?`休假代理 ${f.lv} 筆`:'',f.err?`⚠ 有部分沒讀到（${f.err.slice(0,40)}）${f.retry?'，下個小時自動重讀':'，請重新上傳'}`:''].filter(Boolean).join('、')});
  const conf=L.filter(x=>x.sk==='conf'&&x.kind==='醫學會'),dl=L.filter(x=>x.sk==='conf'&&x.kind==='投稿截止'&&x.d>=today);
  return `<section class="card"><h2>🤖 每月開會行程與重要醫學會 <small>上傳每月的開會行程 PDF（或照片），AI 讀出每一場會議放進行事曆；醫學會日期與投稿截止每週自動上網更新</small></h2>
   ${M.ai===false?'<p class="note" style="color:var(--red)">Apps Script 還沒設定 CLAUDE_API_KEY，上傳與自動更新暫時不能用（見開發說明）。</p>':''}
   <div class="row"><label class="btn s p" style="cursor:pointer">⬆ 上傳開會行程 PDF／圖片<input type="file" id="aipdf" accept="application/pdf,image/*" style="display:none"></label><span class="note" id="aimsg">也可以把檔名含「開會行程／人力表」的 PDF 放進 Drive「W2 科部晨會」資料夾，每小時自動讀取。</span></div>
+  <details style="margin-top:8px" ${aiTxtMsg?'open':''}><summary>📋 貼上 LINE 公告文字</summary><p class="note" style="margin:4px 0">例如半年會預報、CCC 時間、繳交期限：整段貼上，AI 讀出日期、名稱與負責的人放進行事曆（不要貼病人資料）。</p><textarea id="aitxt" rows="6" style="width:100%" placeholder="@某某 12/29 …"></textarea><div class="row" style="margin-top:4px"><button class="btn s p" data-act="aitxt">辨識並加入行事曆</button><span class="note" id="aitxtmsg">${esc(aiTxtMsg)}</span></div></details>
   ${Object.keys(src).length?`<h3>已匯入的行程</h3>${Object.entries(src).map(([k,v])=>`<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line)"><span style="flex:1">${esc(v.label)} <span class="note">${v.n} 場${v.extra?'、'+esc(v.extra):''}</span></span>${edit?`<button class="btn s d" data-act="aidel" data-k="${esc(k)}">刪除</button>`:''}</div>`).join('')}`:''}
   <h3>重要醫學會 ${M.confTs?`<small class="note">上網更新於 ${new Date(M.confTs).getMonth()+1}/${new Date(M.confTs).getDate()}（每 3 天自動更新）</small>`:''} ${edit?`<button class="btn s" data-act="confnow">🔄 立即上網更新</button><span class="note" id="confmsg"></span>`:''}</h3>
   <table class="stack"><tbody>${conf.map(x=>`<tr><td data-l="會議"><b>${esc(x.title)}</b>${x.url?` <a class="note" href="${esc(x.url)}" target="_blank" rel="noopener">官網 ↗</a>`:''}</td><td data-l="日期">${x.d?esc(dateTxt({date:x.d,end:x.end})):`<span class="note">${esc(x.note||'日期待公布')}</span>`}</td><td data-l="地點">${esc(x.place||'')}</td><td data-l="報名／錄取">${L.filter(y=>y.ck===x.ck&&/報名|錄取/.test(y.kind)).map(y=>`<span class="${y.d<today?'note':''}">${esc(y.title.replace(x.title,'').trim())} ${md(y.d)}</span>`).join('<br>')||'<span class="note">—</span>'}</td><td data-l="投稿截止">${L.filter(y=>y.ck===x.ck&&y.kind==='投稿截止').map(y=>`<span class="${y.d<today?'note':''}">${md(y.d)}${/late/.test(y.title)?'（late-breaking）':''}</span>`).join('<br>')||'<span class="note">—</span>'}</td></tr>`).join('')}</tbody></table>
@@ -456,7 +473,8 @@ function detailDialog(){const o=findOcc(openKey);if(!o){openKey='';return''}
  return `<div class="imodal" data-act="close"><div class="ibox" role="dialog" aria-label="${esc(o.title)}">
  <div class="row" style="justify-content:space-between;align-items:flex-start"><h2 style="margin:0">${esc(o.title)}</h2><button class="btn s" data-act="close" aria-label="關閉">✕</button></div>
  <div class="row" style="margin:4px 0 10px">${catChip(o.cat)}${o.hidden?' <span class="chip a">不顯示中</span>':''}</div>
- <dl class="dl"><dt>日期</dt><dd>${esc(dateTxt(o))} <span class="note">${until(o.date)}</span></dd>${tmTxt(o)?`<dt>時間</dt><dd>${esc(tmTxt(o))}</dd>`:''}${o.place?`<dt>地點</dt><dd>${esc(o.place)}</dd>`:''}${o.note?`<dt>備註</dt><dd>${esc(o.note)}</dd>`:''}${o.sub?`<dt>行程表</dt><dd>${o.sub.map(esc).join('<br>')}</dd>`:''}${o.file&&o.file.id?`<dt>附件</dt><dd><a href="https://drive.google.com/file/d/${encodeURIComponent(o.file.id)}/view" target="_blank" rel="noopener">📎 ${esc(o.file.name||'原始檔')} ↗</a>${/^image\//.test(o.file.mime||'')?`<br><img src="https://drive.google.com/thumbnail?id=${encodeURIComponent(o.file.id)}&sz=w800" alt="${esc(o.title)} 的圖片" loading="lazy" style="max-width:100%;margin-top:6px;border-radius:8px" onerror="this.remove()">`:''}</dd>`:''}${o.url?`<dt>官網</dt><dd><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.url.replace(/^https?:\/\//,'').slice(0,40))} ↗</a></dd>`:''}${srcTxt(o)?`<dt>來源</dt><dd class="note">${esc(srcTxt(o))}</dd>`:''}${needsAtt(o)?`<dt>對象</dt><dd>${esc((AUD.find(x=>x[0]===o.aud)||AUD[0])[1])}（${inv.length} 人）</dd>`:''}</dl>
+ <dl class="dl"><dt>日期</dt><dd>${esc(dateTxt(o))} <span class="note">${until(o.date)}</span></dd>${tmTxt(o)?`<dt>時間</dt><dd>${esc(tmTxt(o))}</dd>`:''}${o.place?`<dt>地點</dt><dd>${esc(o.place)}</dd>`:''}${(()=>{const pr=presenters(o),nm=pnames(pr.ids);return nm.length||o.whoTxt?`<dt>報告人員</dt><dd>${nm.length?esc(nm.join('、')):''}${pr.auto?' <span class="note">（依 AI 讀到的名字，未確認）</span>':''}${o.whoTxt&&!nm.length?esc(o.whoTxt)+' <span class="note">（名冊對不到）</span>':''}</dd>`:''})()}${o.note?`<dt>備註</dt><dd>${esc(o.note)}</dd>`:''}${o.sub?`<dt>行程表</dt><dd>${o.sub.map(esc).join('<br>')}</dd>`:''}${o.file&&o.file.id?`<dt>附件</dt><dd><a href="https://drive.google.com/file/d/${encodeURIComponent(o.file.id)}/view" target="_blank" rel="noopener">📎 ${esc(o.file.name||'原始檔')} ↗</a>${/^image\//.test(o.file.mime||'')?`<br><img src="https://drive.google.com/thumbnail?id=${encodeURIComponent(o.file.id)}&sz=w800" alt="${esc(o.title)} 的圖片" loading="lazy" style="max-width:100%;margin-top:6px;border-radius:8px" onerror="this.remove()">`:''}</dd>`:''}${o.url?`<dt>官網</dt><dd><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.url.replace(/^https?:\/\//,'').slice(0,40))} ↗</a></dd>`:''}${srcTxt(o)?`<dt>來源</dt><dd class="note">${esc(srcTxt(o))}</dd>`:''}${needsAtt(o)?`<dt>對象</dt><dd>${esc((AUD.find(x=>x[0]===o.aud)||AUD[0])[1])}（${inv.length} 人）</dd>`:''}</dl>
+ ${edit&&['e','a','o','g','r'].includes(o.src)?(()=>{const sel=presenters(o).ids;return `<details style="margin-top:8px" ${o.src==='a'&&presenters(o).auto?'open':''}><summary>👤 選擇報告人員${sel.length?'（'+sel.length+' 人）':''}</summary><div class="pick" id="whopick" style="margin-top:6px">${PPL().map(p=>`<label><input type="checkbox" value="${esc(p.id)}" ${sel.includes(p.id)?'checked':''}>${esc(pname(p))}</label>`).join('')}</div><div class="row" style="margin-top:6px"><button class="btn s p" data-act="whosave" data-k="${esc(o.key)}">儲存報告人員</button><button class="btn s" data-act="whoclear" data-k="${esc(o.key)}">清除</button></div></details>`})():''}
  ${ag.length?`<h3>晨會議程</h3><ol style="margin:0;padding-left:22px">${ag.slice(0,15).map(t=>`<li>${esc(t)}</li>`).join('')}</ol>`:''}
  <div class="row" style="margin-top:10px"><a class="btn s" href="${esc(gcal(o))}" target="_blank" rel="noopener">＋ Google 日曆</a><button class="btn s" data-act="ics1" data-k="${esc(o.key)}">⬇ .ics</button>
   ${edit&&o.src==='e'?`<button class="btn s" data-act="edit1" data-k="${esc(o.key)}">✏️ 編輯</button><button class="btn s d" data-act="del1" data-k="${esc(o.key)}">刪除</button>`:''}
@@ -508,18 +526,36 @@ function formDialog(){const f=form;
  <div class="row" style="margin-top:12px"><button class="btn p" type="submit">儲存</button><button class="btn" type="button" data-act="fcancel">取消</button>${f.id&&f.kind==='rule'?'<span style="flex:1"></span><button class="btn d" type="button" data-act="rdel">刪除例行會議</button>':''}</div></form></div>`}
 
 /* ---------- 同步到 Google 日曆：個人訂閱網址（Apps Script ?action=ics&me=人員id，只列自己回覆「✓ 參加」的；r=1 加每週晨會、癌症討論會） ---------- */
-const feedUrl=()=>gs.url+(gs.url.includes('?')?'&':'?')+'action=ics&me='+encodeURIComponent(me)+(gR?'&r=1':'')+(gs.token?'&token='+encodeURIComponent(gs.token):'');
-function gsyncDialog(){const p=meP(),u=me?feedUrl():'',wc=u.replace(/^https:/,'webcal:');
+const feedUrl=()=>gs.url+(gs.url.includes('?')?'&':'?')+'action=ics&me='+encodeURIComponent(gAll?'':me)+(gAll?'&all=1':'')+(gR?'&r=1':'')+(gs.token?'&token='+encodeURIComponent(gs.token):'');
+/* 預覽：網頁直接抓一次訂閱網址，看 Apps Script 有沒有回日曆、裡面有幾場（Google 日曆是空的時候用來判斷原因） */
+let gPrev={u:'',st:'',items:[],text:''};
+function gLoad(){if(!me&&!gAll)return;const u=feedUrl();if(gPrev.u===u&&gPrev.st)return;gPrev={u,st:'load',items:[],text:''};
+ fetch(u).then(r=>r.text()).then(t=>{if(!/BEGIN:VCALENDAR/.test(t))throw new Error(/"err"/.test(t)?t.slice(0,80):'不是日曆格式');
+  const items=t.split('BEGIN:VEVENT').slice(1).map(b=>{const g=k=>((b.match(new RegExp('\\n'+k+'[^:]*:(.*)'))||[])[1]||'').trim();const d=g('DTSTART').slice(0,8);return{title:g('SUMMARY').replace(/\\([,;\\])/g,'$1'),date:d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8)}}).filter(x=>x.title).sort((a,b)=>a.date<b.date?-1:1);
+  gPrev={u,st:'ok',items,text:t,old:gAll&&!/X-URO-FEED:2;all/.test(t)};if(gOpen)render()}).catch(e=>{gPrev={u,st:'err',items:[],text:String(e.message||e)};if(gOpen)render()})}
+function gPreview(){if(!me&&!gAll)return'';if(gPrev.u!==feedUrl()||!gPrev.st)return'';
+ if(gPrev.st==='load')return'<p class="note">檢查訂閱網址中…</p>';
+ if(gPrev.st==='err')return`<p class="note" style="color:var(--red)">⚠ 訂閱網址打不開或沒有回日曆（${esc(gPrev.text)}）。Apps Script 可能還沒更新到新版：到試算表選單按「🔄 程式更新」後再試。 <button class="btn s" data-act="gretry">重新檢查</button></p>`;
+ if(gPrev.old)return`<p class="note" style="color:var(--red)">⚠ Apps Script 還是舊版程式，還不認得「全部活動」，所以回傳的是空日曆。請到試算表選單按「🔄 程式更新」（或等每小時自動更新）後按 <button class="btn s" data-act="gretry">重新檢查</button>，出現場數後再訂閱。</p>`;
+ const up=gPrev.items.filter(x=>x.date>=today);
+ if(!up.length&&gAll)return`<p class="note" style="color:var(--amber,#b45309)">⚠ 這份日曆目前沒有接下來的活動。行事曆上還沒有今天以後的活動，或都設成不顯示。 <button class="btn s" data-act="gretry">重新檢查</button></p>`;
+ if(!up.length)return`<p class="note" style="color:var(--amber,#b45309)">⚠ 這份日曆<b>目前沒有任何活動</b>，所以 Google 日曆看起來是空的。日曆只放：你回覆「✓ 參加」的醫學會／Seminar、你要報告的場次，以及勾選的每週晨會、癌症討論會。先在活動回覆「✓ 參加」，或勾上面的「也放每週晨會」再重新訂閱。</p>`;
+ return`<p class="note">✓ 訂閱網址正常，接下來有 <b>${up.length}</b> 場：${up.slice(0,6).map(x=>`${md(x.date)} ${esc(x.title)}`).join('；')}${up.length>6?'…':''}</p>`}
+function gsyncDialog(){gLoad();const p=meP(),ok=me||gAll,u=ok?feedUrl():'',wc=u.replace(/^https:/,'webcal:');
  return `<div class="imodal" data-act="gclose"><div class="ibox" role="dialog" aria-label="同步到 Google 日曆"><div class="row" style="justify-content:space-between"><h2 style="margin:0">📅 同步到 Google 日曆</h2><button class="btn s" data-act="gclose" aria-label="關閉">✕</button></div>
- ${!me?'<p>先在右上角「我是」選自己，才會產生你個人的日曆。</p>':`
- <p style="margin-top:8px">訂閱後，<b>${esc(pname(p||{n:me}))}</b> 在行事曆回覆「✓ 參加」的會議（醫學會、Seminar）會自動出現在你的 Google 日曆，取消參加也會自動拿掉。每個人看到的只有自己的。</p>
+ <div class="seg" style="margin-top:8px"><button class="${gAll?'':'on'}" data-act="gmode" data-v="">只有我參加的</button><button class="${gAll?'on':''}" data-act="gmode" data-v="1">全部活動</button></div>
+ ${gAll?'<p style="margin-top:8px">訂閱後，行事曆上<b>所有活動</b>（醫學會、Seminar、教學、院際會議、開會行程表…，不含休假）都會出現在你的 Google 日曆，新增、修改、刪除也會自動跟著變。每個人訂閱的內容都一樣。</p>':''}
+ ${!ok?'<p>先在右上角「我是」選自己，才會產生你個人的日曆；或選「全部活動」。</p>':`
+ ${gAll?'':`<p style="margin-top:8px">訂閱後，<b>${esc(pname(p||{n:me}))}</b> 在行事曆回覆「✓ 參加」的會議（醫學會、Seminar）和自己要報告的場次會自動出現在你的 Google 日曆，取消參加也會自動拿掉。每個人看到的只有自己的。</p>`}
  <label class="row" style="gap:6px;color:var(--ink)"><input type="checkbox" data-ch="gR" ${gR?'checked':''} style="min-height:0;width:auto;display:inline">也放每週晨會、癌症討論會（週二、週四 07:25）</label>
- <div class="row" style="margin:10px 0"><a class="btn p" href="https://calendar.google.com/calendar/r?cid=${encodeURIComponent(wc)}" target="_blank" rel="noopener">＋ 加到 Google 日曆</a><a class="btn" href="${esc(wc)}">iPhone／Mac 行事曆</a><button class="btn" data-act="gcopy">複製訂閱網址</button></div>
+ <div class="row" style="margin:10px 0"><a class="btn p" href="https://calendar.google.com/calendar/r?cid=${encodeURIComponent(wc)}" target="_blank" rel="noopener">＋ 加到 Google 日曆</a><a class="btn" href="${esc(wc)}">iPhone／Mac 行事曆</a><button class="btn" data-act="gcopy">複製訂閱網址</button>${gPrev.st==='ok'&&gPrev.u===u&&gPrev.items.length?'<button class="btn" data-act="gdl">⬇ 下載 .ics（一次匯入）</button>':''}</div>
  <input readonly value="${esc(u)}" style="width:100%;font-size:12px" onclick="this.select()">
+ ${gPreview()}
  <ol class="note" style="padding-left:20px;margin:10px 0 0"><li>按「加到 Google 日曆」後，在 Google 日曆按「新增」就完成（用電腦或手機瀏覽器開，Google 日曆 App 不能直接新增訂閱）。</li>
  <li>如果沒有跳出新增畫面：Google 日曆電腦版左邊「其他日曆 ＋」→「加入網址」→ 貼上上面的網址。</li>
  <li>手機 Google 日曆 App 若沒看到：設定 → 點「泌尿科行事曆」→ 打開「同步處理」。</li>
- <li>Google 日曆大約每 8～24 小時才更新一次，剛回覆的不會馬上出現；急的話用單場的「＋ Google 日曆」。改了「也放每週晨會」要重新訂閱一次。</li></ol>`}
+ <li><b>加了但日曆是空的？</b>①看上面的檢查結果：0 場就是還沒有你參加或報告的活動；②Google 第一次抓可能要幾分鐘到幾小時；③Google 日曆左邊「其他日曆」裡的「泌尿科行事曆」要打勾才會顯示；④訂閱一直抓不到時，按「⬇ 下載 .ics」，再到 Google 日曆電腦版 設定 →「匯入與匯出」→ 匯入（一次性，之後的變更不會自動更新）。</li>
+ <li>Google 日曆大約每 8～24 小時才更新一次，剛回覆的不會馬上出現；急的話用單場的「＋ Google 日曆」。改了「全部／只有我參加的」或「也放每週晨會」，訂閱網址會變，要重新訂閱一次（舊的可以在 Google 日曆取消訂閱）。</li></ol>`}
  </div></div>`}
 
 /* ---------- 日曆匯出 ---------- */
@@ -580,7 +616,7 @@ async function savePlanM(mut){mut(MP());render();saving++;pendingM++;render();
  saving--;pendingM--;render()}
 /* 先改本機畫面，再讀最新的雲端資料、套用同一個修改後存回（避免蓋掉別人剛存的） */
 let pending=0;
-function prune(C){const lim=addD(today,-180);Object.keys(C.att).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim||!Object.keys(C.att[k]||{}).length)delete C.att[k]});Object.keys(C.skip).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim)delete C.skip[k]})}
+function prune(C){const lim=addD(today,-180);Object.keys(C.att).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim||!Object.keys(C.att[k]||{}).length)delete C.att[k]});Object.keys(C.skip).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim)delete C.skip[k]});Object.keys(C.who||{}).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim)delete C.who[k]})}
 async function saveCal(mut){mut(CAL());render();saving++;pending++;render();
  try{let fresh=null;try{fresh=await get(KEY)}catch(e){}if(fresh){S.cal=fresh;mut(CAL())}const C=CAL();prune(C);C.ts=Date.now();await set(KEY,C);syncPing(KEY)}catch(e){alert('儲存失敗，請稍後再試')}
  saving--;pending--;render()}
@@ -596,11 +632,14 @@ const upsert=(arr,x)=>{const i=arr.findIndex(y=>y.id===x.id);if(i>=0)arr[i]={...
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act;
  if(k==='close'||k==='fcancel'||k==='gclose'){if(e.target===b||b.tagName==='BUTTON'){if(k==='close')openKey='';else if(k==='gclose')gOpen=false;else form=null;render()}return}
  if(k==='gsync'){e.stopPropagation();gOpen=true;render();return}
+ if(k==='gmode'){e.stopPropagation();gAll=!!b.dataset.v;LS.set('calGAll',gAll);render();return}
+ if(k==='gretry'){e.stopPropagation();gPrev.st='';render();return}
+ if(k==='gdl'){e.stopPropagation();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([gPrev.text],{type:'text/calendar'}));a.download='泌尿科行事曆-'+(pname(meP()||{n:me}))+'.ics';a.click();return}
  if(k==='gcopy'){e.stopPropagation();copyText(feedUrl()).then(ok=>toast(ok?'✓ 已複製訂閱網址':'複製失敗，請手動選取網址'));return}
  e.stopPropagation();
  if(k==='edit'){edit=!edit;LS.set('calEdit',edit);if(!edit&&page()==='setup')location.hash='#month';render()}
  else if(k==='nav'){const n=+b.dataset.n,pg=page();if(!n){cur=today;sel=today}else if(pg==='month'){cur=addM(cur,n);sel=cur.slice(0,7)===today.slice(0,7)?today:cur}else cur=addD(cur,n*(pg==='week'?7:pg==='att'?56:42));render()}
- else if(k==='day'){sel=b.dataset.d;if(sel.slice(0,7)!==cur.slice(0,7))cur=sel;render()}
+ else if(k==='day'){sel=b.dataset.d;if(sel.slice(0,7)!==cur.slice(0,7))cur=sel;render();if(matchMedia('(max-width:700px)').matches){const h=document.querySelector('.dayh');if(h)h.scrollIntoView({behavior:'smooth',block:'start'})}}
  else if(k==='open'){openKey=b.dataset.k;render()}
  else if(k==='attlink'){const o=findOcc(b.dataset.k);if(o)copyText(`${md(o.date)} ${o.title}\n請點連結，選自己的名字回覆出席：\n${attLink(o)}`).then(ok=>toast(ok?'✓ 已複製，貼到 LINE 群組':'複製失敗'))}
  else if(k==='attcopy'){const o=findOcc(b.dataset.k);if(o)copyText(attText(o)).then(ok=>toast(ok?'✓ 已複製名單，貼到 LINE 群組':'複製失敗'))}
@@ -616,12 +655,16 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  else if(k==='redit'){const r=CAL().rules.find(x=>x.id===b.dataset.id);if(r){form={...r,kind:'rule',date:r.from||today};openKey='';render()}}
  else if(k==='rdel'){const id=form&&form.id;if(id&&confirm('刪除這個例行會議？（過去的出席紀錄也會看不到）')){form=null;saveCal(C=>{const r=C.rules.find(x=>x.id===id);if(r){r.del=true;r.ts=Date.now()}})}}
  else if(k==='skip'){const kk=b.dataset.k,id=kk.slice(2);if(confirm('這次取消（不開）？')){openKey='';saveCal(C=>{C.skip[id]=1})}}
- else if(k==='ocrok'){const o=findOcc(b.dataset.k);if(o){form={kind:'event',title:o.title,cat:o.cat,date:o.date,end:o.end,time:o.time,place:o.place,aud:'all',note:'',pre:o.src==='g'&&/預報/.test(o.note)};openKey='';render()}}
+ else if(k==='ocrok'){const o=findOcc(b.dataset.k);if(o){form={kind:'event',title:o.title,cat:o.cat,date:o.date,end:o.end,time:o.time,place:o.place,aud:'all',note:o.note||'',who:presenters(o).ids,pre:o.src==='g'&&/預報/.test(o.note)};openKey='';render()}}
+ else if(k==='whosave'||k==='whoclear'){const o=findOcc(b.dataset.k);if(!o)return;const ids=k==='whoclear'?[]:[...document.querySelectorAll('#whopick input:checked')].map(i=>i.value);
+  saveCal(C=>{if(o.src==='e'){const x=C.events.find(y=>y.id===o.id);if(x){x.who=ids;x.ts=Date.now()}}else C.who[o.key]=ids});toast(ids.length?'已儲存報告人員：'+pnames(ids).join('、'):'已清除報告人員')}
  else if(k==='hideo'){const o=findOcc(b.dataset.k);if(!o)return;const hk=o.date+'|'+o.title,kk=o.key;
   if(o.hidden){if(CAL().hideO[kk])saveCal(C=>{delete C.hideO[kk]});if(autoHidden(o.date,o.title))savePlanM(M=>{delete M.hideAuto[hk]})}else{openKey='';savePlanM(M=>{M.hideAuto[hk]=true})}}
  else if(k==='medit'){const o=findOcc(b.dataset.k);if(o&&o.raw){form={...o.raw,kind:'mtg',cat:o.cat,aud:'all'};openKey='';render()}}
  else if(k==='mdel'){const o=findOcc(b.dataset.k);if(o&&confirm(`刪除「${o.title}」？（晨會網站也會一起刪除）`)){openKey='';savePlanM(M=>{const x=M.events.find(y=>y.id===o.id);if(x){x.del=true;x.ts=Date.now()}})}}
  else if(k==='confnow'){const m=$('#confmsg');if(m)m.textContent='上網查詢中…（約 1–3 分鐘）';fetch(q_('action=confRefresh')).then(r=>r.json()).then(j=>{if(!j.ok)throw new Error(j.err==='auth'?'請先登入（右上角）':j.err);S.mc=j.value.cal;render();toast('已更新：'+(j.value.log.join('、')||'沒有變更'))}).catch(e=>{const m=$('#confmsg');if(m)m.textContent='失敗：'+e.message})}
+ else if(k==='aitxt'){const t=($('#aitxt')||{}).value||'',m=$('#aitxtmsg');if(t.trim().length<6)return alert('請先貼上公告文字');if(m)m.textContent='AI 辨識中…（約 20 秒）';
+  aiPost({action:'meetingText',text:t}).then(v=>{S.mc=v.cal;const msg=v.n?`✓ ${v.n} 筆：${(v.items||[]).map(x=>`${md(x.d)} ${x.title}${x.who?'（'+x.who+'）':''}`).join('；')}`:'✗ 沒有讀到會議或日期';aiTxtMsg=msg;render();toast(msg.slice(0,60))},e=>{aiTxtMsg='失敗：'+e.message;render()})}
  else if(k==='aidel'){if(confirm('刪除這份行程匯入的所有活動？'))aiPost({action:'calDel',k:b.dataset.k}).then(v=>{S.mc=v;render()},e=>alert('刪除失敗：'+e.message))}
  else if(k==='hidem'){const id=b.dataset.id;saveCal(C=>{if(C.hideM[id])delete C.hideM[id];else C.hideM[id]=1})}
  else if(k==='ics'){const pg=page(),[a,z]=rangeOf(pg==='setup'?'list':pg);let O=occs(a,z);if(pg==='list'&&noRoutine)O=O.filter(o=>o.src!=='r');if(!O.length)return alert('這個畫面沒有活動');dlIcs(O,'泌尿科行事曆_'+a)}
@@ -652,7 +695,7 @@ document.addEventListener('change',e=>{const el=e.target,c=el.dataset&&el.datase
 });
 document.addEventListener('submit',e=>{if(e.target.id!=='evf')return;e.preventDefault();const F=new FormData(e.target),g=n=>String(F.get(n)||'').trim(),f=form;
  const freq=f.kind==='rule'?g('freq')||f.freq:(f.id?'':g('freq'));
- const base={title:g('title'),cat:g('cat'),time:g('time'),tend:g('tend'),place:g('place'),note:g('note'),aud:g('aud'),ppl:g('aud')==='pick'?F.getAll('ppl').map(String):[],pre:!!F.get('pre'),preWho:g('preWho'),attOn:!!F.get('attOn'),ts:Date.now()};
+ const base={title:g('title'),cat:g('cat'),time:g('time'),tend:g('tend'),place:g('place'),note:g('note'),aud:g('aud'),ppl:g('aud')==='pick'?F.getAll('ppl').map(String):[],pre:!!F.get('pre'),preWho:g('preWho'),attOn:!!F.get('attOn'),who:(form&&Array.isArray(form.who))?form.who:[],ts:Date.now()};
  if(!base.title||!g('date'))return;
  if(f.kind==='mtg'){const id=f.id,o={title:base.title,date:g('date'),end:g('end')>g('date')?g('end'):'',time:base.time,place:base.place,note:base.note,pre:base.pre,preWho:base.preWho,ts:Date.now()};form=null;sel=o.date;
   savePlanM(M=>{const x=M.events.find(y=>y.id===id);if(x)Object.assign(x,o)});if(base.cat!==(CAL().mcat[id]||mDefCat(o.title)))saveCal(C=>{C.mcat[id]=base.cat});return}
@@ -666,7 +709,7 @@ load();setInterval(()=>{if(!document.hidden&&!saving&&!form&&!openKey)load()},12
 if(window.AUTH){AUTH.init(gs.url,gs.token);addEventListener('auth:change',()=>{const pm=AUTH.prefs().me;if(pm&&!LS.get('calMe'))me=pm;render()})}
 
 /* 加到主畫面、分享、toast()、copyText() 在共用的 site.js */
-window.SITE=Object.assign(window.SITE||{},{page:'calendar.html',title:'泌尿科 科內行事曆',icon:'calendar-apple-touch-icon.png?v=2'});
+window.SITE=Object.assign(window.SITE||{},{page:'calendar.html',title:'泌尿科 科內行事曆',icon:'calendar-apple-touch-icon.png?v=3'});
 }
 </script>
 </body>
