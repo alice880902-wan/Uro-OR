@@ -13,6 +13,7 @@ else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
+<script src="demo.js?v=1"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="泌尿科入口"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="hub.webmanifest"><link rel="apple-touch-icon" href="hub-apple-touch-icon.png?v=2"><link rel="icon" type="image/png" href="hub-favicon.png?v=2"><meta name="theme-color" content="#2e346e"><meta property="og:title" content="泌尿科 科務入口"><meta property="og:description" content="今日總覽・人員名冊・交班・回饋"><meta property="og:image" content="og-hub.png?v=2"><meta property="og:type" content="website">
 <title>泌尿科 科務入口</title>
@@ -254,6 +255,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2026.12.14-14',d:'2026-12-14',t:'展示版：給外院看的假資料網站',s:['所有網站'],i:['新增 demo.html：給外院醫師看的網站介紹與試用，資料全是假的、不連科內資料，修改只存在對方的裝置','畫面上的真實姓名、醫院名稱自動換成假的；交班、癌症討論會、院內小工具、讀書只放說明']},
  {v:'2026.12.14-13',d:'2026-12-14',t:'📝 筆記：筆記分類可以自己新增（放到 Notion 哪個子頁面）',s:['科務入口'],i:['已經設好：VS lecture、Journal reading、Book reading、七院聯合討論會會自動放到科內 Notion 對應的子頁面','之後有新的例行會議：管理員在「📝 筆記 › 📂 筆記分類」新增一類（名稱、關鍵字、貼上 Notion 連結），上傳選單和 AI 判斷會跟著更新','控制台多一個「🔍 檢查 Notion 設定」']},
  {v:'2026.12.14-12',d:'2026-12-14',t:'📝 筆記：自動放到科內 Notion 對應的子頁面',s:['科務入口'],i:['上傳時多一個「課程類型」：VS lecture、Journal reading、Book reading、七院聯合討論會、其他','VS lecture 會直接寫進科內 Notion 的 VS lecture 資料庫（填好 VS、類別、日期），其他類型照設定放到對應頁面；不選就由標題和 AI 判斷']},
  {v:'2026.12.14-11',d:'2026-12-14',t:'專科讀書：AI 讀書室（科內共用 NotebookLM 筆記本）',s:['專科讀書'],i:['新分頁「讀書室」：把科內的 NotebookLM 筆記本（指引、教科書筆記）整理成卡片，點了直接開，可以問問題、做語音摘要、心智圖','登入後可新增筆記本連結；只收 NotebookLM 網址，存檔前要確認沒有病人資料','附建立與分享步驟，以及怎麼把錯題本匯出的複習包丟進自己的筆記本']},
