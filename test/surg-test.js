@@ -93,6 +93,54 @@ t('每日練習：新題各主題輪流；答對升盒、答錯隔天再出；�
   assert.throws(() => E.api('other', 'answer', { exam: 'atls', id: d[0].id, choice: 'B' }), /找不到/);
 });
 
+t('背題：看答案標會不會；不會的先出、再來到期的、最後照上傳順序出新題；及格預估', () => {
+  const E = makeEnv();
+  E.api('me', 'upload', { exam: 'surg', kind: 'mcq', rows: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => fake(i, i <= 5 ? '上消化道' : '乳房')) });
+  let i = E.api('me', 'info', { exam: 'surg' });
+  assert.deepStrictEqual(plain(i.ready), { total: 10, seen: 0, known: 0, solid: 0, unknown: 0, score: 0, need: 6 });
+  let f = E.api('me', 'flash', { exam: 'surg', n: 5 });
+  assert.deepStrictEqual(f.list.map(q => q.q.match(/第 (\d+) 題/)[1]), ['1', '2', '3', '4', '5'], '新題照上傳順序，方便從頭背到尾');
+  assert.strictEqual(f.list[0].ans, 'B', '背題帶答案');
+  assert.deepStrictEqual(plain(f.left), { unknown: 0, due: 0, fresh: 10 });
+  const id = k => f.list[k].id;
+  E.api('me', 'mark', { exam: 'surg', id: id(0), known: true });
+  E.api('me', 'mark', { exam: 'surg', id: id(1), known: true });
+  E.api('me', 'mark', { exam: 'surg', id: id(2), known: false });
+  const first = id(0), unk = id(2);
+  // 不會的今天就再出現、排第一
+  f = E.api('me', 'flash', { exam: 'surg', n: 3 });
+  assert.strictEqual(f.list[0].id, unk);
+  assert.strictEqual(f.list[0].box, 0);
+  assert.ok(!f.list.some(q => q.id === first), '標會的不會當天又出現');
+  assert.strictEqual(E.api('me', 'flash', { exam: 'surg', only: 'unknown' }).list.length, 1, '只背不會的');
+  assert.strictEqual(E.api('me', 'flash', { exam: 'surg', only: 'fresh' }).list.length, 7);
+  i = E.api('me', 'info', { exam: 'surg' });
+  assert.deepStrictEqual([i.ready.seen, i.ready.known, i.ready.unknown, i.ready.score, i.ready.need], [3, 2, 1, 20, 4]);
+  assert.strictEqual(i.due, 1, '不會的今天到期，刷題也會出');
+  // 隔天：標會的到期，排在不會的後面、新題前面
+  E.setToday('2026-12-16');
+  f = E.api('me', 'flash', { exam: 'surg', n: 10 });
+  assert.strictEqual(f.list[0].id, unk);
+  assert.ok([f.list[1].id, f.list[2].id].includes(first), '到期複習在新題前面');
+  assert.deepStrictEqual(plain(f.left), { unknown: 1, due: 2, fresh: 7 });
+  E.api('me', 'mark', { exam: 'surg', id: first, known: true });
+  E.api('me', 'mark', { exam: 'surg', id: unk, known: true });
+  i = E.api('me', 'info', { exam: 'surg' });
+  assert.deepStrictEqual([i.ready.known, i.ready.solid, i.ready.unknown], [3, 1, 0], '連兩次會升到第 2 盒');
+  // 作答紀錄寫背題；錯的 id 擋下；別人的狀態分開
+  assert.ok(E.sheets['作答'].data.some(r => r[4] === '背題' && r[5] === '不會'));
+  assert.throws(() => E.api('me', 'mark', { exam: 'surg', id: 'nope', known: true }), /找不到/);
+  assert.strictEqual(E.api('other', 'info', { exam: 'surg' }).ready.total, 0);
+  // 刷題答錯也算「還不會」
+  const E2 = makeEnv();
+  E2.api('me', 'upload', { exam: 'atls', kind: 'mcq', rows: [fake(1, '休克'), fake(2, '休克')] });
+  const q = E2.api('me', 'today', { exam: 'atls', n: 1 }).list[0];
+  E2.api('me', 'answer', { exam: 'atls', id: q.id, choice: 'A', mode: 'today' });
+  const r = E2.api('me', 'info', { exam: 'atls' }).ready;
+  assert.deepStrictEqual([r.unknown, r.need], [1, 2], 'ATLS 用 80% 參考線');
+  assert.strictEqual(E2.api('me', 'flash', { exam: 'atls', only: 'unknown' }).list[0].id, q.id);
+});
+
 t('模考：不帶答案出題，交卷計分、分主題、進複習排程、記錄', () => {
   const E = makeEnv();
   const rows = [];

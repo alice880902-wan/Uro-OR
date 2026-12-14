@@ -51,7 +51,7 @@ const csvN = '主題,重點,出處\n乳房,（假重點）甲乙丙,自己的筆
   await page.waitForSelector('text=上傳完成：新增 2');
   ok('題庫分頁：上傳選擇題與重點 CSV');
 
-  await page.click('nav >> text=今日');
+  await page.click('nav >> text=刷題');
   await page.waitForSelector('.qtext');
   assert.ok(/（假題）/.test(await page.textContent('.qtext')));
   await page.click('[data-pick=A]');
@@ -62,7 +62,7 @@ const csvN = '主題,重點,出處\n乳房,（假重點）甲乙丙,自己的筆
   await page.waitForSelector('text=✓ 答對');
   await page.waitForTimeout(200);
   assert.strictEqual(E.sheets['作答'].data.length, 3, '兩題作答都記錄');
-  ok('今日：作答、看答案解析、下一題');
+  ok('刷題：作答、看答案解析、下一題');
 
   await page.click('nav >> text=錯題');
   await page.waitForSelector('text=答錯過、還沒穩定答對的題目（1 題');

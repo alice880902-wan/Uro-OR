@@ -12,7 +12,7 @@ const SURG_TABS = {
   '作答': ['時間', '使用者', '考試', '題目 id', '模式', '作答', '對錯'],
   '模考': ['時間', '使用者', '考試', '題數', '答對', '分數', '各主題', '用時秒']
 };
-// 兩種考試。主題清單只是建議（上傳時可以寫別的主題，統計照實際主題分）；外專的分類與計分方式還沒和學會簡章核對。
+// 兩種考試。主題清單只是建議（上傳時可以寫別的主題，統計照實際主題分）。
 const SURG_EXAMS = {
   // 外專：甄審原則第四、五點：中文命題選擇題、百分制、60 分及格；範圍含基本原則、基礎醫學與骨、泌、整外、心外、神外、麻醉、小外、胸外、大腸直腸。題數與倒扣學會未公告，100 題只是練習預設。
   // ATLS：台灣課程的題數與及格線沒找到公開規則；美國外科醫學會 FAQ 只寫後測 75% 以上才給 CME，這裡用較嚴的 80% 當參考線。
@@ -152,6 +152,8 @@ function surgApi_(b) {
   if (op === 'info') return surgInfo_(email, b);
   if (op === 'today') return surgTodayApi_(email, b);
   if (op === 'answer') return surgAnswer_(email, b);
+  if (op === 'flash') return surgFlash_(email, b);
+  if (op === 'mark') return surgMark_(email, b);
   if (op === 'mock') return surgMock_(email, b);
   if (op === 'mockSubmit') return surgMockSubmit_(email, b);
   if (op === 'wrong') return surgWrong_(email, b);
@@ -184,8 +186,16 @@ function surgInfo_(email, b) {
     fresh: use.filter(q => !st[q.id]).length,
     topics: Object.keys(topics).map(k => topics[k]).map(t => ({ topic: t.topic, n: t.n, seen: t.seen, acc: t.tries ? Math.round(t.ok / t.tries * 100) : null }))
       .sort((a, c) => (a.acc == null) - (c.acc == null) || (a.acc || 0) - (c.acc || 0) || c.n - a.n),
-    notes: notes, mocks: mocks, admin: admin_(email)
+    notes: notes, mocks: mocks, admin: admin_(email), ready: surgReady_(use, st, SURG_EXAMS[exam].pass)
   };
+}
+// 及格預估（背題用）：假設考題都從這份題庫出，「會」＝最後一次標會或答對（盒號 ≥1）。預估分數＝會的題數／題庫題數。
+function surgReady_(use, st, pass) {
+  let seen = 0, known = 0, solid = 0;
+  use.forEach(q => { const s = st[q.id]; if (!s) return; seen++; if (s.box >= 1) known++; if (s.box >= 2) solid++; });
+  const total = use.length;
+  return { total: total, seen: seen, known: known, solid: solid, unknown: seen - known,
+    score: total ? Math.round(known / total * 1000) / 10 : 0, need: Math.max(0, Math.ceil(pass * total) - known) };
 }
 
 // 今日題目：到期的複習題（盒號低的先），不夠再補新題（各主題輪流），可指定只練某個主題
@@ -214,6 +224,33 @@ function surgPick_(use, st, today, n, rand) {
   return out;
 }
 
+// 背題：題目和答案一起看，自己標「會／不會」。順序：標過不會的 → 到期的複習（盒號低先）→ 沒看過的（照上傳順序，方便一份題庫從頭背到尾）。
+function surgFlash_(email, b) {
+  const exam = surgExam_(b.exam), ss = surgSS_(), today = surgToday_();
+  const topic = String(b.topic || ''), only = String(b.only || '');
+  const st = surgStates_(ss, email);
+  const use = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => !topic || q.topic === topic);
+  const n = Math.max(5, Math.min(200, +b.n || 30));
+  const unk = use.filter(q => st[q.id] && st[q.id].box === 0);
+  const due = use.filter(q => st[q.id] && st[q.id].box >= 1 && st[q.id].due && st[q.id].due <= today)
+    .sort((a, c) => st[a.id].box - st[c.id].box || (st[a.id].due < st[c.id].due ? -1 : st[a.id].due > st[c.id].due ? 1 : 0));
+  const fresh = use.filter(q => !st[q.id]);
+  const order = only === 'unknown' ? unk : only === 'fresh' ? fresh : unk.concat(due, fresh);
+  return { list: order.slice(0, n).map(q => surgItem_(q, st[q.id])), left: { unknown: unk.length, due: due.length, fresh: fresh.length } };
+}
+// 標記會／不會：會＝升一盒（隔 1、3、7… 天再看）；不會＝回第 0 盒、今天就再出現
+function surgMark_(email, b) {
+  const exam = surgExam_(b.exam), id = String(b.id || ''), known = b.known === true || b.known === 'true' || b.known === 1;
+  return surgLock_(() => {
+    const ss = surgSS_(), today = surgToday_();
+    const q = surgQs_(ss, email, exam).filter(x => x.id === id)[0];
+    if (!q) throw new Error('找不到這一題');
+    const nx = surgSaveState_(ss, email, q.id, known, today, surgStates_(ss, email)[q.id], known ? '' : today);
+    ss.getSheetByName('作答').appendRow([surgNow_(), email, exam, q.id, '背題', known ? '會' : '不會', known ? '對' : '錯']);
+    return { box: nx.box, due: nx.due };
+  });
+}
+
 function surgAnswer_(email, b) {
   const exam = surgExam_(b.exam), id = String(b.id || ''), choice = String(b.choice || '').toUpperCase().slice(0, 1);
   return surgLock_(() => {
@@ -226,12 +263,14 @@ function surgAnswer_(email, b) {
     return { correct: ok, ans: q.ans, exp: q.exp };
   });
 }
-function surgSaveState_(ss, email, id, ok, today, st) {
+function surgSaveState_(ss, email, id, ok, today, st, dueOverride) {
   const nx = surgNext_(st, ok, today);
+  if (dueOverride) nx.due = dueOverride;
   const sh = ss.getSheetByName('狀態');
   const row = [email, id, nx.box, nx.due, (st ? st.n : 0) + 1, (st ? st.ok : 0) + (ok ? 1 : 0), today];
   if (st) sh.getRange(st.row, 1, 1, row.length).setValues([row]);
   else sh.appendRow(row);
+  return nx;
 }
 
 // 模考：隨機抽題，各主題依題庫比例；作答完一次交卷
