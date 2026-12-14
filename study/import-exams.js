@@ -51,6 +51,17 @@ function splitBlocks(text) {
   return blocks;
 }
 
+// Word 檔 Symbol／Wingdings 字型的字元（私用區）→ 一般字元（和 Study.gs 的 STUDY_PUA 一樣）
+const PUA = { '\uf061': 'α', '\uf062': 'β', '\uf067': 'γ', '\uf064': 'δ', '\uf044': 'Δ', '\uf06d': 'μ', '\uf0b3': '≥', '\uf0a3': '≤', '\uf0b1': '±', '\uf0b4': '×', '\uf0e0': '→', '\uf0e8': '→', '\uf022': '→', '\uf0ae': '→' };
+function fixPua(s) { return String(s || '').replace(/[\ue000-\uf8ff]/g, c => PUA[c] || ''); }
+// 答案：A、或更正後的「A or C」→「A/C」（任一個都算對）；送分、超出選項數 → 空白（標待查）
+function ansNorm(raw, n) {
+  const t = String(raw || '').toUpperCase().replace(/[Ａ-Ｅ]/g, c => 'ABCDE'[c.charCodeAt(0) - 0xFF21]).replace(/\s*(OR|或|\/|,|，|、|\s)\s*/g, '');
+  if (!/^[A-E]{1,4}$/.test(t)) return '';
+  const L = Array.from(new Set(t.split(''))).sort();
+  return L.every(x => 'ABCDE'.indexOf(x) < (n || 5)) ? L.join('/') : '';
+}
+
 // 一題的文字 → { answer, q, opts, meta }（選項 (A)～(E) 依序找；答案字母在題號後面或「答案：」）
 function parseBlock(b) {
   let t = b.lines.join('\n');
@@ -81,8 +92,8 @@ function parseBlock(b) {
     q = t.slice(0, pos[0]);
     opts = pos.map((p, i) => t.slice(p, i + 1 < pos.length ? pos[i + 1] : t.length).replace(/^[(（]\s*[A-E]\s*[)）]\s*/, ''));
   }
-  const clean = s => s.replace(/\s*\n\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
-  return { no: b.no, answer: /^[A-E]$/.test(answer) ? answer : '', ansRaw: answer, q: clean(q), opts: opts.map(clean), meta: meta };
+  const clean = s => fixPua(s).replace(/\s*\n\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  return { no: b.no, answer: ansNorm(answer, opts.length), ansRaw: answer, q: clean(q), opts: opts.map(clean), meta: meta };
 }
 
 // 年度考卷：year 例如 '110' 或 '110f'（釋疑後）
@@ -112,7 +123,9 @@ function dedupe(items) {
     const best = L.slice().sort((a, b) => (+b.year - +a.year) || ((b.final ? 1 : 0) - (a.final ? 1 : 0)))[0];
     const years = Array.from(new Set(L.map(x => x.year))).sort((a, b) => a - b);
     const exp = best.exp || (L.find(x => x.exp) || {}).exp || '';
-    return Object.assign({}, best, { years: years, exp: exp, disputed: L.some(x => x.final) });
+    // 考古題區（121～150）沒有類別：同一題在別的年度出在新題區，就沿用那邊的類別
+    const cat = (best.cat && best.cat !== '待確認') ? best.cat : ((L.find(x => x.cat && x.cat !== '待確認') || {}).cat || best.cat);
+    return Object.assign({}, best, { years: years, exp: exp, cat: cat, disputed: L.some(x => x.final) });
   });
 }
 

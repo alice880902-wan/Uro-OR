@@ -11,6 +11,7 @@
 //   study.mock   開始模考（mode＝real 真題重考／sim 仿真模考 150 題／quiz 小考；抽題，不含答案）；study.mockInfo 可選的年度；study.mockSubmit 交卷：照正式規則計分、寫模考與作答、答錯歸 1 盒
 //   study.progress 進度分頁：總覽、章節進度、最弱主題、每週趨勢、模考分數、讀書階段
 //   study.explain 考卷題目沒有解析時，按「產生解析」才呼叫 AI，存回題目分頁
+//   study.classify 沒有主題（或主題不在 12 類）的題目請 AI 分類，寫回「主題」欄：一次最多 30 題（公用題只有管理員能補，個人題只補自己的）
 //   study.plan   讀書計畫：本週該讀的章與目標、進度、預計讀完日；study.read 標章節讀完／取消；study.planSet 調整每週目標
 //   study.oral   口試模擬：開始（AI 產生病例）、每階段作答（AI 評分、最多追問一次）、結束寫「口試」分頁
 
@@ -26,6 +27,7 @@ const STUDY_EXPLAIN_PROMPT = `你是泌尿科專科醫師，幫準備台灣泌�
 {{material}}
 請用繁體中文寫解析：1) 為什麼正確答案對；2) 其他選項各一句為什麼不對；3) 一個值得記的重點。
 規則：優先使用上面的資料；資料裡沒有、靠一般臨床知識的內容，在句尾標「（一般臨床原則，請查證）」；不確定就說不確定，不要編數字或指引建議。控制在 300 字內。只輸出 JSON。`;
+const STUDY_CLASSIFY_SCHEMA = { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'cat'], properties: { id: { type: 'string' }, cat: { type: 'string' } } } } } };
 const STUDY_EXPLAIN_SCHEMA = { type: 'object', additionalProperties: false, required: ['explanation'], properties: { explanation: { type: 'string' } } };
 const STUDY_ORAL_STAGES = ['鑑別診斷', '檢查', '判讀與分期', '治療選擇與理由', '併發症處理'];
 const STUDY_ORAL_GENERAL = '一般臨床原則，請查證';
@@ -93,7 +95,20 @@ const STUDY_CATS = [['結石', 12], ['前列腺疾病含癌症', 12], ['腎臟�
 // 舊的細分主題 → 12 類（舊版章節分頁、筆記標籤用的主題）
 const STUDY_TOPIC_MAP = { '攝護腺癌': '前列腺疾病含癌症', 'BPH': '前列腺疾病含癌症', '膀胱癌': '腎臟／輸尿管／膀胱腫瘤', '腎腫瘤': '腎臟／輸尿管／膀胱腫瘤', 'UTUC': '腎臟／輸尿管／膀胱腫瘤',
   '睪丸／陰莖／腎上腺腫瘤': '腎上腺＆外生殖器腫瘤', '腎生理與梗阻': '生理解剖', '基礎與診斷': '生理解剖', '排尿障礙': '排尿功能障礙＆女性泌尿', '男科': '男性學（含生殖）',
-  '小兒': '小兒泌尿', '手術基本原則': '手術及併發症', '其他': '手術及併發症' };
+  '小兒': '小兒泌尿', '手術基本原則': '手術及併發症', '其他': '手術及併發症',
+  // 筆記系統（notes/Config.gs 的 UROLOGY_CATEGORIES）的分類 → 12 類
+  '腫瘤': '腎臟／輸尿管／膀胱腫瘤', '男性學': '男性學（含生殖）', '排尿障礙與婦女泌尿': '排尿功能障礙＆女性泌尿', '微創與達文西手術': '手術及併發症', '腎臟移植': '移植' };
+// 考卷 Word 檔的 Symbol／Wingdings 字型字元（私用區）→ 一般字元，不然網頁上是空白方塊
+const STUDY_PUA = { '\uf061': 'α', '\uf062': 'β', '\uf067': 'γ', '\uf064': 'δ', '\uf044': 'Δ', '\uf06d': 'μ', '\uf0b3': '≥', '\uf0a3': '≤', '\uf0b1': '±', '\uf0b4': '×', '\uf0e0': '→', '\uf0e8': '→', '\uf022': '→', '\uf0ae': '→' };
+function studyFixText_(s) { return String(s || '').replace(/[\ue000-\uf8ff]/g, c => STUDY_PUA[c] || ''); }
+// 答案：單一字母，或更正後「A/C」（任一個都算對）。raw 可以是 A、A/C、A or C、A,C、AC；超出選項數就不算
+function studyAnsNorm_(raw, n) {
+  const t = String(raw || '').toUpperCase().replace(/[Ａ-Ｅ]/g, c => 'ABCDE'[c.charCodeAt(0) - 0xFF21]).replace(/\s*(OR|或|\/|,|，|、|\s)\s*/g, '');
+  if (!/^[A-E]{1,4}$/.test(t)) return '';
+  const L = Array.from(new Set(t.split(''))).sort();
+  return L.every(x => 'ABCDE'.indexOf(x) < (n || 5)) ? L.join('/') : '';
+}
+function studyRight_(c, ans) { return !!c && String(ans || '').split('/').indexOf(c) >= 0; }
 // 優先級依「每章分到的題數」：題數多、章數少的類別最划算 → 高（結石 6 章 12 題、移植 2 章 7 題、感染 6 章 8 題、外傷 2 章 6 題）；
 // 章數最多的類別（腫瘤、排尿）要挑考古題常出的章節改成高（匯入考古題後自己在章節分頁調）；Ch 1、9、10 幾乎不考 → 低
 const STUDY_PRIORITY = { '結石': '高', '移植': '高', '感染': '高', '外傷': '高' };   // 其他類別：中
@@ -310,8 +325,8 @@ function studySettings_(row) {
 function studyQ_(r) {
   let opts = [];
   try { opts = JSON.parse(r[6] || '[]'); } catch (e) { opts = []; }
-  return { id: String(r[0] || ''), type: String(r[1] || '').trim(), ch: +r[2] || 0, chName: String(r[3] || ''), topic: String(r[4] || ''), q: String(r[5] || ''),
-    opts: Array.isArray(opts) ? opts.map(String) : [], ans: String(r[7] || '').trim().toUpperCase(), exp: String(r[8] || ''), pg: +r[9] || 0,
+  return { id: String(r[0] || ''), type: String(r[1] || '').trim(), ch: +r[2] || 0, chName: String(r[3] || ''), topic: String(r[4] || ''), q: studyFixText_(r[5]),
+    opts: Array.isArray(opts) ? opts.map(studyFixText_) : [], ans: String(r[7] || '').trim().toUpperCase(), exp: String(r[8] || ''), pg: +r[9] || 0,
     src: String(r[10] || ''), status: String(r[12] || '啟用').trim() || '啟用',
     year: String(r[14] || '').trim(), no: +r[15] || 0, zone: String(r[16] || '').trim(), seen: String(r[17] == null ? '' : r[17]).split(/[,，\s]+/).filter(Boolean), disputed: studyYes_(r[18]), owner: String(r[19] || '').trim().toLowerCase() };
 }
@@ -329,7 +344,7 @@ function studyTopic_(q, chMap) {
   const f = String(q.topic || '').split(/[、,，]/)[0];
   return (c && c.topic) || STUDY_TOPIC_MAP[f] || f || '手術及併發症';
 }
-function studyUsable_(q) { return q.type === 'mcq' && q.opts.length >= 2 && /^[A-E]$/.test(q.ans) && ['暫停', '待查'].indexOf(q.status) < 0; }
+function studyUsable_(q) { return q.type === 'mcq' && q.opts.length >= 2 && /^[A-E](\/[A-E]){0,3}$/.test(q.ans) && ['暫停', '待查'].indexOf(q.status) < 0; }
 
 // 洗牌（rand 可換成固定的，測試用）
 function studyShuffle_(a, rand) {
@@ -517,6 +532,7 @@ function studyApi_(b) {
   if (op === 'mockSubmit') return studyMockSubmit_(email, b);
   if (op === 'mockInfo') return studyMockInfo_(email);
   if (op === 'explain') return studyExplain_(email, b);
+  if (op === 'classify') return studyClassify_(email, b);
   if (op === 'plan') return studyPlanApi_(email);
   if (op === 'read') return studyReadApi_(email, b);
   if (op === 'planSet') return studyPlanSet_(email, b);
@@ -580,7 +596,7 @@ function studyAnswer_(email, b) {
     const today = studyToday_();
     const q = studyQs_(ss, email).find(x => x.id === id);
     if (!q) throw new Error('找不到這題（可能已被刪除）');
-    const correct = !!choice && choice === q.ans;
+    const correct = studyRight_(choice, q.ans);
     ss.getSheetByName('作答').appendRow([studyNow_(), email, id, mode, choice, correct ? '對' : '錯', sec]);
     const st = studySaveState_(ss, email, id, correct, today);
     if (mode === '每日') studyDayRecount_(ss, email, today);
@@ -686,6 +702,7 @@ function studyWeekText_(w) {
     `作答 ${w.n} 題，正確率 ${w.n ? w.acc + '%' : '—'}｜作答 ${w.days} 天｜Anki ${w.anki} 天`];
   if (w.weak.length) L.push('最弱主題：' + w.weak.map(x => `${x.topic} ${x.acc}%`).join('、'));
   if (w.unread.length) L.push(`高優先未讀 ${w.unreadN} 章：` + w.unread.map(c => 'Ch ' + c).join('、') + (w.unreadN > w.unread.length ? '…' : ''));
+  if (w.oral && (w.oral.n || w.oral.lowest)) L.push(`口試練習 ${w.oral.n} 站` + (w.oral.lowest ? `｜最弱一項：${w.oral.lowest}（近 5 次平均 ${w.oral.low}）` : ''));
   L.push(w.mock ? `上次模考：${w.mock.score} 分（${w.mock.date.slice(5).replace('-', '/')}，${w.mock.n} 題）` : '還沒有模考紀錄');
   L.push(`👉 ${STUDY_URL}#prog`);
   return L.join('\n');
@@ -717,7 +734,9 @@ function studyWeek_(email) {
   const unread = chs.filter(c => c.pri === '高' && !c.read).map(c => c.ch);
   const mocks = studyTab_(ss, '模考').rows.filter(r => em_(r[1]) === email);
   const last = mocks[mocks.length - 1];
-  return { from: from, to: today, n: week.length, acc: studyAcc_(week), days: new Set(week.map(r => studyD_(r[0]))).size,
+  const oralRows = studyTab_(ss, '口試').rows, ot = studyOralTrend_(oralRows, email);
+  const oral = { n: oralRows.filter(r => em_(r[1]) === email && studyD_(r[0]) >= from).length, lowest: ot.lowest, low: ot.lowest ? ot.avg[ot.lowest] : null };
+  return { from: from, to: today, oral: oral, n: week.length, acc: studyAcc_(week), days: new Set(week.map(r => studyD_(r[0]))).size,
     anki: days.filter(r => studyYes_(r[4])).length, weak: weak, unread: unread.slice(0, 8), unreadN: unread.length,
     mock: last ? { date: studyD_(last[0]), n: +last[2] || 0, score: +last[3] || 0 } : null };
 }
@@ -1030,7 +1049,7 @@ function studyMockScore_(items, answers, chMap, conf) {
   let ok = 0, wrong = 0, skip = 0, raw = 0, guessPts = 0, guessN = 0;
   const rows = items.map(q => {
     const c = String((answers || {})[q.id] || '').trim().toUpperCase().slice(0, 1);
-    const right = !!c && c === q.ans;
+    const right = studyRight_(c, q.ans);
     const pen = q.zone === '考古題' ? 2 / 3 : 1 / 3;
     const pts = !c ? 0 : right ? 2 / 3 : -pen;
     const cf = c ? ((conf || {})[q.id] || '') : null;
@@ -1632,6 +1651,47 @@ function studyExplain_(email, b) {
 }
 
 
+// ---------- 補主題（考卷第 121～150 題、筆記系統的題目常沒有 12 類主題，統計會全算到「手術及併發症」） ----------
+const STUDY_CLASSIFY_N = 30;
+// 這個人能補的題目：自己上傳的；管理員另外可以補公用題庫
+function studyNoTopic_(rows, email) {
+  const me = em_(email), adm = typeof admin_ === 'function' && admin_(email);
+  const out = [];
+  rows.forEach((r, i) => {
+    const q = studyQ_(r);
+    if (!q.id || q.type !== 'mcq' || studyCatName_(String(q.topic).split(/[、,，]/)[0])) return;
+    if (q.owner ? q.owner !== me : !adm) return;
+    out.push({ i: i, q: q });
+  });
+  return out;
+}
+function studyClassify_(email, b) {
+  const ss = studySS_();
+  const todo = studyNoTopic_(studyTab_(ss, '題目').rows, email);
+  if (!todo.length) return { done: 0, left: 0 };
+  const batch = todo.slice(0, Math.max(1, Math.min(STUDY_CLASSIFY_N, +(b && b.n) || STUDY_CLASSIFY_N)));
+  const cats = STUDY_CATS.map(c => c[0]);
+  const prompt = '把下面台灣泌尿科專科考試的選擇題，各分到這 12 類其中一類（只能用這 12 個名稱，一字不差）：\n' + cats.join('、') +
+    '\n腫瘤類：腎、輸尿管、膀胱腫瘤歸「腎臟／輸尿管／膀胱腫瘤」；腎上腺、睪丸、陰莖腫瘤歸「腎上腺＆外生殖器腫瘤」；前列腺增生與癌都歸「前列腺疾病含癌症」。基礎生理、解剖、影像、腎功能歸「生理解剖」。\n\n' +
+    batch.map(x => `[${x.q.id}] ${x.q.q.slice(0, 300)}｜${x.q.opts.map(o => o.slice(0, 60)).join('／')}`).join('\n');
+  const r = aiCall_([{ type: 'text', text: prompt }], { schema: STUDY_CLASSIFY_SCHEMA, max: 4000 });
+  const got = {};
+  ((r && r.items) || []).forEach(x => { const c = studyCatName_(x && x.cat); if (c && x.id) got[String(x.id)] = c; });
+  return studyLock_(() => {
+    const T = studyTab_(ss, '題目');
+    let done = 0;
+    batch.forEach(x => {
+      const c = got[x.q.id];
+      if (!c) return;
+      const j = String((T.rows[x.i] || [])[0]) === x.q.id ? x.i : T.rows.findIndex(r2 => String(r2[0]) === x.q.id);   // 期間有人上傳／刪除，列號可能變了
+      if (j < 0 || studyCatName_(String(T.rows[j][4] || '').split(/[、,，]/)[0])) return;
+      T.sh.getRange(j + 2, 5, 1, 1).setValues([[c]]);
+      done++;
+    });
+    return { done: done, left: Math.max(0, todo.length - done) };
+  });
+}
+
 // ---------- 個人題庫（使用者自己上傳，只有本人看得到） ----------
 // 筆試題寫進「題目」分頁，「擁有者」欄填上傳者的 email；口試題寫進「口試題庫」分頁。
 // 所有讀題的地方都走 studyQs_／studyOralBank_，只會看到公用題庫＋自己的，別人的看不到、也不會算進任何人的統計。
@@ -1672,7 +1732,7 @@ function studyUploadCheck_(kind, list) {
       const opts = (x.opts || []).map(o => String(o || '').replace(/^\s*[(（]?[A-Ea-e][)）.．、]\s*/, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
       if (opts.length < 2 || opts.length > 5) { bad.push({ no, why: '選項要 2～5 個（現在 ' + opts.length + '）' }); return; }
       const raw = String(x.ans || '').trim().toUpperCase();
-      const ans = /^[A-E]$/.test(raw) && 'ABCDE'.indexOf(raw) < opts.length ? raw : '';
+      const ans = studyAnsNorm_(raw, opts.length);
       rows.push({ q, opts, ans, ansRaw: raw, topic: studyCatName_(x.topic), topicRaw: String(x.topic || ''), year: String(x.year || '').trim().slice(0, 8), no: +x.no || 0, exp: String(x.exp || '').trim().slice(0, 2000), src: String(x.src || '').trim().slice(0, 100) });
     } else if (kind === 'img') {
       const url = studyImgUrl_(x.url);
@@ -1778,7 +1838,7 @@ function studyBankInfo_(email) {
   return { mcq: mine.length, usable: mine.filter(studyUsable_).length, review: mine.filter(q => q.status === '待查').length, oral: oralAll.filter(o => o.mine).length, oralPublic: oralAll.filter(o => !o.mine).length,
     cases: cases.filter(c => c.owner === me).length, casesPublic: cases.filter(c => !c.owner).length,
     imgs: studyImgs_(ss, me).filter(x => x.owner === me).length, imgsPublic: studyImgs_(ss, me).filter(x => !x.owner).length,
-    years: Object.keys(years).sort().map(y => ({ year: y, n: years[y] })), max: STUDY_UP_TOTAL };
+    years: Object.keys(years).sort().map(y => ({ year: y, n: years[y] })), max: STUDY_UP_TOTAL, noTopic: studyNoTopic_(studyTab_(ss, '題目').rows, email).length };
 }
 
 // 刪除自己上傳的題目（不會動公用題庫，也不會動別人的）。kind: mcq／oral／all

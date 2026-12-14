@@ -97,8 +97,16 @@ t('網頁轉出的排版：1\\. Ｃ 題目、答案後接數字、多答案、�
   const txt = '1\\. Ｃ 假的第一題？\n\n(A) 甲 (B) 乙 (C) 丙 (D) 丁 (E) 戊\n\n2\\.\n\nE 55 歲假病人的第二題？\n\n(A) 甲 (B) 乙 (C) 丙 (D) 丁 (E) 戊\n\n3\\. A or C 假的第三題？\n\n(A) 甲 (B) 乙 (C) 丙 (D) 丁 (E) 戊\n\n4\\. 送分 假的第四題？\n\n(A) 甲 (B) 乙 (C) 丙 (D) 丁 (E) 戊\n';
   const L = X.parseExam(txt, '999').map ? X.parseExam(txt, '999') : X.parseExam(txt, '999').items;
   const a = L.map(x => x.answer);
-  assert.deepStrictEqual(a, ['C', 'E', '', '']);
+  assert.deepStrictEqual(a, ['C', 'E', 'A/C', '']);   // 更正後兩個都給分 → A/C；送分 → 待查
   assert.strictEqual(L[0].opts.length, 5);
+});
+
+t('Symbol 字型字元轉回 α、→；考古題區沿用新題區的類別', () => {
+  const p = X.parseBlock({ no: 1, lines: ['A \uf061-blocker 假題目 1\uf0e02？', '(A) 甲 (B) 乙'] });
+  assert.ok(/α-blocker/.test(p.q) && /1→2/.test(p.q), p.q);
+  const d = X.dedupe([{ year: '110', no: 5, cat: '結石', q: '同一個假題目的題幹內容超過三十個字元以上這樣才會被當成同一題喔', opts: ['a', 'b'], answer: 'A' },
+    { year: '112', no: 130, cat: '', q: '同一個假題目的題幹內容超過三十個字元以上這樣才會被當成同一題喔', opts: ['a', 'b'], answer: 'A' }]);
+  assert.strictEqual(d.length, 1); assert.strictEqual(d[0].year, '112'); assert.strictEqual(d[0].cat, '結石');
 });
 
 t('--personal：輸出個人題庫格式，網站的 CSV 解析讀得回來', () => {
