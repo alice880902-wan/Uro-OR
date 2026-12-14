@@ -6,11 +6,12 @@
 // 第一次設定：建一份空白試算表 → 指令碼屬性 SURG_SHEET_ID 填它的 ID → 在編輯器執行 surgSetup（之後會自動補分頁）。
 
 const SURG_TABS = {
-  '題目': ['id', '考試', '擁有者', '主題', '題目', '選項', '答案', '解析', '來源', '年度', '題號', '狀態', '建立日期'],
+  '題目': ['id', '考試', '擁有者', '主題', '題目', '選項', '答案', '解析', '來源', '年度', '題號', '狀態', '建立日期', '題型'],
   '重點': ['id', '考試', '擁有者', '主題', '內容', '出處', '建立日期'],
   '狀態': ['使用者', '題目 id', '盒號', '下次日期', '作答次數', '答對次數', '最後作答'],
   '作答': ['時間', '使用者', '考試', '題目 id', '模式', '作答', '對錯'],
-  '模考': ['時間', '使用者', '考試', '題數', '答對', '分數', '各主題', '用時秒']
+  '模考': ['時間', '使用者', '考試', '題數', '答對', '分數', '各主題', '用時秒'],
+  '關鍵字': ['使用者', '題目 id', '關鍵字', '更新時間']
 };
 // 兩種考試。主題清單只是建議（上傳時可以寫別的主題，統計照實際主題分）。
 const SURG_EXAMS = {
@@ -45,15 +46,32 @@ function surgExam_(x) {
   if (!SURG_EXAMS[k]) throw new Error('不認得的考試：' + k);
   return k;
 }
-// 答案：A～E，學會更正後兩個都給分寫 A/C
-function surgAns_(raw, n) {
+// 答案：
+//   單選 A～E；學會更正後兩個都給分寫 A/C（或 A or C）→ 存 A/C，選其中一個就算對
+//   複選寫 ABD、A,B,D、A、B、D 或 A+B+D → 存 ABD（字母照順序），要全部選對才算對；題型欄寫「複選」時，只有一個答案也當複選題
+function surgAns_(raw, n, multi) {
   const s = String(raw || '').replace(/[Ａ-Ｅａ-ｅ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).toUpperCase();
   const L = (s.match(/[A-E]/g) || []).filter((c, i, a) => a.indexOf(c) === i && 'ABCDE'.indexOf(c) < n);
   if (!L.length || /送分/.test(s)) return '';
   if (s.replace(/[^A-Z]/g, '').replace(/OR/g, '').length !== L.length) return '';   // 混了其他字（例如「見解析」）就當沒答案
-  return L.join('/');
+  if (L.length > 1 && !multi && /\/|OR/.test(s)) return L.join('/');
+  return L.sort().join('');
 }
-function surgRight_(c, ans) { return !!c && String(ans || '').split('/').indexOf(String(c)) >= 0; }
+function surgMulti_(q) { return q.type === '複選' || /^[A-E]{2,}$/.test(q.ans); }
+// 對不對：單選看有沒有在答案裡（A/C 選一個就對）；複選要選的字母和答案完全一樣
+function surgRight_(c, ans, multi) {
+  c = String(c || '');
+  if (!c) return false;
+  if (multi || /^[A-E]{2,}$/.test(ans)) return c.split('').sort().join('') === String(ans);
+  return String(ans || '').split('/').indexOf(c) >= 0;
+}
+function surgChoice_(x) { return (String(x || '').toUpperCase().match(/[A-E]/g) || []).filter((c, i, a) => a.indexOf(c) === i).sort().join(''); }
+// 答案型態（背題用，好背的先背）：0＝只有一個答案、1＝全選、2＝只有一個不選、3＝其他複選
+function surgPattern_(q) {
+  if (/\//.test(q.ans)) return 0;
+  const k = q.ans.length, n = q.opts.length;
+  return k <= 1 ? 0 : k === n ? 1 : k === n - 1 ? 2 : 3;
+}
 function surgKey_(s) { return String(s || '').replace(/[\s\p{P}\p{S}]/gu, '').slice(0, 60); }
 // 隱私檢查（和專科讀書同一套）：病歷號、身分證號、電話
 function surgPrivacy_(text) {
@@ -125,9 +143,10 @@ function surgQ_(r, i) {
   let opts = [];
   try { opts = JSON.parse(r[5] || '[]'); } catch (e) { opts = []; }
   return { row: i + 2, id: String(r[0]), exam: String(r[1]), owner: String(r[2]), topic: String(r[3] || '未分類'), q: String(r[4]), opts: Array.isArray(opts) ? opts.map(String) : [],
-    ans: String(r[6] || ''), exp: String(r[7] || ''), src: String(r[8] || ''), year: String(r[9] || ''), no: String(r[10] || ''), status: String(r[11] || '') };
+    ans: String(r[6] || ''), exp: String(r[7] || ''), src: String(r[8] || ''), year: String(r[9] || ''), no: String(r[10] || ''), status: String(r[11] || ''),
+    type: String(r[13] || '') };
 }
-function surgUsable_(q) { return q.opts.length >= 2 && /^[A-E](\/[A-E]){0,3}$/.test(q.ans) && q.status !== '待查' && q.status !== '暫停'; }
+function surgUsable_(q) { return q.opts.length >= 2 && /^([A-E](\/[A-E]){0,3}|[A-E]{2,5})$/.test(q.ans) && q.status !== '待查' && q.status !== '暫停'; }
 // 這個人在這個考試看得到的題目（自己的＋公用的）
 function surgQs_(ss, email, exam) {
   return surgTab_(ss, '題目').rows.map(surgQ_).filter(q => q.exam === exam && surgMine_(q.owner, email));
@@ -142,7 +161,7 @@ function surgStates_(ss, email) {
 }
 function surgItem_(q, st) {
   return { id: q.id, topic: q.topic, q: q.q, opts: q.opts, ans: q.ans, exp: q.exp, src: q.src || (q.owner === SURG_PUB ? '公用題庫' : '個人題庫'),
-    year: q.year, no: q.no, box: st ? st.box : null, seen: st ? st.n : 0 };
+    year: q.year, no: q.no, box: st ? st.box : null, seen: st ? st.n : 0, multi: surgMulti_(q) };
 }
 
 // ---------- API ----------
@@ -154,6 +173,7 @@ function surgApi_(b) {
   if (op === 'answer') return surgAnswer_(email, b);
   if (op === 'flash') return surgFlash_(email, b);
   if (op === 'mark') return surgMark_(email, b);
+  if (op === 'key') return surgKey_set_(email, b);
   if (op === 'mock') return surgMock_(email, b);
   if (op === 'mockSubmit') return surgMockSubmit_(email, b);
   if (op === 'wrong') return surgWrong_(email, b);
@@ -234,9 +254,11 @@ function surgFlash_(email, b) {
   const unk = use.filter(q => st[q.id] && st[q.id].box === 0);
   const due = use.filter(q => st[q.id] && st[q.id].box >= 1 && st[q.id].due && st[q.id].due <= today)
     .sort((a, c) => st[a.id].box - st[c.id].box || (st[a.id].due < st[c.id].due ? -1 : st[a.id].due > st[c.id].due ? 1 : 0));
-  const fresh = use.filter(q => !st[q.id]);
+  let fresh = use.filter(q => !st[q.id]);
+  if (b.order !== 'upload') fresh = fresh.map((q, i) => [surgPattern_(q), i, q]).sort((a, c) => a[0] - c[0] || a[1] - c[1]).map(x => x[2]);
   const order = only === 'unknown' ? unk : only === 'fresh' ? fresh : unk.concat(due, fresh);
-  return { list: order.slice(0, n).map(q => surgItem_(q, st[q.id])), left: { unknown: unk.length, due: due.length, fresh: fresh.length } };
+  const keys = surgKeys_(ss, email);
+  return { list: order.slice(0, n).map(q => Object.assign(surgItem_(q, st[q.id]), { pat: surgPattern_(q), key: keys[q.id] ? keys[q.id].text : '' })), left: { unknown: unk.length, due: due.length, fresh: fresh.length } };
 }
 // 標記會／不會：會＝升一盒（隔 1、3、7… 天再看）；不會＝回第 0 盒、今天就再出現
 function surgMark_(email, b) {
@@ -251,13 +273,33 @@ function surgMark_(email, b) {
   });
 }
 
+// 自己寫的關鍵字（口訣），每人每題一條
+function surgKeys_(ss, email) {
+  const m = {};
+  surgTab_(ss, '關鍵字').rows.forEach((r, i) => { if (em_(r[0]) === email) m[String(r[1])] = { row: i + 2, text: String(r[2] || '') }; });
+  return m;
+}
+function surgKey_set_(email, b) {
+  const exam = surgExam_(b.exam), id = String(b.id || ''), text = String(b.text || '').trim().slice(0, 300);
+  const why = surgPrivacy_(text);
+  if (why.length) throw new Error('關鍵字疑似有' + why.join('、'));
+  return surgLock_(() => {
+    const ss = surgSS_();
+    if (!surgQs_(ss, email, exam).some(q => q.id === id)) throw new Error('找不到這一題');
+    const k = surgKeys_(ss, email)[id], sh = ss.getSheetByName('關鍵字');
+    if (k) sh.getRange(k.row, 1, 1, 4).setValues([[email, id, text, surgNow_()]]);
+    else if (text) sh.appendRow([email, id, text, surgNow_()]);
+    return { text: text };
+  });
+}
+
 function surgAnswer_(email, b) {
-  const exam = surgExam_(b.exam), id = String(b.id || ''), choice = String(b.choice || '').toUpperCase().slice(0, 1);
+  const exam = surgExam_(b.exam), id = String(b.id || ''), choice = surgChoice_(b.choice);
   return surgLock_(() => {
     const ss = surgSS_(), today = surgToday_();
     const q = surgQs_(ss, email, exam).filter(x => x.id === id)[0];
     if (!q) throw new Error('找不到這一題');
-    const ok = surgRight_(choice, q.ans);
+    const ok = surgRight_(choice, q.ans, surgMulti_(q));
     surgSaveState_(ss, email, q.id, ok, today, surgStates_(ss, email)[q.id]);
     ss.getSheetByName('作答').appendRow([surgNow_(), email, exam, q.id, b.mode === 'wrong' ? '錯題' : '每日', choice, ok ? '對' : '錯']);
     return { correct: ok, ans: q.ans, exp: q.exp };
@@ -296,7 +338,7 @@ function surgMockSubmit_(email, b) {
       const q = qs[String(a.id)];
       if (!q || done[q.id]) return;
       done[q.id] = 1;
-      const c = String(a.choice || '').toUpperCase().slice(0, 1), r = surgRight_(c, q.ans);
+      const c = surgChoice_(a.choice), r = surgRight_(c, q.ans, surgMulti_(q));
       if (r) ok++;
       const t = by[q.topic] = by[q.topic] || { n: 0, ok: 0 };
       t.n++; if (r) t.ok++;
@@ -368,10 +410,11 @@ function surgUpload_(email, b) {
       } else {
         const opts = (x.opts || []).map(s => String(s).replace(/^\s*[(（]?[A-Ea-e][)）.、:：]\s*/, '').trim()).filter(Boolean).slice(0, 5);
         if (opts.length < 2) { bad.push(line + '：選項少於 2 個'); return; }
-        const ans = surgAns_(x.ans, opts.length);
+        const type = /複|多/.test(String(x.type || '')) ? '複選' : '';
+        const ans = surgAns_(x.ans, opts.length, !!type);
         if (!ans) rev++;
         row = [null, exam, owner, String(x.topic || '').slice(0, 60), text.slice(0, 5000), JSON.stringify(opts.map(s => s.slice(0, 1000))), ans,
-          String(x.exp || '').slice(0, 5000), String(x.src || '').slice(0, 300), String(x.year || '').slice(0, 10), String(x.no || '').slice(0, 10), ans ? '' : '待查', today];
+          String(x.exp || '').slice(0, 5000), String(x.src || '').slice(0, 300), String(x.year || '').slice(0, 10), String(x.no || '').slice(0, 10), ans ? '' : '待查', today, type];
       }
       const h = have[k];
       if (h) { row[0] = h.id; T.sh.getRange(h.row, 1, 1, row.length).setValues([row]); upd++; }

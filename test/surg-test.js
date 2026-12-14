@@ -14,7 +14,7 @@ t('沒設定試算表、沒登入、沒核可的帳號都擋下', () => {
   assert.throws(() => E.api('me', 'nope', { exam: 'surg' }), /未知的動作/);
   const F = makeEnv({ props: { SURG_USERS: 'f@gmail.com' } });
   assert.strictEqual(F.api('friend', 'info', { exam: 'atls' }).total, 0, 'SURG_USERS 開放的帳號可以用');
-  assert.deepStrictEqual(Object.keys(F.sheets).sort(), ['作答', '模考', '狀態', '重點', '題目'].sort());
+  assert.deepStrictEqual(Object.keys(F.sheets).sort(), ['作答', '模考', '狀態', '重點', '題目', '關鍵字'].sort());
 });
 
 t('上傳：個人題庫只有本人看得到，外專和 ATLS 分開', () => {
@@ -141,6 +141,66 @@ t('背題：看答案標會不會；不會的先出、再來到期的、最後�
   assert.strictEqual(E2.api('me', 'flash', { exam: 'atls', only: 'unknown' }).list[0].id, q.id);
 });
 
+t('複選題：答案連寫是複選、A/C 是都給分；全部選對才算對；背題好背的型態先出；自己的關鍵字', () => {
+  const E = makeEnv();
+  const o5 = ['甲', '乙', '丙', '丁', '戊'];
+  E.api('me', 'upload', { exam: 'surg', kind: 'mcq', rows: [
+    fake(1, 'x', { opts: o5, ans: 'A,C' }),            // 其他複選
+    fake(2, 'x', { opts: o5, ans: 'ABCDE' }),          // 全選
+    fake(3, 'x', { opts: o5, ans: 'A、B、C、E' }),      // 只有一個不選
+    fake(4, 'x', { opts: o5, ans: 'C', type: '複選' }), // 複選只有一個答案
+    fake(5, 'x', { ans: 'A/C' }),                       // 更正：兩個都給分
+    fake(6, 'x', { opts: o5, ans: 'B D' })              // 其他複選
+  ] });
+  const rows = E.sheets['題目'].data.slice(1);
+  assert.deepStrictEqual(rows.map(r => r[6]), ['AC', 'ABCDE', 'ABCE', 'C', 'A/C', 'BD']);
+  assert.deepStrictEqual(rows.map(r => r[13]), ['', '', '', '複選', '', '']);
+  const no = q => q.q.match(/第 (\d+) 題/)[1];
+  let f = E.api('me', 'flash', { exam: 'surg', n: 10 }).list;
+  assert.deepStrictEqual(f.map(no), ['4', '5', '2', '3', '1', '6'], '只有一個答案 → 全選 → 只有一個不選 → 其他');
+  assert.deepStrictEqual(f.map(q => q.multi), [true, false, true, true, true, true]);
+  assert.deepStrictEqual(E.api('me', 'flash', { exam: 'surg', n: 10, order: 'upload' }).list.map(no), ['1', '2', '3', '4', '5', '6']);
+  const id = k => f.find(q => no(q) === k).id;
+  // 作答：複選要完全一樣（順序不拘）；A/C 選一個就對
+  assert.strictEqual(E.api('me', 'answer', { exam: 'surg', id: id('3'), choice: 'ECBA' }).correct, true);
+  assert.strictEqual(E.api('me', 'answer', { exam: 'surg', id: id('1'), choice: 'A' }).correct, false, '少選不算對');
+  assert.strictEqual(E.api('me', 'answer', { exam: 'surg', id: id('4'), choice: 'C' }).correct, true);
+  assert.strictEqual(E.api('me', 'answer', { exam: 'surg', id: id('5'), choice: 'C' }).correct, true);
+  // 模考也一樣
+  const r = E.api('me', 'mockSubmit', { exam: 'surg', answers: [{ id: id('2'), choice: 'ABCDE' }, { id: id('6'), choice: 'BDE' }], sec: 10 });
+  assert.deepStrictEqual(r.detail.map(d => [d.choice, d.correct]), [['ABCDE', true], ['BDE', false]]);
+  // 自己的關鍵字：每人每題一條，可以改、可以清掉；別人看不到
+  E.api('me', 'key', { exam: 'surg', id: id('1'), text: '甲丙兩個' });
+  E.api('me', 'key', { exam: 'surg', id: id('1'), text: '只選甲丙' });
+  assert.strictEqual(E.sheets['關鍵字'].data.length, 2);
+  f = E.api('me', 'flash', { exam: 'surg', n: 10, order: 'upload' }).list;
+  assert.strictEqual(f.find(q => q.id === id('1')).key, '只選甲丙');
+  assert.throws(() => E.api('me', 'key', { exam: 'surg', id: id('1'), text: '病歷號 1234567' }), /病歷號/);
+  assert.throws(() => E.api('other', 'key', { exam: 'surg', id: id('1'), text: 'x' }), /找不到/);
+  E.api('me', 'key', { exam: 'surg', id: id('1'), text: '' });
+  assert.strictEqual(E.api('me', 'flash', { exam: 'surg', n: 10, order: 'upload' }).list[0].key, '');
+});
+
+t('關鍵字提示：答案型態一句話、選項不同的那一段、題幹的否定字', () => {
+  const S = require('../surg-bank.js');
+  assert.strictEqual(S.patLabel('ABCDE', 5, true), '複選・全選');
+  assert.strictEqual(S.patLabel('ABCE', 5, true), '複選・只有 D 不選');
+  assert.strictEqual(S.patLabel('C', 4, true), '複選・只選 C');
+  assert.strictEqual(S.patLabel('BD', 5, true), '複選・選 BD（不選 ACE）');
+  assert.strictEqual(S.patLabel('A/C', 4, false), 'A 或 C 都給分');
+  assert.strictEqual(S.patLabel('B', 4, false), '答案 B');
+  const h = S.hints({ q: '（假題）下列何者錯誤？', opts: ['甲的治療是 5 cm 以上切除', '甲的治療是 3 cm 以上切除', '甲的治療是觀察'], ans: 'B', multi: false });
+  assert.deepStrictEqual(h.words, ['3 cm 以上切除']);
+  assert.strictEqual('（假題）下列何者錯誤？'.slice(h.neg[0][0], h.neg[0][1]), '錯誤');
+  assert.deepStrictEqual(S.negRanges('Which is NOT true? All EXCEPT').length, 2);
+  // 題型欄對得上每一列
+  const B = require('../study-bank.js');
+  const csv = S.mcqTemplate('surg');
+  const rows = B.mcqFromCsv(csv).rows, T = S.mcqTypes(B.parseCsv(csv));
+  assert.strictEqual(rows.length, T.length);
+  assert.deepStrictEqual(T, ['單選', '單選', '複選', '複選']);
+});
+
 t('模考：不帶答案出題，交卷計分、分主題、進複習排程、記錄', () => {
   const E = makeEnv();
   const rows = [];
@@ -201,11 +261,14 @@ t('瀏覽器端：重點 CSV、兩種考試的範本讀得回來', () => {
   assert.ok(/沒有資料/.test(SB.noteFromCsv('主題,重點').err));
   ['surg', 'atls'].forEach(k => {
     const m = B.mcqFromCsv(SB.mcqTemplate(k));
-    assert.strictEqual(m.err, ''); assert.strictEqual(m.rows.length, 2); assert.strictEqual(m.rows[1].ans, 'A/C');
+    assert.strictEqual(m.err, ''); assert.strictEqual(m.rows.length, 4); assert.strictEqual(m.rows[1].ans, 'A/C');
+    const T = SB.mcqTypes(B.parseCsv(SB.mcqTemplate(k)));
+    m.rows.forEach((r, i) => { r.type = T[i]; });
     const E = makeEnv();
     assert.ok(E.SURG_EXAMS[k].cats.indexOf(m.rows[0].topic) >= 0, '範本主題在建議清單裡');
     const up = E.api('me', 'upload', { exam: k, kind: 'mcq', rows: m.rows });
-    assert.deepStrictEqual([up.add, up.rev, up.bad], [2, 0, 0]);
+    assert.deepStrictEqual([up.add, up.rev, up.bad], [4, 0, 0]);
+    assert.deepStrictEqual(E.sheets['題目'].data.slice(1).map(r => r[6] + r[13]), ['B', 'A/C', 'ABDE複選', 'C複選']);
     const nt = SB.noteFromCsv(SB.noteTemplate(k));
     assert.strictEqual(nt.rows.length, 2);
   });
