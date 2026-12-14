@@ -362,7 +362,8 @@ function upCommit_(b, me) {
     title: String(m.title || '').trim().slice(0, 80),
     speaker: String(m.speaker || '').trim().slice(0, 60),
     date: /^\d{4}-\d{2}-\d{2}$/.test(String(m.date || '')) ? String(m.date) : '',
-    tags: [].concat(m.tags || []).map(String).filter(x => CONFIG.UROLOGY_CATEGORIES.indexOf(x) >= 0)
+    tags: [].concat(m.tags || []).map(String).filter(x => CONFIG.UROLOGY_CATEGORIES.indexOf(x) >= 0),
+    ltype: normLectureType_(m.ltype)
   };
   registerUploads_(meta, audio, slides, pdfs, formBookKind_(b.pdfKind));
   Logger.log(`科務入口上傳（${me.email}）：${meta.title || '(未填名稱)'}，錄音 ${audio.length}、投影片 ${slides.length}、PDF ${pdfs.length}`);
@@ -449,6 +450,7 @@ function onNoteFormSubmit(e) {
     if (title === F.title) meta.title = String(v || '').trim().slice(0, 80);
     else if (title === F.speaker) meta.speaker = String(v || '').trim().slice(0, 60);
     else if (title === F.date) meta.date = /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : '';
+    else if (F.ltype && title === F.ltype) meta.ltype = lectureTypeFromText_(v);
     else if (title === F.tags) meta.tags = (Array.isArray(v) ? v : String(v || '').split(/[,，、]/)).map(x => String(x).trim()).filter(x => CONFIG.UROLOGY_CATEGORIES.indexOf(x) >= 0);
     else if (title === F.audio) audio = [].concat(v || []);
     else if (title === F.slides) slides = [].concat(v || []);

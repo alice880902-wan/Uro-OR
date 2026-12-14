@@ -157,6 +157,18 @@ function checkSetup() {
       }
     });
   });
+  // 依課程類型分到子頁面
+  notionTargets_().forEach(t => Object.keys(LECTURE_TYPES).filter(k => k !== 'other').forEach(k => {
+    const prop = `${t.prefix}_ROUTE_${k.toUpperCase()}`;
+    if (!secretOrEmpty_(prop)) return;
+    try {
+      const r = routeFor_({ t: t }, { lt: k });
+      const sc = r.schema;
+      Logger.log(`✓ 「${t.label}」${LECTURE_TYPES[k]} → ${r.type === 'db' ? `資料庫（標題 ${sc.titleProp}、日期 ${sc.dateProp || '－'}、講者 ${sc.speakerProp ? sc.speakerProp.name : '－'}、分類 ${sc.tagsProp ? sc.tagsProp.name : '－'}）` : '頁面底下建子頁面'}`);
+    } catch (e) {
+      Logger.log(`✗ 「${t.label}」${prop}：${e.message}`);
+    }
+  }));
   Logger.log('模型（品質）：' + candidateModels_('quality').join(', '));
   Logger.log('模型（大量）：' + candidateModels_('bulk').join(', '));
 }
@@ -283,7 +295,7 @@ function startNextJob_(sp) {
     info: picked.info,
     classDate: picked.classDate,
     slidesIds: picked.slidesIds,
-    meta: { title: meta.title || '', speaker: meta.speaker || '', tags: meta.tags || [], email: meta.email || '', redo: !!meta.redo },
+    meta: { title: meta.title || '', speaker: meta.speaker || '', tags: meta.tags || [], email: meta.email || '', redo: !!meta.redo, ltype: normLectureType_(meta.ltype) },
     fails: 0
   };
   saveJob_(sp, job);
@@ -672,6 +684,8 @@ function planSessions_(job, P) {
       title: (single && userTitle) ? userTitle : (String(s.title || '').replace(/^#+\s*/, '').trim() || `${fm.rawBaseName}（場次 ${idx + 1}）`),
       speaker: (single && job.meta.speaker) ? job.meta.speaker : String(s.speaker || '').trim(),
       tags: (single && userTags.length) ? userTags : aiTags,
+      // 課程類型：上傳時選的 > 標題／檔名關鍵字 > AI 判斷（決定寫到 Notion 哪個子頁面）
+      lt: (single && job.meta.ltype) || lectureTypeFromText_(`${userTitle || ''} ${fm.rawBaseName} ${s.title || ''}`) || normLectureType_(s.lecture_type) || 'other',
       from: s.from,
       to: s.to,
       merge: merge,
@@ -853,6 +867,8 @@ function ensurePages_(job, s, ctxs) {
 
 function ensurePageFor_(job, s, c, primary) {
   if (job.mode === 'book') return ensureBookPage_(job, s, c);
+  const r = routeFor_(c, s);
+  if (r) return ensureRoutedPage_(job, s, c, r);
   let mergeId = '';
   if (primary) mergeId = s.merge;
   else if (s.mergeTitle) {
@@ -872,6 +888,59 @@ function ensurePageFor_(job, s, c, primary) {
   }
   const page = createNotionPage_(c.dbId, buildProps_(c.schema, s.title, job.classDate, s.tags, s.speaker, job.fileUrl), []);
   Logger.log(`已在「${c.t.label}」建立頁面：${s.title}｜講者：${s.speaker || '未提及'}｜分類：${(s.tags || []).join(', ')}`);
+  return { id: page.id, url: page.url || '' };
+}
+
+// ---------- 依課程類型分到子頁面（前綴_ROUTE_類型） ----------
+
+const ROUTE_CACHE = {};
+
+// 這個目標、這個課程類型有沒有指定子頁面：資料庫 → {type:'db'}；頁面 → {type:'page'}；沒設 → null
+function routeFor_(c, s) {
+  const k = normLectureType_(s && s.lt);
+  if (!k || k === 'other') return null;
+  const prop = `${c.t.prefix}_ROUTE_${k.toUpperCase()}`;
+  const id = secretOrEmpty_(prop);
+  if (!id) return null;
+  const ck = c.t.key + ':' + id;
+  if (ROUTE_CACHE[ck]) return ROUTE_CACHE[ck];
+  useTarget_(c.t);
+  let r = null;
+  try {
+    const db = notion_('get', `/databases/${id}`);
+    r = { type: 'db', dbId: db.id, props: db.properties || {}, schema: resolveDatabaseSchema_(db.properties || {}), label: LECTURE_TYPES[k], prop: prop };
+  } catch (e) {
+    if (e.code !== 404 && e.code !== 400) throw e;
+    const page = fetchNotionPage_(id);
+    if (!page) throw systemError_(`找不到 ${prop} 指定的資料庫或頁面：請確認 ID，並在那一頁「⋯ → Connections」加入這個 connection。`);
+    r = { type: 'page', pageId: page.id, label: LECTURE_TYPES[k], prop: prop };
+  }
+  ROUTE_CACHE[ck] = r;
+  return r;
+}
+
+function ensureRoutedPage_(job, s, c, r) {
+  s.routed = s.routed || {};
+  s.routed[c.t.key] = 1;
+  if (r.type === 'page') {
+    const title = `${job.classDate ? job.classDate + ' ' : ''}${s.title}`.slice(0, 200);
+    const page = notion_('post', '/pages', { parent: { page_id: r.pageId }, properties: { title: { title: [{ text: { content: title } }] } } });
+    if (s.speaker) appendBlocks_(page.id, textBlocks_('paragraph', `**講者**：${s.speaker}`));
+    Logger.log(`已在「${c.t.label}」的「${r.label}」底下建立頁面：${title}`);
+    return { id: page.id, url: page.url || '' };
+  }
+  // 資料庫：同一天、同標題（同一堂課的 Part 2）就接在後面
+  if (r.schema.dateProp && job.classDate) {
+    const same = getSameDayNotionPages_(r.dbId, r.schema, job.classDate).find(p => p.title === s.title);
+    if (same) {
+      appendBlocks_(same.id, [nb_('divider', {})]);
+      Logger.log(`已合併到「${c.t.label}」「${r.label}」既有頁面：${s.title}`);
+      const pg = fetchNotionPage_(same.id);
+      return { id: same.id, url: (pg && pg.url) || '' };
+    }
+  }
+  const page = createNotionPage_(r.dbId, buildProps_(r.schema, s.title, job.classDate, s.tags, s.speaker, job.fileUrl, r.props), []);
+  Logger.log(`已在「${c.t.label}」的「${r.label}」資料庫建立頁面：${s.title}｜講者：${s.speaker || '未提及'}`);
   return { id: page.id, url: page.url || '' };
 }
 
@@ -923,14 +992,16 @@ function finishJob_(job, sp, ctxs) {
     // 教科書不做當日統整，核心重點已寫在每章最後
     return;
   }
-  // 資料庫沒有日期欄位的目標不會做當日統整（無法依日期找同一天的頁面）：檔案完成就直接補核心重點
+  // 資料庫沒有日期欄位的目標、分到子頁面的筆記，不會做當日統整：檔案完成就直接補核心重點
   const noDate = ctxs.filter(c => !c.schema || !c.schema.dateProp);
-  noDate.forEach(c => job.sessions.forEach(s => {
+  ctxs.forEach(c => job.sessions.forEach(s => {
     const pg = s.pages && s.pages[c.t.key];
     if (!pg || s.off[c.t.key]) return;
+    if (noDate.indexOf(c) < 0 && !(s.routed && s.routed[c.t.key])) return;
+    useTarget_(c.t);
     try { ensureKeyPoints_(c, pg.id, { title: s.title, speaker: s.speaker }); } catch (e) { if (e.kind === 'quota') throw e; Logger.log(`「${c.t.label}」核心重點失敗：` + e); }
   }));
-  if (noDate.length) useTarget_(ctxs[0].t);
+  useTarget_(ctxs[0].t);
   if (!CONFIG.AUTO_RECONCILE_SAME_DAY) {
     // 不做當日統整時，檔案完成就補核心重點
     ctxs.filter(c => noDate.indexOf(c) < 0).forEach(c => job.sessions.forEach(s => {
@@ -1233,9 +1304,9 @@ function resolveDatabaseSchema_(props) {
   if (CONFIG.NOTION_DATE_PROP && props[CONFIG.NOTION_DATE_PROP] && props[CONFIG.NOTION_DATE_PROP].type === 'date') dateProp = CONFIG.NOTION_DATE_PROP;
   else dateProp = keys.find(k => props[k].type === 'date') || null;
 
-  const speakerName = findPropByCandidates_(props, [CONFIG.NOTION_SPEAKER_PROP, 'Speaker', 'speaker', 'spearker', '講者'], ['multi_select', 'select', 'rich_text']);
+  const speakerName = findPropByCandidates_(props, [CONFIG.NOTION_SPEAKER_PROP, 'Speaker', 'speaker', 'spearker', '講者', '主講', '講師', 'VS'], ['multi_select', 'select', 'rich_text']);
   const speakerProp = speakerName ? { name: speakerName, type: props[speakerName].type } : null;
-  let tagsName = findPropByCandidates_(props, [CONFIG.NOTION_TAGS_PROP, '分類', '分類標籤', '標籤', 'Tags', 'Category'], ['multi_select', 'select'], speakerName);
+  let tagsName = findPropByCandidates_(props, [CONFIG.NOTION_TAGS_PROP, '分類', '類別', '分類標籤', '標籤', 'Tags', 'Category'], ['multi_select', 'select'], speakerName);
   if (!tagsName) tagsName = keys.find(k => k !== speakerName && ['multi_select', 'select'].indexOf(props[k].type) >= 0) || null;
   const tagsProp = tagsName ? { name: tagsName, type: props[tagsName].type } : null;
   const srcName = CONFIG.NOTION_SOURCE_PROP && props[CONFIG.NOTION_SOURCE_PROP] && props[CONFIG.NOTION_SOURCE_PROP].type === 'url' ? CONFIG.NOTION_SOURCE_PROP : null;
@@ -1252,15 +1323,25 @@ function findPropByCandidates_(props, candidates, allowedTypes, excludeName) {
   return null;
 }
 
-function buildProps_(schema, title, classDate, tags, speaker, sourceUrl) {
+// dbProps（選填）：資料庫的欄位定義。選單欄位已經有選項時，只填對得上的選項（不新增）
+function buildProps_(schema, title, classDate, tags, speaker, sourceUrl, dbProps) {
+  const opts = name => {
+    const p = dbProps && dbProps[name];
+    const o = p && ((p.select && p.select.options) || (p.multi_select && p.multi_select.options));
+    return o && o.length ? o.map(x => x.name) : null;
+  };
   const p = { [schema.titleProp]: { title: [{ text: { content: String(title).slice(0, 200) } }] } };
   if (schema.dateProp && classDate) p[schema.dateProp] = { date: { start: classDate } };
   if (schema.tagsProp) {
-    const v = buildTagsPayload_(tags, schema.tagsProp.type);
+    const o = opts(schema.tagsProp.name);
+    const list = o ? (tags || []).map(t => matchOption_(t, o, CONFIG.TAG_ALIASES)).filter(Boolean) : tags;
+    const v = buildTagsPayload_(list, schema.tagsProp.type);
     if (v) p[schema.tagsProp.name] = v;
   }
   if (schema.speakerProp && speaker) {
-    const v = buildSingleValuePayload_(speaker, schema.speakerProp.type);
+    const o = schema.speakerProp.type === 'rich_text' ? null : opts(schema.speakerProp.name);
+    const sp = o ? matchOption_(speaker, o) : speaker;
+    const v = sp ? buildSingleValuePayload_(sp, schema.speakerProp.type) : null;
     if (v) p[schema.speakerProp.name] = v;
   }
   if (schema.sourceProp && sourceUrl) p[schema.sourceProp] = { url: sourceUrl };
