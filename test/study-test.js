@@ -919,4 +919,149 @@ t('必背：主題欄、🧠 口訣列在相關必背與口訣總表，不進口
   assert.ok(all.includes('Radiolucent 口訣') && all.includes('RTA 口訣') && !all.includes('"Radiolucent stone"'), '總表只有口訣');
 });
 
+// ---------- Notion 知識庫與單字卡 ----------
+// 假的 Notion API：目錄頁（toggle 裡有「Ch 97 : …」子頁）、章節頁（標題、段落、表格、巢狀 toggle）、必背資料庫
+function fakeNotion(E, o) {
+  o = o || {};
+  const calls = [];
+  const res = (obj, code) => ({ getResponseCode: () => code || 200, getContentText: () => JSON.stringify(obj) });
+  const rt = t => [{ plain_text: t }];
+  const pages = { abcd0000000000000000000000000001: [{ id: 'tog-1', type: 'toggle', has_children: true, toggle: { rich_text: rt('💎 尿路結石') } }, { id: 'bak', type: 'child_page', child_page: { title: '【備份】舊版' } }],
+    'tog-1': [{ id: '97979797-9797-9797-9797-979797979797', type: 'child_page', child_page: { title: 'Ch 97 : Surgical Management of Ureteral Calculi' } }],
+    '97979797979797979797979797979797': [
+      { id: 'h', type: 'heading_2', heading_2: { rich_text: rt('MET') } },
+      { id: 'p1', type: 'paragraph', paragraph: { rich_text: rt('Tamsulosin 對 5–10 mm 遠端輸尿管結石最有效（假資料）。') } },
+      { id: 'tb', type: 'table', has_children: true, table: {} },
+      { id: 't2', type: 'toggle', has_children: true, toggle: { rich_text: rt('URS 要點') } }] .concat(o.more || []),
+    tb: [{ id: 'r1', type: 'table_row', table_row: { cells: [rt('SWL'), rt('< 1 cm')] } }],
+    t2: [{ id: 'b1', type: 'bulleted_list_item', bulleted_list_item: { rich_text: rt('安全導線先放（假資料）') } }] };
+  const created = [];
+  E.Utilities.sleep = () => {};
+  E.UrlFetchApp = { fetch: (url, opt) => {
+    calls.push(url);
+    assert.ok(/Bearer tok-1/.test(opt.headers.Authorization));
+    const m = url.match(/blocks\/([^/]+)\/children/);
+    if (m) return pages[m[1]] ? res({ results: pages[m[1]], has_more: false }) : res({ message: 'nope' }, 404);
+    if (/databases\/db0+1\/query/.test(url)) return res({ results: [{ properties: { '項目': { title: rt('已經在 Notion') } } }], has_more: false });
+    if (/\/pages$/.test(url)) { created.push(JSON.parse(opt.payload)); return res({ id: 'x' }); }
+    return res({ message: 'bad' }, 400);
+  } };
+  return { calls, created };
+}
+const kbEnv = () => { const E = makeEnv({ props: { STUDY_NOTION_TOKEN: 'tok-1', STUDY_NOTION_ROOT: 'https://app.notion.com/p/Campbell-abcd0000000000000000000000000001', STUDY_NOTION_FACTS: 'db000000000000000000000000000001' } }); E.studySetup(); return E; };
+
+t('Notion：網址轉 ID、目錄頁找「Ch N」子頁、頁面轉文字（表格、巢狀 toggle）', () => {
+  assert.strictEqual(S.studyNotionId_('https://app.notion.com/p/1234abcd1234abcd1234abcd1234abcd?pvs=204'), '1234abcd1234abcd1234abcd1234abcd');
+  assert.strictEqual(S.studyNotionId_('https://www.notion.so/Ch-97-Calculi-abcdef0123456789abcdef0123456789'), 'abcdef0123456789abcdef0123456789');
+  assert.strictEqual(S.studyNotionId_('12345678-aaaa-bbbb-cccc-1234567890ab'), '12345678aaaabbbbcccc1234567890ab');
+  assert.strictEqual(S.studyNotionId_('沒有'), '');
+  const E = kbEnv(); const F = fakeNotion(E);
+  assert.deepStrictEqual(plain(E.studyNotionChapters_()), { 97: '97979797979797979797979797979797' }, '只認「Ch 數字」開頭的子頁');
+  const txt = E.studyNotionText_('97979797979797979797979797979797');
+  assert.ok(/## MET/.test(txt) && /SWL \| < 1 cm/.test(txt) && /- 安全導線先放/.test(txt), txt);
+  const n = F.calls.length;
+  E.studyNotionText_('97979797979797979797979797979797'); E.studyNotionChapters_();
+  assert.strictEqual(F.calls.length, n, '有快取就不再呼叫');
+  const N = makeEnv(); N.studySetup();
+  assert.deepStrictEqual(plain(N.studyKb_({}, { ch: 97 })), [], '沒設定密鑰就不抓');
+});
+
+t('解析：有知識庫時依據是該章 Notion 頁面＋必背，要求只根據資料', () => {
+  const E = kbEnv(); fakeNotion(E);
+  E.sheets['題目'].data.push(['k1', 'mcq', 97, '', '結石', '5 mm 遠端輸尿管結石首選哪個藥？', JSON.stringify(['tamsulosin', 'thiazide']), 'A', '', '', '考古題 113', '', '啟用']);
+  E.sheets['必背'].data.push([0, 'MET', 'tamsulosin 用於遠端輸尿管結石', '', 'AI 整理', '結石']);
+  const seen = [];
+  E.aiCall_ = (c) => { seen.push(c[0].text); return { explanation: '甲才對 [S1]。' }; };
+  const r = E.api('me', 'explain', { id: 'k1' });
+  assert.ok(/Tamsulosin 對 5–10 mm/.test(seen[0]) && /知識庫 Ch 97/.test(seen[0]) && /tamsulosin 用於遠端/.test(seen[0]), '知識庫與必背都送');
+  assert.ok(/只能根據上面的資料/.test(seen[0]) && /知識庫沒有這部分/.test(seen[0]));
+  assert.ok(/依據：Notion 知識庫 Ch 97＋必背/.test(r.exp), r.exp);
+});
+
+t('單字卡排程（SM-2）：再一次今天再出、普通 1→3→×ease、簡單加長、困難縮短', () => {
+  let s = S.studyCardNext_(null, 2, '2026-12-03');
+  assert.deepStrictEqual([s.ivl, s.due, s.reps, s.ease], [1, '2026-12-04', 1, 2.5]);
+  s = S.studyCardNext_(s, 2, '2026-12-04'); assert.strictEqual(s.ivl, 3);
+  s = S.studyCardNext_(s, 2, '2026-12-07'); assert.strictEqual(s.ivl, 8, '3×2.5');
+  const e = S.studyCardNext_(s, 3, '2026-12-15'); assert.strictEqual(e.ivl, Math.round(8 * 2.65 * 1.3)); assert.strictEqual(e.ease, 2.65);
+  const h = S.studyCardNext_(s, 1, '2026-12-15'); assert.strictEqual(h.ivl, 10); assert.strictEqual(h.ease, 2.35);
+  const a = S.studyCardNext_(s, 0, '2026-12-15');
+  assert.deepStrictEqual([a.ivl, a.due, a.lapses, a.ease], [0, '2026-12-15', 1, 2.3]);
+  assert.strictEqual(S.studyCardNext_({ ease: 1.3, ivl: 0, reps: 0, lapses: 0 }, 0, '2026-12-15').ease, 1.3, '最低 1.3');
+  assert.strictEqual(S.studyCardNext_(null, 3, '2026-12-03').ivl, 4);
+  assert.strictEqual(S.studyCardNext_({ ivl: 300, ease: 2.5, reps: 9, lapses: 0 }, 3, '2026-12-03').ivl, 365, '最多一年');
+});
+
+t('單字卡：必背自動成卡、候選→保留／不要、新卡上限、評分後排程、別人互不影響', () => {
+  const E = makeEnv(); E.studySetup();
+  E.sheets['必背'].data.push([0, '尿酸結石', '鹼化尿液 pH 6.0–6.5', '', 'AI 整理', '結石'], [0, '🧠 COLA 口訣', 'Cystine、Ornithine、Lysine、Arginine', '', '口訣', '結石'],
+    [0, 'BCG 禁忌', '肉眼血尿、TURBT 後 2 週內', '', 'AI 整理', '腎臟／輸尿管／膀胱腫瘤'], [0, '沒內容', '', '', '', '結石']);
+  let c = E.api('me', 'cards', {});
+  assert.deepStrictEqual([c.stats.all, c.stats.cand, c.stats.kept, c.fresh.length, c.kb], [3, 3, 0, 0, false], '沒內容的不算');
+  const cd = E.api('me', 'cardCands', { topic: '結石' });
+  assert.deepStrictEqual(cd.list.map(x => x.front).sort(), ['COLA 口訣', '尿酸結石'], '口訣去掉 🧠');
+  assert.strictEqual(cd.list.find(x => x.front === 'COLA 口訣').kind, '口訣');
+  const ids = cd.list.map(x => x.id), bcg = E.api('me', 'cardCands', { topic: '腎臟／輸尿管／膀胱腫瘤' }).list[0].id;
+  assert.strictEqual(E.api('me', 'cardDecide', { ids: ids.concat(['nope']), keep: true }).n, 2, '不存在的卡不算');
+  E.api('me', 'cardDecide', { ids: [bcg], keep: false });
+  c = E.api('me', 'cards', {});
+  assert.deepStrictEqual([c.stats.kept, c.stats.cand, c.fresh.length, c.due.length], [2, 0, 2, 0]);
+  assert.deepStrictEqual(E.api('me', 'cardCands', { skipped: true }).list.map(x => x.front), ['BCG 禁忌'], '按過不要的可以找回來');
+  assert.strictEqual(E.api('other', 'cards', {}).stats.cand, 3, '別人不受影響');
+  E.sheets['設定'].data[1][9] = 1;
+  assert.strictEqual(E.api('me', 'cards', {}).fresh.length, 1, '每日新卡數');
+  E.api('me', 'cardReview', { id: ids[0], grade: 2 });
+  c = E.api('me', 'cards', {});
+  assert.deepStrictEqual([c.fresh.length, c.newToday, c.reviewedToday, c.stats.learned], [0, 1, 1, 1], '今天新卡額度用完');
+  assert.deepStrictEqual(plain(E.sheets['卡片狀態'].data.find(r => r[1] === ids[0]).slice(2, 8)), ['保留', 2.5, 1, '2026-12-04', 1, 0]);
+  assert.deepStrictEqual(plain(E.sheets['卡片紀錄'].data[1].slice(1)), ['r3@example.com', ids[0], 2]);
+  E.setToday('2026-12-04');
+  c = E.api('me', 'cards', {});
+  assert.deepStrictEqual([c.dueTotal, c.due[0].id, c.fresh.length], [1, ids[0], 1], '隔天到期、新卡額度恢復');
+  const r = E.api('me', 'cardReview', { id: ids[0], grade: 0 });
+  assert.deepStrictEqual([r.again, r.due], [true, '2026-12-04']);
+  assert.strictEqual(E.api('me', 'cards', {}).retention, 50);
+  assert.strictEqual(E.api('me', 'cards', { topic: '感染' }).dueTotal, 0, '只複習某主題');
+  assert.throws(() => E.api('me', 'cardReview', { id: ids[0], grade: 5 }), /0～3/);
+  assert.throws(() => E.api('me', 'cardReview', { id: 'nope', grade: 2 }), /找不到/);
+});
+
+t('單字卡：AI 從知識庫章節產生（只送該章內容）、擋病歷號、不重複、每日排程挑沒有卡的章', () => {
+  const E = kbEnv(); fakeNotion(E, { more: [{ id: 'p9', type: 'paragraph', paragraph: { rich_text: [{ plain_text: '補充內容'.repeat(60) }] } }] });
+  const seen = [];
+  let out = [{ front: 'MET 用什麼藥？', back: 'tamsulosin' }, { front: '病人 1234567 的結石？', back: '不該出現' }, { front: ' ', back: 'x' }];
+  E.aiCall_ = (c) => { seen.push(c[0].text); return { cards: out }; };
+  assert.deepStrictEqual(plain(E.api('me', 'cardChs', {}).list.map(x => x.ch)), [97]);
+  let g = E.api('me', 'cardGen', { ch: 97 });
+  assert.deepStrictEqual(g.cards.map(x => x.front), ['MET 用什麼藥？']);
+  assert.ok(/Tamsulosin 對 5–10 mm/.test(seen[0]) && /資料沒有寫的內容不要出/.test(seen[0]) && /第 97 章/.test(seen[0]));
+  assert.deepStrictEqual(plain(E.sheets['卡片'].data[1].slice(1, 7)), ['AI', 'MET 用什麼藥？', 'tamsulosin', '結石', 97, '知識庫 Ch 97 Surgical Management of Ureteral Calculi']);
+  out = [{ front: 'MET 用什麼藥？', back: '重複' }, { front: 'URS 先放什麼？', back: '安全導線' }];
+  g = E.api('me', 'cardGen', { ch: 97 });
+  assert.deepStrictEqual(g.cards.map(x => x.front), ['URS 先放什麼？'], '重複的不存');
+  assert.ok(/- MET 用什麼藥？/.test(seen[1]), '已經有的卡告訴 AI');
+  const cd = E.api('me', 'cardCands', {});
+  assert.strictEqual(cd.list[0].kind, 'AI', 'AI 卡排前面');
+  assert.throws(() => E.api('me', 'cardGen', { ch: 96 }), /找不到頁面/);
+  assert.strictEqual(E.api('me', 'cardChs', {}).list[0].cards, 2);
+  assert.strictEqual(E.studyCardsAuto(), '沒有要產生的章節', '已經有卡的章不再自動產生');
+});
+
+t('必背同步到 Notion：比對項目只新增沒有的、口訣加 🧠 圖示、主題對到 Notion 的選項', () => {
+  const E = kbEnv(); const F = fakeNotion(E);
+  E.sheets['必背'].data.push([0, '已經在 Notion', '略', '', 'AI 整理', '結石'], [0, '🧠 BCG 禁忌口訣', '免抑、兩週、血尿', '', '口訣', '腎臟／輸尿管／膀胱腫瘤'],
+    [97, 'URS', '長內容'.repeat(700), 3, 'Campbell', '']);
+  const r = E.studyNotionSyncFacts();
+  assert.deepStrictEqual(plain(r), { added: 2, left: 0, total: 3 });
+  const [a, b] = F.created;
+  assert.strictEqual(a.properties['項目'].title[0].text.content, 'BCG 禁忌口訣');
+  assert.deepStrictEqual([a.icon.emoji, a.properties['類型'].select.name, a.properties['主題'].select.name], ['🧠', '口訣', '腎臟/輸尿管/膀胱腫瘤']);
+  assert.strictEqual(a.parent.database_id, 'db000000000000000000000000000001');
+  assert.ok(!b.icon && b.properties['內容'].rich_text.length === 2 && b.properties['內容'].rich_text.every(x => x.text.content.length <= 1900), '長內容切段');
+  assert.deepStrictEqual([b.properties['章號'].rich_text[0].text.content, b.properties['主題'].select.name], ['97', '結石']);
+  assert.strictEqual(S.studyNotionCat_('男性學（含生殖）'), '男性學');
+  const N = makeEnv(); N.studySetup();
+  assert.throws(() => N.studyNotionSyncFacts(), /STUDY_NOTION_FACTS/);
+});
+
 console.log(`\n全部通過（${n} 項）`);
