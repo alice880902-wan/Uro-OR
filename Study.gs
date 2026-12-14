@@ -2105,7 +2105,7 @@ function studyNotionId_(s) {
   return m ? m[1].toLowerCase() : '';
 }
 function studyNotion_(method, path, body) {
-  const tok = studyProp_('STUDY_NOTION_TOKEN');
+  const tok = studyProp_('STUDY_NOTION_TOKEN').replace(/^\s*(?:Bearer\s+)?["']?|["']?\s*$/g, '');
   if (!tok) throw new Error('還沒設定 Notion 知識庫（指令碼屬性 STUDY_NOTION_TOKEN）');
   const o = { method: method, muteHttpExceptions: true, contentType: 'application/json', headers: { Authorization: 'Bearer ' + tok, 'Notion-Version': STUDY_NOTION_VER } };
   if (body) o.payload = JSON.stringify(body);
@@ -2115,7 +2115,7 @@ function studyNotion_(method, path, body) {
     if (c === 429 || c >= 500) { Utilities.sleep(1000 * (k + 1)); continue; }
     let j = {};
     try { j = JSON.parse(r.getContentText() || '{}'); } catch (e) { j = {}; }
-    if (c >= 300) throw new Error('Notion：' + (c === 404 ? '找不到頁面（請在 Notion 把知識庫分享給整合）' : c === 401 ? '密鑰不對' : (j.message || c)));
+    if (c >= 300) throw new Error('Notion：' + (c === 404 ? '找不到頁面（請在 Notion 把知識庫分享給整合）' : c === 401 ? '密鑰不對（STUDY_NOTION_TOKEN 要整串貼上，開頭是 ntn_ 或 secret_；重新產生過金鑰的話要用新的）' : (j.message || c)));
     return j;
   }
   throw new Error('Notion 忙線中，請稍後再試');
