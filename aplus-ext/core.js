@@ -38,7 +38,7 @@ var HOX = (function () {
 
   // 新入院（急診直接住院、交班單還沒寫）：寫完整的初次交班，不只新資料。question(…, full=true) 時附在最後，優先於「只寫新資料」
   const FULL = [
-    '【這位病人是新入院，交班單幾乎空白：請寫完整的初次交班】以下優先於上面「只寫新資料」「Present illness 沒有改變寫無」等規則，交班單已經寫過的一樣不重複：',
+    '【這位病人是新入院，交班單幾乎空白：請寫完整的初次交班】以下優先於上面「只寫新資料」「Present illness 沒有改變寫無」等規則。交班單上已經有內容的欄位（可能是事先準備好的）不要重寫、不要換句話說再寫一次，只補交班單沒有的新資料；空白的欄位才照下面寫完整：',
     '- Past history：重要共病一項一行（如 HTN、DM、CAD s/p PCI、CKD stage 3、ESRD under HD (W135)）；抗凝血／抗血小板藥寫藥名；過去重要手術（泌尿相關寫年份與術式）；藥物過敏。',
     '- Present illness：第一行 # 主診斷（如 # R\'t obstructive ureteral stone with hydronephrosis, sepsis）；接著一到三行本次住院經過：主要症狀與天數、急診的重要發現與處置（如 Fever and R\'t flank pain for 3 days; ER: CT showed R\'t UVJ stone 8mm with hydronephrosis）；攝護腺問題有體積加 TPV=XXcc。',
     '- Drain：目前所有管路（含急診或外院放的），格式同上。',
@@ -50,7 +50,7 @@ var HOX = (function () {
   const isBlank = row => (row || []).slice(1, 7).join('').replace(/\s+/g, '').length < 15;
 
   // 組「A+我要問」要送出的問題：prompt＋輸出格式＋這位病人目前的交班單（病人原始資料由 A+ 頁面自己放在問題前面）
-  // full＝新入院寫完整交班（面板：新病人、即將入院、或交班單 6 欄幾乎空白時預設打勾）
+  // full＝新入院寫完整交班（面板：新病人，或交班單 6 欄幾乎空白時預設打勾；即將入院名單事先準備好交班的不打勾）
   function question(prompt, row, today, full) {
     const p = String(prompt || DEFAULT_PROMPT)
       .replace(/-?\s*以下是病患的原始文字資料[:：]?[\s\S]*$/, '')   // 舊版 prompt 的「請在此貼上 HIS 病歷」那段不需要：A+ 已經把資料放在前面

@@ -15,7 +15,7 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
 (async () => {
   const c = {}; vm.createContext(c); vm.runInContext(fs.readFileSync(R + 'HandoffDoc.gs', 'utf8') + ';this.f=hdBmHref_;', c);
   const href = c.f({ token: 'TOK', exp: Date.now() + 3600e3, me: { name: '測試醫師' } });
-  const doc = { cur: [['6001\n測試甲 70M\n10000001', 'HTN, DM', '# BPH s/p TURP 12/1', '', '', '', ''], ['6004\n測試丁 60M\n10000004', '', '', '', '', '', '']], up: [['12/3\n測試乙 65M\n10000002', 'DM', '', '', '', '', '']] };
+  const doc = { cur: [['6001\n測試甲 70M\n10000001', 'HTN, DM', '# BPH s/p TURP 12/1', '', '', '', ''], ['6004\n測試丁 60M\n10000004', '', '', '', '', '', '']], up: [['12/3\n測試乙 65M\n10000002', 'DM', '', '', '', '', ''], ['12/5\n測試戊 55M\n10000005', 'HTN, DM, CAD s/p PCI on Plavix', '# R\'t renal tumor 4cm, for RANP 12/6', '', '', '', '']] };
   const ops = [];
   const b = await chromium.launch(), ctx = await b.newContext(), errs = [];
   await ctx.route('https://raw.githubusercontent.com/**', r => { const f = new URL(r.request().url()).pathname.replace('/ttimcom-hue/Uro-OR/main/', '');
@@ -36,7 +36,7 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   await p.evaluate(src => (0, eval)(decodeURIComponent(src.slice(11))), href);
   const T = () => p.evaluate(() => document.getElementById('hox-root').shadowRoot.querySelector('.bd').innerText);
   const sh = s => p.locator('#hox-root').locator(s);
-  await p.waitForFunction(() => { const h = document.getElementById('hox-root'); return h && /即將入院 1 位/.test(h.shadowRoot.textContent); }, null, { timeout: 8000 }).catch(async e => { console.log('ERR', errs, await p.evaluate(() => document.body.innerHTML.slice(0, 300))); throw e; });
+  await p.waitForFunction(() => { const h = document.getElementById('hox-root'); return h && /即將入院 2 位/.test(h.shadowRoot.textContent); }, null, { timeout: 8000 }).catch(async e => { console.log('ERR', errs, await p.evaluate(() => document.body.innerHTML.slice(0, 300))); throw e; });
   await sh('#newmrn').fill('10000003'); await sh('[data-newpt]').click();
   await sh('[data-all]').check(); await sh('[data-run]').click();
   await p.waitForFunction(() => /整理完：/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 15000 });
@@ -46,7 +46,7 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   assert.deepStrictEqual(ops, ['edit:cur:hl'], '自動黃底只寫目前住院中');
   // 新入院寫完整交班：新病人、即將入院、交班單空白的預設打勾；已經有內容的不用
   const full = await p.evaluate(() => Object.fromEntries(Object.entries(window.__qs).map(([k, q]) => [k, q.includes('完整的初次交班')])));
-  assert.deepStrictEqual(full, { 10000001: false, 10000004: true, 10000002: true, 10000003: true }, JSON.stringify(full));
+  assert.deepStrictEqual(full, { 10000001: false, 10000004: true, 10000002: true, 10000005: false, 10000003: true }, '已經準備好交班的即將入院病人不用完整交班：' + JSON.stringify(full));
   await sh('[data-cc="10000001|0"]').click(); await p.waitForFunction(() => /已加入個案追蹤/.test(document.getElementById('hox-root').shadowRoot.textContent));
   await sh('[data-admit="10000002"]').click(); await p.waitForFunction(() => /已搬到「目前住院中」，建議已黃底寫入/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 8000 });
   await sh('[data-bed="10000003"]').fill('6003A'); await sh('[data-addnew="10000003"]').click();
@@ -55,6 +55,6 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   assert.deepStrictEqual(ops, ['edit:cur:hl', 'cc:apath:10000001:測試甲', 'admit:up:6002', 'edit:cur:hl', 'add:cur', 'edit:cur:hl', 'dc:cur:2026-12-03']);
   assert.deepStrictEqual(doc.cur.map(r => r[0].replace(/\n/g, '/') + ' | ' + r.slice(1).filter(Boolean).join(' / ')),
     ['6004/測試丁 60M/10000004 | ', '6002/測試乙 65M/10000002 | DM / Ceftriaxone D1', '6003A/測試丙 80F/10000003 | 12/3 W 9.1 Hb 12 Cr 1.0']);
-  assert.strictEqual(doc.up.length, 0); assert.deepStrictEqual(errs, []);
+  assert.strictEqual(doc.up.length, 1, '還沒入院的留在即將入院'); assert.deepStrictEqual(errs, []);
   await b.close(); console.log('A+ 面板流程測試通過');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -80,8 +80,8 @@
   }
 
   const allRows = () => S.rows.concat(S.extra);
-  // 新入院寫完整交班：自己勾過就照勾的；否則新病人、即將入院、交班單 6 欄幾乎空白的預設打勾
-  const fullOf = r => r.mrn in S.full ? S.full[r.mrn] : (r.tab !== 'cur' || H.isBlank(r.c));
+  // 新入院寫完整交班：自己勾過就照勾的；否則新病人、交班單 6 欄幾乎空白的預設打勾（即將入院名單已經準備好交班的不打勾，只補新資料）
+  const fullOf = r => r.mrn in S.full ? S.full[r.mrn] : (r.tab === 'new' || H.isBlank(r.c));
   const rowOf = mrn => allRows().find(r => r.mrn === mrn);
   async function runAll() {
     const list = allRows().filter(r => S.sel[r.mrn]);
