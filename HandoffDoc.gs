@@ -1,30 +1,71 @@
-// ===== 交班單小幫手（裝在「黃部長交班單」Google 文件自己的 Apps Script，不是試算表那一份）=====
-// 用途：在 Google 文件編輯即將入院／住院中名單時，游標放到某位病人那一列，
-//       側邊欄自動用第一格的病歷號查「已出院名單」各月份的舊住院紀錄與癌症討論會追蹤表，
-//       有紀錄就跳出提示，按一下帶入該列（不覆蓋原本內容，只接在後面）。
-// 安裝：交班單 → 擴充功能 → Apps Script → 把本檔整份貼進去存檔 → 重新整理交班單
-//       → 選單「🩺 交班工具 › 開啟病人紀錄小幫手」→ 第一次要授權。
-// 只能在電腦版瀏覽器用（Google 文件手機 App 不支援 Apps Script 選單）；手機請用交班網站的「新增病人」。
-// 側邊欄也可直接「🛏 入院」（即將入院→目前住院中）與「🏠 出院」（目前住院中→已出院名單的當月分頁）。
-// 「⚡ A+ 交班書籤」：做一個已含登入（12 小時）的書籤，在院內 A+巡房大聯盟按一下就能用 A+ 交班小幫手，不用輸入登入碼。
-// 另有「🟨 A+ 建議」：Chrome 外掛 A+ 交班小幫手用黃底寫進來的行，在側邊欄逐條接受（去黃底）或拒絕（刪掉）。
-// 病人資料只在這份文件與追蹤表之間讀寫，不會送到別的地方。
+// ╔══════════════════════════════════════════════════════════════════════╗
+// ║  🩺 交班單小幫手（HandoffDoc.gs）                                         ║
+// ║  裝在「黃部長交班單」Google 文件自己的 Apps Script（不是科務入口試算表那一份）║
+// ╚══════════════════════════════════════════════════════════════════════╝
+//
+// 【怎麼用】交班單上方選單「🩺 交班工具 › 開啟交班小幫手」→ 右邊出現側邊欄 → 在表格裡點一下某位病人那一列。
+//   ① 舊紀錄：用第一格的病歷號（7–9 碼）自動查「已出院名單」各月份與癌症討論會，有就跳黃色提示，按「↧ 帶入」。
+//      帶入只接在格子後面，不會蓋掉原本的字；已經帶過的不會重複。
+//   ② 入院／出院：游標在「即將入院」→ 🛏 入院（搬到目前住院中）；在「目前住院中」→ 🏠 出院（搬到已出院名單當月分頁）。
+//   ③ A+ 建議：A+ 交班小幫手用黃底寫進來的行，在側邊欄逐條 ✅ 接受（去黃底）或 ✕ 拒絕（刪掉）。
+//   ④ 書籤：⚡ A+ 交班書籤（院內 A+巡房大聯盟用，免登入）、📋 病歷匯出書籤（做新病人交班單）。
+//   只能在電腦版瀏覽器用（Google 文件手機 App 不支援側邊欄）；手機請用交班網站。
+//
+// 【安裝（一次）】交班單 → 擴充功能 → Apps Script → 本檔整份貼上 → 存檔 → 重新整理交班單 → 第一次使用要授權。
+//   之後由科務入口的 Updater.gs 每小時自動從 GitHub 更新（試算表選單「🔄 程式更新 › 設定交班單小幫手自動更新」）。
+//
+// 【隱私】病人資料只在這份文件與癌症討論會追蹤表之間讀寫；A+ 書籤只送登入用的身分資料到科務入口。
+//
+// 【目錄】
+//   0. 設定與選單          onOpen、hdShow、hdShowHelp
+//   1. 共用小工具          hdMrn_、hdTabs_、hdTbl_、hdCells_、hdKind_
+//   2. 游標在哪一列        hdHere（側邊欄每 1.5 秒問一次）
+//   3. 查舊住院、癌症討論會 hdLookup、hdScan、hdGo（含 hdDc_ 出院名單快取、hdCancer_）
+//   4. 帶入                hdApply
+//   5. 入院／出院          hdMove
+//   6. A+ 建議（黃底行）   hdSugScan、hdSugDo
+//   7. 側邊欄畫面          hdHtml_、hdClient_（瀏覽器端）
+//   8. ⚡ A+ 交班書籤       hdShowBm、hdAplusBm
+//   9. 📋 病歷匯出書籤      hdShowEpr
+// 對外（側邊欄 google.script.run 呼叫）的函式名稱沒有底線；結尾 _ 的是內部用。
+
+// ═══ 0. 設定與選單 ═══════════════════════════════════════════════════════
 const HD_CANCER_ID = '1OaCFv8mcIf8lKyyX__Tj_at4Y8KsX5q50r7F2F6riiI';  // 癌症討論會追蹤表（與 Code.gs 的 CANCER_ID 相同）
 const HD_COLS = ['床號／姓名／病歷號', 'Past history', 'Present illness', 'Drain', 'Treatment', 'Exam, lab', 'Plan'];
 
 function onOpen() {
   DocumentApp.getUi().createMenu('🩺 交班工具')
-    .addItem('開啟病人紀錄小幫手', 'hdShow')
-    .addItem('重新讀取出院名單（剛搬過出院時）', 'hdReload')
+    .addItem('🩺 開啟交班小幫手', 'hdShow')
+    .addSeparator()
     .addItem('⚡ A+ 交班書籤（不用登入）', 'hdShowBm')
     .addItem('📋 病歷匯出書籤（做新病人交班單）', 'hdShowEpr')
+    .addSeparator()
+    .addItem('🔄 重新讀取出院名單（剛搬過出院時）', 'hdReloadMenu')
+    .addItem('❓ 使用說明', 'hdShowHelp')
     .addToUi();
 }
 function onInstall() { onOpen(); }
-function hdShow() { DocumentApp.getUi().showSidebar(HtmlService.createHtmlOutput(hdHtml_()).setTitle('病人紀錄小幫手')); }
+function hdShow() { DocumentApp.getUi().showSidebar(HtmlService.createHtmlOutput(hdHtml_()).setTitle('交班小幫手')); }
 function hdReload() { hdDc_(true); return true; }
+function hdReloadMenu() { hdReload(); DocumentApp.getUi().alert('已重新讀取「已出院名單」。'); }
+// 使用說明（選單與側邊欄「❓」共用）
+const HD_HELP = [
+  ['👤 這位病人', '在表格裡點一下病人那一列（第一格要有 7–9 碼病歷號）。側邊欄自動查「已出院名單」各月份和癌症討論會，有紀錄會跳黃色「🔔 找到紀錄」。按「↧ 帶入」寫進這一列；帶入只接在格子後面，不會蓋掉原本的字，帶過的不會重複。'],
+  ['🛏 入院', '游標在「即將入院名單」那一列 → 填床號（可空白）→ 入院：整列連格式搬到「目前住院中」最後面。'],
+  ['🏠 出院', '游標在「目前住院中」那一列 → 選出院日期、可寫出院後追蹤 → 出院：整列搬到「已出院名單」底下當月分頁。當月分頁要先自己新增（例如 2026-12），沒有會擋下來、文件不動。'],
+  ['🟨 A+ 建議', 'A+ 交班小幫手用黃底寫進來的行。✅ 接受＝去黃底；✕ 拒絕＝刪掉。也可以直接在文件裡改字再接受。'],
+  ['🔍 掃描整個分頁', '列出目前分頁裡有舊住院或癌症討論會紀錄的病人（✓＝已帶入），點名字跳到那一列。'],
+  ['⚡ / 📋 書籤', 'A+ 交班書籤：拖到書籤列，在院內 A+巡房大聯盟按一下就能用（免登入，12 小時有效）。病歷匯出書籤：在院內病歷系統做新病人交班單。'],
+  ['⚠ 注意', '程式搬動或帶入的內容不一定能用 Ctrl+Z 復原，按之前會先問。只能在電腦版瀏覽器用；手機請用交班網站。'],
+];
+function hdShowHelp() {
+  const h = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:13px/1.6 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:4px 12px;color:#1f2937}' +
+    'dt{font-weight:700;margin-top:8px}dd{margin:2px 0 0 0;color:#374151}</style></head><body><dl>' +
+    HD_HELP.map(x => '<dt>' + x[0] + '</dt><dd>' + x[1] + '</dd>').join('') + '</dl></body></html>';
+  DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(h).setWidth(460).setHeight(520), '❓ 交班小幫手使用說明');
+}
 
-/* ---------- 共用 ---------- */
+// ═══ 1. 共用小工具 ═══════════════════════════════════════════════════════
 const hdMrn_ = s => (String(s || '').match(/(?:^|\D)(\d{7,9})(?!\d)/) || [])[1] || '';
 const hdIsMonth_ = t => /^\d{4}-\d{2}$/.test(String(t || '').trim());
 function hdTabs_(doc) { const out = []; const walk = ts => (ts || []).forEach(t => { out.push(t); walk(t.getChildTabs && t.getChildTabs()); }); walk(doc.getTabs()); return out; }
@@ -34,7 +75,7 @@ const hdHdr_ = c => /past history/i.test(c[1] || '');
 // 分頁種類：cur＝目前住院中、up＝即將入院、month＝已出院名單的月份子分頁（2026-11…），其他＝''
 const hdKind_ = t => { t = String(t || '').trim(); return hdIsMonth_(t) ? 'month' : /住院中/.test(t) ? 'cur' : /入院/.test(t) && !/出院/.test(t) ? 'up' : ''; };
 
-/* ---------- 游標所在的病人列 ---------- */
+// ═══ 2. 游標在哪一列 ═════════════════════════════════════════════════════
 // 回傳 null（沒有游標）、{none:1}（不在病人表格裡）、或 {tab,title,t,r,key,c,mrn}
 function hdHere() {
   const doc = DocumentApp.getActiveDocument(); let el = null;
@@ -54,7 +95,7 @@ function hdHere() {
   return { tab: tab.getId(), title: tab.getTitle(), t, r, key: c[0], c, mrn: hdMrn_(c[0]), month: hdIsMonth_(tab.getTitle()), kind: hdKind_(tab.getTitle()) };
 }
 
-/* ---------- 查紀錄 ---------- */
+// ═══ 3. 查舊住院、癌症討論會 ═════════════════════════════════════════════
 // 已出院名單所有月份 → [{m,c,mrn}]，新的月份在前；存 5 分鐘快取（分段存，避免超過單筆上限）
 function hdDc_(force) {
   const C = CacheService.getDocumentCache();
@@ -119,7 +160,7 @@ function hdGo(ref) {
   doc.setCursor(doc.newPosition(cell.getChild(0), 0)); return true;
 }
 
-/* ---------- 帶入 ---------- */
+// ═══ 4. 帶入（舊住院的欄位、癌症討論會）══════════════════════════════════
 function hdRow_(doc, ref) {
   const tab = doc.getTab(ref.tab); if (!tab) throw new Error('找不到那個分頁');
   const body = tab.asDocumentTab().getBody(); let row;
@@ -152,7 +193,7 @@ function hdApply(ref, kind, data) {
   } finally { if (lock) lock.releaseLock(); }
 }
 
-/* ---------- 入院／出院（整列搬到別的分頁，格式一起搬）---------- */
+// ═══ 5. 入院／出院（整列搬到別的分頁，格式一起搬）═════════════════════════
 // op='admit'：即將入院那一列 → 目前住院中最後面；opt.bed 有填就取代第一格第一行（原本是預計入院日）
 // op='dc'：目前住院中那一列 → 已出院名單底下 opt.dcd（YYYY-MM-DD）那個月份分頁；opt.note 有填就在 Plan 加「出院後：…」
 // 月份分頁要先自己在文件裡新增（Apps Script 不能新增分頁），沒有就擋下來、什麼都不動。
@@ -185,7 +226,7 @@ function hdMove(ref, op, opt) {
   } finally { if (lock) lock.releaseLock(); }
 }
 
-/* ---------- A+ 建議（A+ 交班小幫手用黃底寫進來的行）---------- */
+// ═══ 6. A+ 建議（A+ 交班小幫手用黃底寫進來的行）═══════════════════════════
 // Chrome 外掛「A+ 交班小幫手」選「黃底寫進文件」時，新行會標這個底色（與 Code.gs 的 HO_HL 相同）。
 // 接受＝去掉黃底（變成一般內容）；拒絕＝刪掉那一行。直接在文件裡改字、手動去黃底或刪掉也可以。
 const HD_HL = '#fff2a8';
@@ -209,14 +250,36 @@ function hdSugScan() {
   });
   return out;
 }
-// ok=true 接受、false 拒絕；list=[{tab,t,r,key,j,i,text}]。文字被改過或已不是黃底的略過
-// 抗生素等「藥名 D天數」（A+ 交班小幫手，同外掛 core.js 的 dayKey）：p＝剛接受或直接寫入的那一行；同一格已有同一種藥的舊行（不是黃底）
-// → 只把舊行的天數改成新的（保留原本格式、位置），刪掉 p。回傳 true＝合併了
-function hdDayKey_(s){s=String(s||'');const D=/\bD(\d{1,3})\b/;if(!D.test(s))return'';return s.replace(/^\s*\d{1,2}\/\d{1,2}\s*/,'').replace(D,'D#').replace(/[！-～]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/　/g,' ').replace(/\s+/g,'').toLowerCase()}
-function hdDayMerge_(cell,p){const s0=p.getText(),k=hdDayKey_(s0);if(!k||cell.getNumChildren()<2)return false;const nd=s0.match(/\bD(\d{1,3})\b/)[1],pi=cell.getChildIndex(p);
-  for(let i=0;i<cell.getNumChildren();i++){if(i===pi)continue;const q=hdPara_(cell.getChild(i));if(!q||hdIsHl_(q)||hdDayKey_(q.getText())!==k)continue;
-    const m=q.getText().match(/\bD(\d{1,3})\b/);if(+nd<=+m[1])return false;const t=q.editAsText(),at=m.index+1;t.insertText(at+m[1].length,nd);t.deleteText(at,at+m[1].length-1);p.removeFromParent();return true}
-  return false}
+// 抗生素等「藥名 D天數」（同 A+ 外掛 core.js 的 dayKey）：去掉行首日期、天數換成 D#、全形轉半形、去空白 → 比對用的鍵；沒有 D天數 回 ''
+function hdDayKey_(s) {
+  s = String(s || '');
+  const D = /\bD(\d{1,3})\b/;
+  if (!D.test(s)) return '';
+  return s.replace(/^\s*\d{1,2}\/\d{1,2}\s*/, '').replace(D, 'D#')
+    .replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/　/g, ' ')
+    .replace(/\s+/g, '').toLowerCase();
+}
+// p＝剛接受的那一行。同一格已有同一種藥的舊行（不是黃底）且天數比較舊 → 只把舊行的天數改成新的（保留格式、位置），刪掉 p。
+// 回傳 true＝合併了
+function hdDayMerge_(cell, p) {
+  const s0 = p.getText(), k = hdDayKey_(s0);
+  if (!k || cell.getNumChildren() < 2) return false;
+  const nd = s0.match(/\bD(\d{1,3})\b/)[1], pi = cell.getChildIndex(p);
+  for (let i = 0; i < cell.getNumChildren(); i++) {
+    if (i === pi) continue;
+    const q = hdPara_(cell.getChild(i));
+    if (!q || hdIsHl_(q) || hdDayKey_(q.getText()) !== k) continue;
+    const m = q.getText().match(/\bD(\d{1,3})\b/);
+    if (+nd <= +m[1]) return false;               // 新行天數沒有比較新：不合併
+    const t = q.editAsText(), at = m.index + 1;   // at＝天數數字的起點（D 後面）
+    t.insertText(at + m[1].length, nd);
+    t.deleteText(at, at + m[1].length - 1);
+    p.removeFromParent();
+    return true;
+  }
+  return false;
+}
+// 接受（ok=true）或拒絕（false）A+ 建議；list=[{tab,t,r,key,j,i,text}]。文字被改過或已不是黃底的略過
 function hdSugDo(list, ok) {
   const lock = LockService.getDocumentLock(); if (lock) lock.waitLock(10000);
   try {
@@ -236,7 +299,7 @@ function hdSugDo(list, ok) {
   } finally { if (lock) lock.releaseLock(); }
 }
 
-/* ---------- 側邊欄 ---------- */
+// ═══ 7. 側邊欄畫面 ═══════════════════════════════════════════════════════
 function hdHtml_() {
   return '<!DOCTYPE html><html><head><base target="_top"><meta charset="utf-8"><style>' +
   'body{font:13px/1.5 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:10px;color:#1f2937}' +
@@ -247,11 +310,22 @@ function hdHtml_() {
   'label.ck{display:block;font-size:12px;margin:1px 0}.ok{color:#047857}.err{color:#b91c1c}.chip{display:inline-block;font-size:11px;border-radius:9px;padding:0 6px;background:#e0e7ff;margin-left:4px}' +
   '.sr{display:block;width:100%;text-align:left;margin:3px 0}#msg{position:sticky;top:0}' +
   '.sg{background:#fffbe6;border:1px solid #f0d77a}.si{display:flex;gap:4px;align-items:flex-start;margin:3px 0}.si .tx{flex:1;background:#fff2a8;border-radius:4px;padding:1px 4px;white-space:pre-wrap;font-size:12px}.si .btn{padding:1px 6px}.cn{font-size:11px;color:#6b7280}' +
+  '.sec{border-top:1px solid #e5e7eb;padding:8px 0 4px;margin-top:4px}#msg+.sec{border-top:0}.st{font-weight:700;font-size:12px;color:#374151;letter-spacing:.5px;margin-bottom:4px;cursor:default}details.sec>summary{cursor:pointer}' +
+  '.steps{margin:4px 0;padding-left:18px;color:#374151;font-size:12px}' +
   '.mv{background:#f0fdf4;border-color:#86efac}.row2{display:flex;gap:4px;margin-top:4px}.row2 input{flex:1;min-width:0}input{font:inherit;border:1px solid #d1d5db;border-radius:6px;padding:4px 6px;box-sizing:border-box}</style></head><body>' +
-  '<div id="msg"></div><div id="sug"></div><div id="here"><p class="note">讀取中…</p></div><div id="res"></div>' +
-  '<div class="card"><button class="btn" id="scan">🔍 掃描這個分頁的病人</button> <button class="btn" id="rl" title="剛把病人搬到出院名單時">↻</button><div id="scanres"></div></div>' +
-  '<div class="card"><button class="btn" id="bmk" title="做一個已含登入的書籤，拖到書籤列，在院內 A+巡房大聯盟按一下就能用">⚡ A+ 交班書籤（不用登入）</button> <button class="btn" id="eprbm" title="病歷系統用的書籤：跑完新病人交班單直接貼進交班單">📋 病歷匯出書籤</button></div>' +
-  '<p class="note">游標放到病人那一列（第一格要有 7–9 碼病歷號），就會自動查「已出院名單」各月份與癌症討論會。帶入只會接在格子後面，不會蓋掉原本的字。</p>' +
+  '<div id="msg"></div>' +
+  // ① 這位病人（主要功能）
+  '<div class="sec"><div class="st">👤 這位病人</div><div id="here"><p class="note">讀取中…</p></div><div id="res"></div><div id="mv"></div></div>' +
+  // ② A+ 建議（有才展開）
+  '<div class="sec"><div class="st">🟨 A+ 建議</div><div id="sug"></div></div>' +
+  // ③ 整個分頁
+  '<div class="sec"><div class="st">🔍 整個分頁</div><button class="btn" id="scan">🔍 掃描這個分頁的病人</button><div id="scanres"></div></div>' +
+  // ④ 其他工具（收合）
+  '<details class="sec"><summary class="st">🔧 其他工具</summary>' +
+  '<button class="btn sr" id="bmk" title="做一個已含登入的書籤，拖到書籤列，在院內 A+巡房大聯盟按一下就能用">⚡ A+ 交班書籤（不用登入）</button>' +
+  '<button class="btn sr" id="eprbm" title="病歷系統用的書籤：跑完新病人交班單直接貼進交班單">📋 病歷匯出書籤</button>' +
+  '<button class="btn sr" id="rl" title="剛把病人搬到出院名單時">🔄 重新讀取出院名單</button>' +
+  '<button class="btn sr" id="help">❓ 使用說明</button></details>' +
   '<script>' + hdClient_.toString() + ';hdClient_();</script></body></html>';
 }
 // 側邊欄的瀏覽器端程式（以函式原始碼塞進 HTML）
@@ -260,6 +334,8 @@ function hdClient_() {
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var H = null, LK = {}, busy = false, slow = 0, lastKey = null;
+  var GUIDE = '<ol class="steps"><li>在交班單表格裡<b>點一下病人那一列</b></li><li>有舊住院／癌症討論會會跳 <b>🔔 找到紀錄</b>，按「↧ 帶入」</li>' +
+    '<li>即將入院 → <b>🛏 入院</b>；目前住院中 → <b>🏠 出院</b></li></ol>';
   function call(fn, args, ok, bad) { var r = google.script.run.withSuccessHandler(ok).withFailureHandler(bad || function (e) { msg('err', e.message || e); }); r[fn].apply(r, args || []); }
   function msg(k, t) { $('msg').innerHTML = t ? '<div class="card ' + k + '">' + esc(t) + '</div>' : ''; if (t) setTimeout(function () { $('msg').innerHTML = ''; }, k === 'err' ? 12000 : 4000); }
   function poll() {
@@ -269,10 +345,11 @@ function hdClient_() {
   function onHere(h) {
     var key = h && h.key != null ? h.tab + '|' + h.t + '|' + h.r + '|' + h.key : (h ? 'none' : 'null');
     if (key === lastKey) { slow++; return; } lastKey = key; slow = 0; H = h;
-    if (!h) { $('here').innerHTML = '<p class="note">在文件裡點一下病人那一列。</p>'; $('res').innerHTML = ''; return; }
-    if (h.none) { $('here').innerHTML = '<p class="note">游標不在病人表格裡。</p>'; $('res').innerHTML = ''; return; }
+    $('mv').innerHTML = '';
+    if (!h || h.none) { $('here').innerHTML = (h ? '<p class="note">游標不在病人表格裡。</p>' : '') + GUIDE; $('res').innerHTML = ''; return; }
     var name = String(h.c[0] || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).join(' ');
-    $('here').innerHTML = '<h3>' + esc(name || '（空白列）') + '</h3><div class="note">' + esc(h.title) + ' 第 ' + h.r + ' 列' + (h.mrn ? '' : '・第一格沒有病歷號') + '</div>' + mvBox(h);
+    $('here').innerHTML = '<h3>' + esc(name || '（空白列）') + '</h3><div class="note">' + esc(h.title) + ' 第 ' + h.r + ' 列' + (h.mrn ? '' : '・第一格沒有病歷號') + '</div>';
+    $('mv').innerHTML = mvBox(h);
     if (!h.mrn) { $('res').innerHTML = ''; return; }
     if (LK[h.mrn]) draw(); else { $('res').innerHTML = '<p class="note">查詢 ' + esc(h.mrn) + ' 中…</p>'; var m = h.mrn; call('hdLookup', [m], function (v) { LK[m] = v; if (H && H.mrn === m) draw(); }); }
   }
@@ -321,7 +398,7 @@ function hdClient_() {
   function sgScan() { if (sgBusy) return; sgBusy = true; call('hdSugScan', [], function (v) { sgBusy = false; SG = v || []; sgDraw(); }, function () { sgBusy = false; }); }
   function sgDraw() {
     var n = 0; SG.forEach(function (p) { n += p.items.length; });
-    if (!n) { $('sug').innerHTML = '<p class="note">🟨 沒有待確認的 A+ 建議 <button class="btn" data-sgr="1" title="重新掃描">↻</button></p>'; return; }
+    if (!n) { $('sug').innerHTML = '<p class="note">沒有待確認的 A+ 建議 <button class="btn" data-sgr="1" title="重新掃描">↻</button></p>'; return; }
     var h = '<div class="card sg"><h3>🟨 A+ 建議待確認：' + SG.length + ' 位、' + n + ' 行 <button class="btn" data-sgr="1" title="重新掃描">↻</button></h3>' +
       '<div class="note">黃底＝A+ 交班小幫手寫進來、還沒確認的行。✅ 接受（去掉黃底）／✕ 拒絕（刪掉）。也可以直接在文件裡改字再接受。</div>' +
       '<button class="btn p" data-sgall="1">✅ 全部接受</button>';
@@ -366,6 +443,7 @@ function hdClient_() {
     }
     else if (b.id === 'bmk') call('hdShowBm', []);
     else if (b.id === 'eprbm') call('hdShowEpr', []);
+    else if (b.id === 'help') call('hdShowHelp', []);
     else if (b.id === 'scan') { $('scanres').innerHTML = '<p class="note">掃描中…</p>'; call('hdScan', [], function (s) {
       $('scanres').innerHTML = (s.ccErr ? '<p class="note err">' + esc(s.ccErr) + '</p>' : '') + '<p class="note">' + esc(s.title) + '：' + s.list.length + ' 人有紀錄</p>' +
         s.list.map(function (x, k) { var nm = String(x.key).split('\n').map(function (y) { return y.trim(); }).filter(Boolean).join(' ');
@@ -378,7 +456,7 @@ function hdClient_() {
   (function tick() { poll(); setTimeout(tick, slow > 40 ? 5000 : 1500); })();
 }
 
-// ===== ⚡ A+ 交班書籤（不用登入）=====
+// ═══ 8. ⚡ A+ 交班書籤（不用登入）═════════════════════════════════════════
 // 打得開這份交班單＝有權限：用這個人的 Google 身分（ScriptApp.getIdentityToken）＋連線金鑰（HD_LINK_KEY，科務入口 Updater
 // 放進這個專案的 HandoffLink 檔）跟科務入口（Code.gs 的 authHdTok_）換一個 12 小時的登入憑證，做成書籤：拖到書籤列，在院內 A+巡房大聯盟按一下就能用。
 // 書籤內含登入憑證：12 小時後失效；在 A+ 面板按「登出」也會立刻失效。
@@ -429,7 +507,7 @@ function hdBmClient_() {
   go();
 }
 
-// ===== 📋 病歷匯出書籤（做新病人交班單）=====
+// ═══ 9. 📋 病歷匯出書籤（做新病人交班單）═══════════════════════════════════
 // 和科務入口下載頁（aplus.html 的 eprLoaderSrc）同一個自動更新載入程式：每次從 GitHub 抓最新的 epr/exporter.js。
 // 不含登入（病歷匯出只讀院內病歷系統畫面、公開的刀房調度板），所以不用跟科務入口換憑證。
 const HD_EPR_SRC = ['https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/epr/exporter.js','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/epr/exporter.js','https://ttimcom-hue.github.io/Uro-OR/epr/exporter.js'];
