@@ -709,6 +709,7 @@ function doGet(e){const p=(e&&e.parameter)||{};
   if(p.action==='meetingCal')return run(meetingCal);
   if(p.action==='confRefresh'){if(authOn()&&!sessEmail_(p.sess))return deny();return run(()=>{if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');const log=confRefresh_(true);return{log,cal:meetingCalRead()}})}
   if(p.action==='cancerStatus')return run(cancerStatus);
+  if(p.action==='gcal')return run(()=>gcalApi_(p));
   if(p.action==='ics')return ContentService.createTextOutput(icsFeed_(String(p.me||''),p.r==='1',p.all==='1')).setMimeType(ContentService.MimeType.ICAL);
   if(p.action==='handoff'){if(!canPHI_(p.sess))return deny();return run(()=>handoffFor_(p.dates))}
   // ?keys=a,b,c：一次讀多個鍵（入口網頁載入用，只讀一次 data 工作表）；沒權限的鍵回 null 並列在 denied
@@ -915,7 +916,7 @@ function hoApi_(b){if(!canPHI_(b.sess))throw new Error('auth');const em=authOn()
    Google 日曆／iPhone「用網址訂閱」：只列這個人在行事曆回覆「✓ 參加」的活動（calendar/events 的 att），r=1 另加每週晨會、癌症討論會。
    只有會議名稱、時間、地點，沒有病人資料。Google 日曆大約每 8–24 小時重抓一次。 */
 const ICS_DEF_RULES=[{id:'r_mtg',title:'科部晨會',cat:'mtg',freq:'w',dow:2,from:'2026-01-01',time:'07:25',place:'554'},{id:'r_cc',title:'GU 癌症討論會',cat:'cc',freq:'w',dow:4,from:'2026-01-01',time:'07:25',place:'554'}];
-function icsFeed_(me,withR,all){
+function icsFeed_(me,withR,all,raw){
   const V=dataGetMany_(['calendar/events','meeting/plan','meeting/cal','common/people']),C=V['calendar/events']||{},M=V['meeting/plan']||{},MC=V['meeting/cal']||{};
   const P=((V['common/people']||{}).people||[]).find(x=>x&&x.id===me),att=C.att||{},out=[];
   const D=s=>new Date(s+'T00:00:00Z'),iso=d=>d.toISOString().slice(0,10),add=(s,n)=>iso(new Date(D(s).getTime()+n*864e5));
@@ -951,6 +952,7 @@ function icsFeed_(me,withR,all){
       const r=x.t&&!/院際會議|醫學會|課程/.test(x.kind||'')&&out.find(o=>/^r:/.test(o.uid)&&o.date===x.d&&mins(o.time)!=null&&Math.abs(mins(o.time)-mins(x.t))<=40);
       if(r){if(!near(r.title,x.title))r.title+=(r.title.includes('：')?'、':'：')+x.title;if(x.who)r.note=(r.note?r.note+'；':'')+x.title+'：'+x.who;return}
       add1(k,{title:x.title,date:x.d,end:x.end,time:x.t,tend:x.tend,place:x.place,note:x.who?'報告：'+x.who:''})})}
+  if(raw)return{out,nm:P?(P.full||P.n):''};
   const tx=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/[,;]/g,m=>'\\'+m);
   const ymd=s=>s.replace(/-/g,''),hm=t=>t.replace(':','')+'00',p1=t=>String(Math.min(+t.slice(0,2)+1,23)).padStart(2,'0')+t.slice(2);
   const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z',nm=P?(P.full||P.n):'';
@@ -962,3 +964,45 @@ function icsFeed_(me,withR,all){
     else L.push('DTSTART;VALUE=DATE:'+ymd(o.date),'DTEND;VALUE=DATE:'+ymd(add(e,1)));
     if(o.place)L.push('LOCATION:'+tx(o.place));if(o.note)L.push('DESCRIPTION:'+tx(o.note));L.push('END:VEVENT')});
   L.push('END:VCALENDAR');return L.join('\r\n')}
+
+/* ---------- 真正的 Google 日曆（取代網址訂閱：Google 抓 Apps Script 網址常常抓不到） ----------
+   Apps Script 帳號建立公開唯讀的日曆（全部活動／某人只有自己參加的，可加例行晨會），每小時同步（Updater 呼叫 gcalSyncAll_），
+   大家在行事曆按「加到 Google 日曆」＝訂閱這個日曆。用 Calendar 進階服務（appsscript.json dependencies，Updater 手動更新時補上）。
+   指令碼屬性 GCAL_鍵＝日曆 id；鍵＝all|me_人員id，加 _r＝含每週晨會、癌症討論會。 */
+const GCAL_MAX=80;
+function gcalReady_(){return typeof Calendar!=='undefined'&&Calendar&&Calendar.Events}
+function gcalKey_(me,withR,all){return(all?'all':'me_'+String(me).replace(/[^\w\-]/g,''))+(withR?'_r':'')}
+function gcalParse_(k){const m=String(k).match(/^(all|me_([\w\-]+))(_r)?$/);return m?{all:m[1]==='all',me:m[2]||'',withR:!!m[3]}:null}
+function gcalApi_(p){if(!gcalReady_())throw new Error('GCAL_SETUP');
+  const all=p.all==='1',withR=p.r==='1',me=String(p.me||'');
+  if(!all){const P=((JSON.parse(dataGet_('common/people')||'null')||{}).people||[]).find(x=>x&&x.id===me);if(!P)throw new Error('名冊沒有這個人');}
+  const k=gcalKey_(me,withR,all),SP=PropertiesService.getScriptProperties();let id=SP.getProperty('GCAL_'+k),fresh=false;
+  if(id){try{Calendar.Calendars.get(id)}catch(e){id=''}}
+  if(!id){if(SP.getKeys().filter(x=>/^GCAL_/.test(x)).length>=GCAL_MAX)throw new Error('日曆數量已達上限');
+    const L=LockService.getScriptLock();L.waitLock(30000);try{id=SP.getProperty('GCAL_'+k);if(!id){
+      const nm=icsFeed_(me,withR,all,true).nm;
+      id=Calendar.Calendars.insert({summary:'泌尿科行事曆'+(all?'（全部）':'（'+(nm||me)+'）')+(withR?'＋晨會':''),timeZone:'Asia/Taipei',description:'泌尿科行事曆自動同步（每小時），請勿在這裡修改，會被覆蓋。'}).id;
+      Calendar.Acl.insert({role:'reader',scope:{type:'default'}},id);SP.setProperty('GCAL_'+k,id);fresh=true}}finally{L.releaseLock()}}
+  const st=(fresh||p.sync==='1')?gcalSync_(k,id):null;
+  return{id,fresh,sync:st,ical:'https://calendar.google.com/calendar/ical/'+encodeURIComponent(id)+'/public/basic.ics'}}
+function gcalBody_(o){const t=/^\d\d:\d\d/.test(o.time||'')?o.time.slice(0,5):'',e=o.end&&o.end>o.date?o.end:o.date;
+  const nx=d=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+1);return x.toISOString().slice(0,10)};
+  const te=/^\d\d:\d\d/.test(o.tend||'')?o.tend.slice(0,5):(String(Math.min(+t.slice(0,2)+1,23)).padStart(2,'0')+t.slice(2));
+  const b={summary:String(o.title||'').slice(0,200),location:o.place||'',description:o.note||'',
+    start:t?{dateTime:o.date+'T'+t+':00',timeZone:'Asia/Taipei'}:{date:o.date},end:t?{dateTime:e+'T'+te+':00',timeZone:'Asia/Taipei'}:{date:nx(e)}};
+  const h=Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,JSON.stringify(b))).slice(0,12);
+  b.extendedProperties={private:{uro:'1',uid:String(o.uid).slice(0,200),h}};return b}
+function gcalSync_(k,id){const q=gcalParse_(k);if(!q)return null;const t0=Date.now();
+  const want={};icsFeed_(q.me,q.withR,q.all,true).out.forEach(o=>{if(o&&o.title&&o.date&&o.uid&&!want[o.uid])want[o.uid]=gcalBody_(o)});
+  const have={};let tok;do{const r=Calendar.Events.list(id,{privateExtendedProperty:'uro=1',maxResults:2500,pageToken:tok,showDeleted:false});
+    (r.items||[]).forEach(ev=>{const u=((ev.extendedProperties||{}).private||{}).uid;if(!u||have[u])Calendar.Events.remove(id,ev.id);else have[u]=ev});tok=r.nextPageToken}while(tok);
+  let add=0,upd=0,del=0;
+  Object.keys(have).forEach(u=>{if(Date.now()-t0>200000)return;if(!want[u]){try{Calendar.Events.remove(id,have[u].id);del++}catch(e){console.log(e)}}});
+  Object.keys(want).forEach(u=>{if(Date.now()-t0>200000)return;const b=want[u],ev=have[u];
+    try{if(!ev){Calendar.Events.insert(b,id);add++}else if(((ev.extendedProperties||{}).private||{}).h!==b.extendedProperties.private.h){Calendar.Events.update(b,id,ev.id);upd++}}catch(e){console.log('gcal',u,e)}});
+  return{n:Object.keys(want).length,add,upd,del}}
+function gcalSyncAll_(){if(!gcalReady_())return;const SP=PropertiesService.getScriptProperties(),t0=Date.now();
+  SP.getKeys().filter(x=>/^GCAL_/.test(x)).forEach(x=>{if(Date.now()-t0>240000)return;try{gcalSync_(x.slice(5),SP.getProperty(x))}catch(e){console.log('gcal',x,e)}})}
+/* 選單「授權 Google 日曆同步」：加了日曆權限後在試算表按一次，跳出授權畫面，順便同步一次 */
+function gcalAuth(){if(!gcalReady_()){SpreadsheetApp.getActive().toast('還沒開啟日曆服務：先按「立即從 GitHub 更新」');return}
+  CalendarApp.getDefaultCalendar();gcalSyncAll_();SpreadsheetApp.getActive().toast('✓ Google 日曆同步已授權，可以回行事曆按「加到 Google 日曆」')}

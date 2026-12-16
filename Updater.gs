@@ -33,7 +33,8 @@ const GH_SCOPES = [
   'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/drive.file',   // 癌症討論會：PDF 暫時轉成文件讀文字，讀完刪除
   'https://www.googleapis.com/auth/script.send_mail',  // 申請存取權：寄信通知管理者
-  'https://www.googleapis.com/auth/userinfo.email',    // 申請存取權：沒設 AUTH_NOTIFY 時寄給執行 Apps Script 的帳號
+  'https://www.googleapis.com/auth/userinfo.email',
+  'https://www.googleapis.com/auth/calendar',   // 行事曆：建立公開的 Google 日曆並同步活動（gcalSync_）    // 申請存取權：沒設 AUTH_NOTIFY 時寄給執行 Apps Script 的帳號
 ];
 
 function onOpen() {
@@ -41,6 +42,7 @@ function onOpen() {
     .addItem('立即從 GitHub 更新', 'updateNow')
     .addItem('重新套用癌症討論會表格式', 'ghRunCancerSetup')
     .addItem('開啟每小時自動更新', 'setupAutoUpdate')
+    .addItem('授權 Google 日曆同步', 'gcalAuth')
     .addItem('設定交班單小幫手自動更新', 'ghDocScriptSetup')
     .addToUi();
 }
@@ -74,6 +76,8 @@ function ghAutoUpdate() {
   try { if (typeof meetingScan === 'function') meetingScan(); } catch (e) { console.log(e); }
   // 行事曆補充：Drive 裡的每月開會行程 PDF／班表（含科務收件匣）、重要醫學會日期（要有 CLAUDE_API_KEY 或 GEMINI_KEY）
   try { if (typeof meetingCal === 'function') meetingCal(); } catch (e) { console.log(e); }
+  // 行事曆：同步到大家訂閱的 Google 日曆（Code.gs gcalSyncAll_，要先授權日曆權限）
+  try { if (typeof gcalSyncAll_ === 'function') gcalSyncAll_(); } catch (e) { console.log(e); }
 }
 
 // 交班單小幫手（HandoffDoc.gs）裝在交班單 Google 文件自己的 Apps Script 專案；
@@ -182,6 +186,14 @@ function updateFromGitHub(withScopes) {
         changed.push('appsscript.json（新增權限）');
         needAuth = true;
       }
+      /* Calendar 進階服務（行事曆同步到真正的 Google 日曆） */
+      const dep = j.dependencies = j.dependencies || {}, adv = dep.enabledAdvancedServices = dep.enabledAdvancedServices || [];
+      if (!adv.some(x => x.serviceId === 'calendar')) {
+        adv.push({ userSymbol: 'Calendar', serviceId: 'calendar', version: 'v3' });
+        m.source = JSON.stringify(j, null, 2);
+        changed.push('appsscript.json（開啟日曆服務）');
+        needAuth = true;
+      }
     }
   }
   if (!changed.length) { ghLog_('已是最新'); return '已是最新，不用更新'; }
@@ -203,7 +215,7 @@ function updateFromGitHub(withScopes) {
 
   const msg = '已更新：' + changed.join('、') + '（版本 ' + ver + '，部署 ' + deps.length + ' 個）' +
     (cancerChanged ? '；1 分鐘後自動套用癌症討論會表格式' : '') +
-    (needAuth ? '；⚠ 權限有變，請馬上在編輯器執行 cancerSync 並允許授權' : '');
+    (needAuth ? '；⚠ 權限有變，請重新開啟試算表，按選單「🔄 程式更新 › 授權 Google 日曆同步」並允許授權（或在編輯器執行 cancerSync）' : '');
   ghLog_(msg);
   return msg;
 }
