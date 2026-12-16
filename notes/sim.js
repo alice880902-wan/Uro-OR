@@ -516,6 +516,7 @@ const ctx = vm.createContext({
 // Utilities.formatDate 給 yyyy-MM-dd 用：日期
 ctx.Utilities.formatDate = (d, tz, fmt) => fmt === 'yyyy-MM-dd' ? '2026-11-28' : new Date(d).toISOString();
 if (opt.shelf) vm.runInContext('CONFIG.BOOK_DETAIL_CHAPTERS = [11, 12, 16, 21];', ctx);   // 只有第 11、12 章做細節萃取
+if (opt.shelf || opt.bookDb) vm.runInContext('CONFIG.BOOK_PAGE_TAGS = true;', ctx);   // 這個情境測頁碼標記（預設關閉）
 if (opt.quizMode) vm.runInContext("CONFIG.BOOK_EXISTING_PAGE = 'quiz';", ctx);   // 已有筆記的章節只補考點卡
 
 if (opt.api) {
@@ -764,12 +765,13 @@ function checkBook(out) {
     const flat = JSON.stringify(blocks);
     const h1 = blocks.filter(b => b.type === 'heading_1').map(b => b.heading_1.rich_text.map(r => r.text.content).join(''));
     assert.deepStrictEqual(h1, ['Chapter 12 Evaluation', '核心重點 (Key Points)', '🧠 考點卡'], '同一個章節大標題只出現一次；最後是考點卡');
-    assert.ok(flat.includes('第 1 頁起（p.1–4）') && flat.includes('第 13 頁起（p.13–20）'), 'h2 後面加頁碼');
+    if (opt.bookDb) assert.ok(flat.includes('第 1 頁起（p.1–4）') && flat.includes('第 13 頁起（p.13–20）'), 'BOOK_PAGE_TAGS 開啟：h2 後面加頁碼');
+    else assert.ok(flat.includes('第 1 頁起') && !/（p\.\d/.test(flat) && !/"caption":\[\{[^\]]*p\.\d/.test(flat), 'BOOK_PAGE_TAGS 預設關閉：標題、圖說、考點卡都不寫頁碼');
     assert.ok(blocks.some(b => b.type === 'callout' && b.callout.icon.emoji === '🖼️'), '圖像描述 Callout');
     assert.ok(flat.includes('yellow_background'), '原文粗體加螢光筆');
     assert.ok(flat.includes('劑量 0.2 mg') && !flat.includes('劑量 2 mg'), '補漏檢查修正數據');
     assert.ok(flat.includes('補充：原文粗體與表格') && flat.includes('Pneumaturia'), '補上漏抓的粗體字');
-    assert.ok((flat.match(/尿中有氣體/g) || []).length === 4 && !flat.includes('重複'), '已經有的粗體字不重複補');
+    assert.ok((flat.match(/尿中有氣體/g) || []).length === 1 && !flat.includes('重複'), '已經有的粗體字不重複補；前面 Task 補過的不再補');
     const kpAt = blocks.findIndex(b => b.type === 'heading_1' && JSON.stringify(b).includes('核心重點'));
     const kpEnd = blocks.findIndex((b, i) => i > kpAt && b.type === 'divider');
     const kp = blocks.slice(kpAt + 1, kpEnd);
@@ -870,7 +872,7 @@ function checkShelf(out) {
   assert.ok(txt(paper.id).includes('考點卡'), '論文也有考點卡');
   assert.ok(quizPrompts.some(t => t.includes('期刊論文') && t.includes('3 題單選題') && t.includes('5 張填空卡')), '論文用 BOOK_QUIZ_COUNTS：3 題＋5 張');
   assert.ok(quizPrompts.some(t => t.includes('教科書章節') && t.includes('10 題單選題')), '教科書照 BOOK_QUIZ_MCQ');
-  assert.ok(detailPrompts.some(t => t.includes('期刊論文') && t.includes('PICO 摘要') && t.includes('需核對原檔') && t.includes('warn 區塊')), '論文細節萃取有 PICO、數值出處、警示框規則');
+  assert.ok(detailPrompts.some(t => t.includes('期刊論文') && t.includes('PICO 摘要') && !t.includes('需核對原檔') && t.includes('warn 區塊') && t.includes('**小標籤**')), '論文細節萃取有 PICO、警示框、易讀格式規則；數值出處預設關閉');
   const anki = Object.keys(subfolders).find(k => subfolders[k].name === 'Anki');
   assert.ok(anki && subfolders[anki].parent === 'book', 'Anki 資料夾建在 BOOK_FOLDER_ID 底下');
   const csv12 = Object.values(files).find(f => f.folder === anki && f.name === 'Ch 12.csv');

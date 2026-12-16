@@ -278,6 +278,27 @@ t('教科書 Prompt 變數都有填到', () => {
   assert.ok(L.BOOK_KIND_RULES.guideline.kp.includes('與前版差異'));
 });
 
+t('補充去重：中文 (English) 任一部分寫過、或前面 Task 寫過同一張表就不補', () => {
+  const prev = L.seenKeysFromBlocks_([{ t: 'h2', x: '引流導尿管 (Drain Catheters)' }, { t: 'table', rows: [['法國號', '直徑'], ['3', '1'], ['4', '1.33']] }]);
+  const sup = L.bookSupplementBlocks_([{ t: 'p', x: '**彎頭導尿管**很好用' }],
+    [{ term: 'Drain Catheters', note: '已寫過' }, { term: '彎頭導尿管 (Coudé catheter)', note: '中文寫過' }, { term: '保險套導尿管 (Condom catheters)', note: '新的' }],
+    [{ title: 'Table 15.3：French 換算', rows: [['FRENCH', 'DIAMETER'], ['3', '1'], ['4', '1.33']] }, { title: 'Table 15.2：兒童', rows: [['年齡', '號數'], ['新生兒', '6']] }], prev);
+  const txt = sup.map(b => b.x || '').join('|');
+  assert.ok(txt.includes('保險套導尿管') && !txt.includes('已寫過') && !txt.includes('中文寫過'), txt);
+  assert.strictEqual(sup.filter(b => b.t === 'table').length, 1, '同一張表（第一欄相同）不重複');
+});
+
+t('考點卡不寫頁碼（pages: false）；Key Points 分組名稱不加螢光筆', () => {
+  const q = { facts: [{ item: 'A', content: 'B', pg: 3 }], mcq: [{ q: '題', options: ['x', 'y'], answer: 'A', pg: 2 }], cloze: [{ q: '___', a: '1', pg: 4 }] };
+  const on = JSON.stringify(L.quizBlocks_(q));
+  const off = JSON.stringify(L.quizBlocks_(q, { pages: false }));
+  assert.ok(on.includes('（p.2）') && on.includes('PDF 頁碼'));
+  assert.ok(!/p\.\d/.test(off) && !off.includes('PDF 頁碼'), off);
+  const hl = L.highlightBlocks_([{ t: 'ul', x: '**腎囊腫 (Renal Cysts)**' }, { t: 'ul', lv: 1, x: '**Bosniak** 分類' }]);
+  assert.strictEqual(hl[0].x, '**腎囊腫 (Renal Cysts)**');
+  assert.strictEqual(hl[1].x, '==**Bosniak** 分類==');
+});
+
 t('臨床警示框：warn → 紅底 ⚠️ Callout；Markdown 備案也認得', () => {
   const nb = L.jsonBlocksToNotion_([{ t: 'warn', x: '⚠️ **疑似尿道損傷**禁止盲目置入導尿管' }]);
   assert.strictEqual(nb.length, 1);
