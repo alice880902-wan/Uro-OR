@@ -1137,6 +1137,13 @@ t('指引庫同步：建立 store、新檔上傳、改過的重傳、Drive 刪�
   assert.throws(() => N.studyFsSync_({}), /STUDY_FS_FOLDER/);
 });
 
+t('指引庫出處：Campbell 拆章檔名換成章號與原書頁碼', () => {
+  const E = makeEnv({});
+  const s = E.studyFsCiteText_([{ title: 'Campbell 12e Ch045 p1234 Prostate Biopsy.pdf', page: 7 }, { title: 'Campbell 12e Ch045 p1234 Prostate Biopsy.pdf', page: 9 },
+    { title: 'Campbell_Ch3.pdf', page: 2 }, { title: 'EAU 結石 2026.pdf', page: 12 }]);
+  assert.strictEqual(s, 'Campbell Ch.45 p.1240、p.1242；Campbell Ch.3 p.2；EAU 結石 2026.pdf p.12');
+});
+
 t('解析：有指引庫時用 file_search，出處附檔名與頁碼；指引庫失敗就改用原本的 AI', () => {
   const E = kbEnv(); fakeNotion(E);
   E.props.GEMINI_KEY = 'gem-key'; E.props.STUDY_FS_STORE = 'fileSearchStores/s1';

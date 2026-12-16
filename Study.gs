@@ -2702,9 +2702,23 @@ function studyFsCall_(prompt, schema, max) {
   throw new Error('找不到可用的 Gemini 模型（' + why + '）');
 }
 // 出處文字：「AUA BPH 2026.pdf p.12、p.15；EAU PCa.pdf p.3」
+// 拆章上傳的教科書：檔名「Campbell Ch045 p1234 ….pdf」→ 引用寫「Campbell Ch.45」、頁碼換成原書頁（起始頁＋檔內頁−1）
+function studyFsBook_(title) {
+  const t = String(title || '');
+  const ch = t.match(/(?:^|[\s_\-])ch(?:apter)?[\s._]*0*(\d{1,3})(?=$|[\s_\-.])/i);
+  if (!ch) return null;
+  const pg = t.match(/(?:^|[\s_\-])p(?:age)?[\s._]*(\d{1,5})(?=$|[\s_\-.])/i);
+  const book = t.slice(0, ch.index).replace(/[\s_\-]+$/, '').replace(/[\s_\-]+\d{1,2}(?:e|th|ed)$/i, '') || '教科書';
+  return { label: book + ' Ch.' + Number(ch[1]), ch: Number(ch[1]), start: pg ? Number(pg[1]) : 0 };
+}
 function studyFsCiteText_(cites) {
   const by = {}, order = [];
-  (cites || []).forEach(c => { if (!by[c.title]) { by[c.title] = []; order.push(c.title); } if (c.page && by[c.title].indexOf(c.page) < 0) by[c.title].push(c.page); });
+  (cites || []).forEach(c => {
+    const b = studyFsBook_(c.title), key = b ? b.label : c.title;
+    const page = c.page && b && b.start ? b.start + Number(c.page) - 1 : c.page;
+    if (!by[key]) { by[key] = []; order.push(key); }
+    if (page && by[key].indexOf(page) < 0) by[key].push(page);
+  });
   return order.slice(0, 4).map(t => t + (by[t].length ? ' ' + by[t].slice(0, 4).map(p => 'p.' + p).join('、') : '')).join('；');
 }
 
