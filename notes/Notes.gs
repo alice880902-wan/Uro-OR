@@ -731,7 +731,7 @@ function writeNotes_(job, ctxs, sp) {
         continue;
       }
       // 教科書可能把章節標題留給下一個 Task 接續，所以只對錄音刪空標題
-      if (book) appendBookAll_(job, s, ctxs, res);
+      if (book) { appendBookAll_(job, s, ctxs, res); try { bookSeenAdd_(job, res.blocks); } catch (e) { Logger.log('記錄已寫過的粗體與表格失敗（只影響補充去重）：' + e); } }
       else appendAll_(s, ctxs, removeEmptyHeadings_(jsonBlocksToNotion_(res.blocks)));
       if (res.h1 != null) s.h1 = res.h1;
       s.next++;

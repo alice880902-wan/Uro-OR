@@ -452,6 +452,27 @@ function kindRule_(s) {
   return BOOK_KIND_RULES[s.kind] || BOOK_KIND_RULES.textbook;
 }
 
+// 圖片區塊：BOOK_PAGE_TAGS 開啟時圖說寫頁碼（p.X），關閉時不加圖說
+function bookImageBody_(uploadId, pg) {
+  const body = { type: 'file_upload', file_upload: { id: uploadId } };
+  if (CONFIG.BOOK_PAGE_TAGS !== false && +pg > 0) body.caption = richText_(`p.${pg}`);
+  return body;
+}
+
+// 前面 Task 已寫過的指紋（粗體詞、表格）：補漏檢查跨 Task 去重。存在指令碼屬性 BOOK_SEEN_V1（換檔案就重來）
+function bookSeen_(job) {
+  const o = loadJson_(PropertiesService.getScriptProperties(), 'BOOK_SEEN_V1', null);
+  return o && o.f === job.fileId && o.at === job.createdAt ? (o.k || []) : [];
+}
+
+function bookSeenAdd_(job, blocks) {
+  const sp = PropertiesService.getScriptProperties();
+  let k = bookSeen_(job);
+  seenKeysFromBlocks_(blocks).forEach(x => { if (k.indexOf(x) < 0) k.push(x); });
+  while (k.length && JSON.stringify(k).length > 8000) k = k.slice(20);
+  sp.setProperty('BOOK_SEEN_V1', JSON.stringify({ f: job.fileId, at: job.createdAt, k: k }));
+}
+
 // BOOK_DETAIL 依設定加的規則（臨床警示框、數值出處），從第 start 條往下編號
 function bookExtraRules_(start) {
   const list = [];
@@ -498,7 +519,7 @@ function runBookDetail_(job, s, task) {
       const j = parseJsonLoose_(v.text) || {};
       const corr = j.corrections || [];
       const fixed = applyCorrections_(blocks, corr);
-      const sup = bookSupplementBlocks_(blocks, j.missing, j.tables);
+      const sup = bookSupplementBlocks_(blocks, j.missing, j.tables, bookSeen_(job));
       blocks = blocks.concat(sup);
       if (corr.length || sup.length) {
         Logger.log(`補漏檢查：修正 ${fixed}/${corr.length} 處，補粗體 ${(j.missing || []).length} 項、表格 ${(j.tables || []).length} 個｜`
@@ -540,7 +561,7 @@ function appendBookAll_(job, s, ctxs, res) {
           const name = `p${im.p}_${b.k + 1}.${im.mime === 'image/png' ? 'png' : 'jpg'}`;
           const blob = im.id ? DriveApp.getFileById(im.id).getBlob() : Utilities.newBlob(driveBytes_(pdfIdOf_(job), im.o, im.l), 'image/jpeg', name);
           const id = notionUploadImage_(blob, im.mime || 'image/jpeg', name);
-          return { t: 'raw', block: nb_('image', { type: 'file_upload', file_upload: { id: id }, caption: richText_(`p.${im.p}`) }) };
+          return { t: 'raw', block: nb_('image', bookImageBody_(id, im.p)) };
         } catch (e) {
           if (e.kind === 'system') throw e;
           Logger.log(`圖片 p.${im.p} 上傳失敗，略過：${e.message}`);
@@ -733,7 +754,7 @@ function enhanceStep_(job, s, ctxs, sp) {
             try {
               const name = `p${im.p}_${n + 1}.${im.mime === 'image/png' ? 'png' : 'jpg'}`;
               const blob = im.id ? DriveApp.getFileById(im.id).getBlob() : Utilities.newBlob(driveBytes_(pdfIdOf_(job), im.o, im.l), 'image/jpeg', name);
-              blocks.push(nb_('image', { type: 'file_upload', file_upload: { id: notionUploadImage_(blob, im.mime || 'image/jpeg', name) }, caption: richText_(`p.${im.p}`) }));
+              blocks.push(nb_('image', bookImageBody_(notionUploadImage_(blob, im.mime || 'image/jpeg', name), im.p)));
             } catch (e) {
               if (e.kind === 'system') throw e;
               Logger.log(`圖片 p.${im.p} 上傳失敗，略過：${e.message}`);
@@ -864,7 +885,7 @@ function bookQuiz_(job, s) {
     LANGUAGE: CONFIG.BOOK_LANGUAGE || '繁體中文'
   }) }], { tier: 'bulk', schema: SCHEMAS.BOOK_QUIZ, temperature: 0.3, tag: '考點卡' });
   const q = parseJsonLoose_(r.text) || {};
-  return { raw: q, blocks: quizBlocks_(q), cloze: q.cloze || [], counts: [(q.facts || []).length, (q.mcq || []).length, (q.cloze || []).length] };
+  return { raw: q, blocks: quizBlocks_(q, { pages: CONFIG.BOOK_PAGE_TAGS !== false }), cloze: q.cloze || [], counts: [(q.facts || []).length, (q.mcq || []).length, (q.cloze || []).length] };
 }
 
 // 填空卡存成 Anki CSV：BOOK_FOLDER_ID（沒設就用已處理資料夾）底下的「Anki」資料夾，檔名用章號（例如 Ch 12.csv），同名就覆蓋

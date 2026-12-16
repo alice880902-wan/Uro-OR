@@ -808,8 +808,10 @@ function pageRef_(pg) {
 }
 
 // 考點卡 JSON（facts／mcq／cloze）→ 筆記區塊：h1「🧠 考點卡」、facts 用表格、mcq 與 cloze 的答案收在 toggle 裡
-function quizBlocks_(quiz) {
+function quizBlocks_(quiz, opts) {
   const q = quiz || {};
+  const pages = !opts || opts.pages !== false;   // false：題目後面不加（p.X）、必背表不放頁碼欄
+  const ref_ = pg => pages && +pg > 0 ? `（p.${+pg}）` : '';
   const facts = (Array.isArray(q.facts) ? q.facts : []).filter(f => f && String(f.item || '').trim() && String(f.content || '').trim());
   const mcq = (Array.isArray(q.mcq) ? q.mcq : []).filter(m => m && String(m.q || '').trim() && Array.isArray(m.options) && m.options.length >= 2 && String(m.answer || '').trim());
   const cloze = (Array.isArray(q.cloze) ? q.cloze : []).filter(c => c && String(c.q || '').trim() && String(c.a || '').trim());
@@ -817,12 +819,14 @@ function quizBlocks_(quiz) {
   const out = [{ t: 'h1', x: '🧠 考點卡' }];
   if (facts.length) {
     out.push({ t: 'h2', x: '必背數字與分類' });
-    out.push({ t: 'table', rows: [['項目', '內容', 'PDF 頁碼']].concat(facts.map(f => [String(f.item).trim(), String(f.content).trim(), +f.pg > 0 ? 'p.' + (+f.pg) : ''])) });
+    out.push({ t: 'table', rows: pages
+      ? [['項目', '內容', 'PDF 頁碼']].concat(facts.map(f => [String(f.item).trim(), String(f.content).trim(), +f.pg > 0 ? 'p.' + (+f.pg) : '']))
+      : [['項目', '內容']].concat(facts.map(f => [String(f.item).trim(), String(f.content).trim()])) });
   }
   if (mcq.length) {
     out.push({ t: 'h2', x: '單選題' });
     mcq.forEach((m, i) => {
-      out.push({ t: 'p', x: `**Q${i + 1}.** ${String(m.q).trim()}${pageRef_(m.pg)}` });
+      out.push({ t: 'p', x: `**Q${i + 1}.** ${String(m.q).trim()}${ref_(m.pg)}` });
       m.options.forEach((o, k) => {
         const label = String.fromCharCode(65 + k);
         out.push({ t: 'ul', x: /^[A-Ea-e][.．、)）]\s*/.test(String(o)) ? String(o).trim() : `${label}. ${String(o).trim()}` });
@@ -834,7 +838,7 @@ function quizBlocks_(quiz) {
   if (cloze.length) {
     out.push({ t: 'h2', x: '填空卡' });
     cloze.forEach((c, i) => {
-      out.push({ t: 'toggle', x: `**C${i + 1}.** ${String(c.q).trim()}${pageRef_(c.pg)}`, kids: [{ t: 'p', x: String(c.a).trim() }] });
+      out.push({ t: 'toggle', x: `**C${i + 1}.** ${String(c.q).trim()}${ref_(c.pg)}`, kids: [{ t: 'p', x: String(c.a).trim() }] });
     });
   }
   return out;
@@ -855,17 +859,51 @@ function ankiCsv_(cloze, label) {
 function highlightBlocks_(blocks) {
   return (Array.isArray(blocks) ? blocks : []).map(b => {
     if (!b || ['ul', 'ol', 'p'].indexOf(b.t) < 0 || !String(b.x || '').trim()) return b;
+    if (/^\*\*[^*]+\*\*[:：]?$/.test(String(b.x).trim())) return b;   // 只有粗體的分組名稱（例如「**腎囊腫 (Renal Cysts)**」）不加
     return Object.assign({}, b, { x: '==' + String(b.x).replace(/==/g, '').trim() + '==' });
   });
 }
 
+// 已寫過的內容的指紋（跨 Task 去重用）：粗體詞、括號裡的英文名詞、表格（第一欄）、表號
+function seenKeysFromBlocks_(blocks) {
+  const keys = [];
+  const add = k => { k = normHeading_(k).replace(/[^a-z0-9\u4e00-\u9fff.]+/g, ' ').trim().slice(0, 40); if (k.length >= 3 && keys.indexOf(k) < 0) keys.push(k); };
+  (Array.isArray(blocks) ? blocks : []).forEach(b => {
+    if (!b) return;
+    const x = String(b.x || '');
+    (x.match(/\*\*([^*]+)\*\*/g) || []).forEach(m => add(m));
+    (x.match(/\(([A-Za-z][^()（）]{2,60})\)/g) || []).forEach(m => add(m.slice(1, -1)));
+    (x.match(/table\s*\d+[.\-]\d+/ig) || []).forEach(m => add(m.replace(/\s+/g, ' ')));
+    if (b.t === 'table') add('tbl ' + tableSig_(b.rows));
+  });
+  return keys;
+}
+
+// 表格指紋：第一欄（跳過標題列）的英數字串起來；中英文欄名不同也比得到
+function tableSig_(rows) {
+  return (Array.isArray(rows) ? rows : []).slice(1, 7).map(r => String((r || [])[0] || '').replace(/[^0-9a-z.]/gi, '').toLowerCase()).join('|');
+}
+
 // 補漏檢查的結果 → 區塊：筆記裡沒出現的原文粗體詞句（簡短筆記）、沒做成表格的原文表格
-function bookSupplementBlocks_(blocks, missing, tables) {
+// seen：前面 Task 已寫過的指紋（seenKeysFromBlocks_），寫過的粗體詞與表格不再補
+function bookSupplementBlocks_(blocks, missing, tables, seen) {
   const text = normHeading_(blocksToText_(blocks));
+  const prev = (Array.isArray(seen) ? seen : []).concat(seenKeysFromBlocks_(blocks));
+  const known = k => { k = normHeading_(k).replace(/[^a-z0-9\u4e00-\u9fff.]+/g, ' ').trim().slice(0, 40); return k.length >= 3 && prev.indexOf(k) >= 0; };
+  const termParts = t => {   // 「中文 (English)」拆成兩部分，任一部分寫過就算有
+    const m = String(t).replace(/[*=]/g, '').match(/^(.*?)\s*[(（]\s*(.+?)\s*[)）]\s*$/);
+    return m ? [m[1], m[2], String(t)] : [String(t)];
+  };
   const terms = (Array.isArray(missing) ? missing : [])
     .filter(m => m && String(m.term || '').trim() && String(m.note || '').trim())
-    .filter(m => text.indexOf(normHeading_(m.term)) < 0);
-  const tbls = (Array.isArray(tables) ? tables : []).filter(t => t && Array.isArray(t.rows) && t.rows.length >= 2);
+    .filter(m => !termParts(m.term).some(p => String(p).trim() && (text.indexOf(normHeading_(p)) >= 0 || known(p))));
+  const tbls = (Array.isArray(tables) ? tables : []).filter(t => t && Array.isArray(t.rows) && t.rows.length >= 2)
+    .filter(t => {
+      const sig = tableSig_(t.rows);
+      if (sig.replace(/\|/g, '').length >= 2 && known('tbl ' + sig)) return false;
+      const no = String(t.title || '').match(/table\s*\d+[.\-]\d+/i);
+      return !(no && known(no[0].replace(/\s+/g, ' ')));
+    });
   if (!terms.length && !tbls.length) return [];
   const out = [{ t: 'h3', x: '補充：原文粗體與表格' }];
   terms.forEach(m => out.push({ t: 'ul', x: `==**${String(m.term).replace(/[*=]/g, '').trim()}**==：${String(m.note).trim()}` }));
