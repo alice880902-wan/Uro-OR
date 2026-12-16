@@ -13,7 +13,7 @@ const CONFIG = {
   // 1. 模型（依序嘗試；遇到每日額度用完、limit: 0 會自動記住並跳過，到重置時間再用）
   //    QUALITY：逐字稿、場次拆解、當日統整（次數少、最影響準確度）
   //    BULK：細節萃取、查核、核心重點（次數多，用高配額模型）
-  MODELS_QUALITY: ['gemini-3-flash', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-2.5-flash'],
+  MODELS_QUALITY: ['gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-2.5-flash'],
   MODELS_BULK: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'],
   AUTO_DISCOVER_MODELS: true,      // 另外從 models.list 補上其他 flash 模型（排除 pro／live／image 等免費版不能用的）
   MAX_OUTPUT_TOKENS: 32768,
