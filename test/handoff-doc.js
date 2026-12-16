@@ -143,6 +143,8 @@ assert.throws(() => ctx.hdMove({ tab: tCur.getId(), t: 0, r: 1, key: '別人' },
   const oldDA = ctx.DocumentApp, oldHS = ctx.HtmlService;
   let shown = ''; ctx.DocumentApp = { getUi: () => ({ showModelessDialog: (h, t) => { shown = h.html + '|' + t; } }) };
   ctx.HtmlService = { createHtmlOutput: h => ({ html: h, setWidth() { return this; }, setHeight() { return this; } }) };
+  ctx.hdShowHelp(); assert.ok(shown.includes('使用說明') && shown.includes('🛏 入院') && shown.includes('🟨 A+ 建議'), '使用說明對話框');
+  assert.ok(/'❓ 使用說明', 'hdShowHelp'/.test(SRC) && /id="help"/.test(SRC), '選單與側邊欄都有使用說明');
   ctx.hdShowEpr(); assert.ok(shown.includes('📋 匯出病歷') && shown.includes('href="javascript:') && shown.includes('新病人交班單'), '對話框');
   ctx.DocumentApp = oldDA; ctx.HtmlService = oldHS;   // 後面的測試還要用原本的假文件
 }
@@ -153,13 +155,16 @@ console.log('交班單小幫手伺服器測試：全部通過');
 /* ---- 側邊欄畫面（有 playwright 才跑）：假的 google.script.run 接到上面的伺服器函式 ---- */
 let pw; try { pw = require('playwright'); } catch (e) { console.log('（沒有 playwright，略過畫面測試）'); process.exit(0); }
 (async () => {
-  active = tCur; cursorEl = curT.rows[1].cells[0].paras[0];  // 測試庚：沒紀錄
+  cursorEl = null;  // 一開始沒點任何列：顯示三步驟教學
   const br = await pw.chromium.launch(), pg = await br.newPage(), errs = [];
   pg.on('pageerror', e => errs.push(e.message));
   await pg.exposeFunction('__gas', (fn, args) => { try { return { ok: JSON.parse(JSON.stringify(ctx[fn].apply(null, args)) ?? 'null') }; } catch (e) { return { err: e.message }; } });
   const stub = `<script>(()=>{const mk=(ok,bad)=>new Proxy({},{get:(_,k)=>k==='withSuccessHandler'?f=>mk(f,bad):k==='withFailureHandler'?f=>mk(ok,f):
     (...a)=>window.__gas(k,a).then(r=>r.err?bad&&bad(new Error(r.err)):ok&&ok(r.ok))});window.google={script:{get run(){return mk()}}}})()</script>`;
   await pg.setContent(ctx.hdHtml_().replace('<head>', '<head>' + stub));
+  await pg.waitForFunction(() => /點一下病人那一列/.test(document.body.innerText), null, { timeout: 5000 });
+  assert.ok(!(await pg.isVisible('#bmk')), '其他工具預設收合');
+  active = tCur; cursorEl = curT.rows[1].cells[0].paras[0];  // 測試庚：沒紀錄
   await pg.waitForFunction(() => /沒有以前住院/.test(document.body.innerText), null, { timeout: 5000 });
   active = tUp; cursorEl = up.rows[2].cells[3].paras[0];  // 測試丁：住院一次、沒討論會
   await pg.waitForFunction(() => /找到紀錄：以前住院 1 次/.test(document.body.innerText), null, { timeout: 5000 });
