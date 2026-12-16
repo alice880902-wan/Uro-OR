@@ -2567,7 +2567,11 @@ function studyFsDriveFiles_(folderId) {
   const walk = (f, path, depth) => {
     const it = f.getFiles();
     while (it.hasNext()) {
-      const x = it.next(), mime = x.getMimeType();
+      let x = it.next(), mime = x.getMimeType();
+      // 捷徑（別人分享的檔案「新增捷徑」到這個資料夾）：用原始檔，不用另外複製一份
+      if (mime === 'application/vnd.google-apps.shortcut') {
+        try { x = DriveApp.getFileById(x.getTargetId()); mime = x.getMimeType(); } catch (e) { continue; }
+      }
       if (!STUDY_FS_TYPES[mime] && mime !== 'application/vnd.google-apps.document') continue;
       out.push({ id: x.getId(), name: x.getName(), folder: path, mime: mime, size: x.getSize(), mod: String(x.getLastUpdated().getTime()), file: x });
     }
