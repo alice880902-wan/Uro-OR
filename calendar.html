@@ -529,6 +529,17 @@ function formDialog(){const f=form;
 const feedUrl=()=>gs.url+(gs.url.includes('?')?'&':'?')+'action=ics&me='+encodeURIComponent(gAll?'':me)+(gAll?'&all=1':'')+(gR?'&r=1':'')+(gs.token?'&token='+encodeURIComponent(gs.token):'');
 /* 預覽：網頁直接抓一次訂閱網址，看 Apps Script 有沒有回日曆、裡面有幾場（Google 日曆是空的時候用來判斷原因） */
 let gPrev={u:'',st:'',items:[],text:''};
+/* 真正的 Google 日曆（Apps Script action=gcal 建立公開唯讀日曆、每小時同步）：id 存本機 or:gcal */
+let gCal=LS.get('gcal')||{},gBusy=false,gMsg='';
+const gKey=()=>(gAll?'all':'me_'+me)+(gR?'_r':'');
+const gCid=id=>btoa(unescape(encodeURIComponent(id))).replace(/=+$/,'');
+async function gAdd(){if(gBusy)return;const w=window.open('about:blank','_blank');gBusy=true;gMsg='';render();
+ try{const r=await fetch(q_('action=gcal&me='+encodeURIComponent(gAll?'':me)+(gAll?'&all=1':'')+(gR?'&r=1':'')));const j=await r.json();
+  if(!j.ok)throw new Error(j.err);gCal[gKey()]={id:j.value.id,ical:j.value.ical};LS.set('gcal',gCal);
+  const url='https://calendar.google.com/calendar/u/0/r?cid='+gCid(j.value.id);if(w)w.location=url;else location.href=url;
+  gMsg=`✓ 已開啟 Google 日曆，按「新增」就完成${j.value.sync?`（目前 ${j.value.sync.n} 場）`:''}。沒有跳出畫面的話 <a href="${esc(url)}" target="_blank" rel="noopener">點這裡</a>。`}
+ catch(e){if(w)w.close();const m=String(e.message||e);gMsg=m==='GCAL_SETUP'?'⚠ 管理者還沒開啟 Google 日曆同步：在試算表選單「🔄 程式更新 › 立即從 GitHub 更新」，重新開啟試算表後按「授權 Google 日曆同步」並允許。完成前可先用下方「⬇ 下載 .ics」或舊的網址訂閱。':'⚠ 建立失敗：'+esc(m.slice(0,120))}
+ gBusy=false;render()}
 function gLoad(){if(!me&&!gAll)return;const u=feedUrl();if(gPrev.u===u&&gPrev.st)return;gPrev={u,st:'load',items:[],text:''};
  fetch(u).then(r=>r.text()).then(t=>{if(!/BEGIN:VCALENDAR/.test(t))throw new Error(/"err"/.test(t)?t.slice(0,80):'不是日曆格式');
   const items=t.split('BEGIN:VEVENT').slice(1).map(b=>{const g=k=>((b.match(new RegExp('\\n'+k+'[^:]*:(.*)'))||[])[1]||'').trim();const d=g('DTSTART').slice(0,8);return{title:g('SUMMARY').replace(/\\([,;\\])/g,'$1'),date:d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8)}}).filter(x=>x.title).sort((a,b)=>a.date<b.date?-1:1);
@@ -548,14 +559,15 @@ function gsyncDialog(){gLoad();const p=meP(),ok=me||gAll,u=ok?feedUrl():'',wc=u.
  ${!ok?'<p>先在右上角「我是」選自己，才會產生你個人的日曆；或選「全部活動」。</p>':`
  ${gAll?'':`<p style="margin-top:8px">訂閱後，<b>${esc(pname(p||{n:me}))}</b> 在行事曆回覆「✓ 參加」的會議（醫學會、Seminar）和自己要報告的場次會自動出現在你的 Google 日曆，取消參加也會自動拿掉。每個人看到的只有自己的。</p>`}
  <label class="row" style="gap:6px;color:var(--ink)"><input type="checkbox" data-ch="gR" ${gR?'checked':''} style="min-height:0;width:auto;display:inline">也放每週晨會、癌症討論會（週二、週四 07:25）</label>
- <div class="row" style="margin:10px 0"><a class="btn p" href="https://calendar.google.com/calendar/r?cid=${encodeURIComponent(wc)}" target="_blank" rel="noopener">＋ 加到 Google 日曆</a><a class="btn" href="${esc(wc)}">iPhone／Mac 行事曆</a><button class="btn" data-act="gcopy">複製訂閱網址</button>${gPrev.st==='ok'&&gPrev.u===u&&gPrev.items.length?'<button class="btn" data-act="gdl">⬇ 下載 .ics（一次匯入）</button>':''}</div>
- <input readonly value="${esc(u)}" style="width:100%;font-size:12px" onclick="this.select()">
+ ${(()=>{const g=gCal[gKey()]||{};return `<div class="row" style="margin:10px 0"><button class="btn p" data-act="gadd">${gBusy?'建立中…（第一次約 30 秒）':'＋ 加到 Google 日曆'}</button>${g.id?`<a class="btn" href="${esc(g.ical.replace(/^https:/,'webcal:'))}">iPhone／Mac 行事曆</a>`:''}${gPrev.st==='ok'&&gPrev.u===u&&gPrev.items.length?'<button class="btn" data-act="gdl">⬇ 下載 .ics（一次匯入）</button>':''}</div>
+ ${gMsg?`<p class="note" style="${/⚠/.test(gMsg)?'color:var(--red)':''}">${gMsg}</p>`:''}`})()}
  ${gPreview()}
- <ol class="note" style="padding-left:20px;margin:10px 0 0"><li>按「加到 Google 日曆」後，在 Google 日曆按「新增」就完成（用電腦或手機瀏覽器開，Google 日曆 App 不能直接新增訂閱）。</li>
- <li>如果沒有跳出新增畫面：Google 日曆電腦版左邊「其他日曆 ＋」→「加入網址」→ 貼上上面的網址。</li>
- <li>手機 Google 日曆 App 若沒看到：設定 → 點「泌尿科行事曆」→ 打開「同步處理」。</li>
- <li><b>加了但日曆是空的？</b>①看上面的檢查結果：0 場就是還沒有你參加或報告的活動；②Google 第一次抓可能要幾分鐘到幾小時；③Google 日曆左邊「其他日曆」裡的「泌尿科行事曆」要打勾才會顯示；④訂閱一直抓不到時，按「⬇ 下載 .ics」，再到 Google 日曆電腦版 設定 →「匯入與匯出」→ 匯入（一次性，之後的變更不會自動更新）。</li>
- <li>Google 日曆大約每 8～24 小時才更新一次，剛回覆的不會馬上出現；急的話用單場的「＋ Google 日曆」。改了「全部／只有我參加的」或「也放每週晨會」，訂閱網址會變，要重新訂閱一次（舊的可以在 Google 日曆取消訂閱）。</li></ol>`}
+ <ol class="note" style="padding-left:20px;margin:10px 0 0"><li>按「加到 Google 日曆」會開 Google 日曆的「新增日曆」畫面，按「新增」就完成（用電腦或手機瀏覽器開；Google 日曆 App 不能直接新增，但加好後手機 App 會自動出現）。</li>
+ <li>這是 Apps Script 建立的真正 Google 日曆，<b>每小時自動同步</b>，新增、修改、刪除都會跟著變。</li>
+ <li>手機 Google 日曆 App 若沒看到：設定 → 點「泌尿科行事曆」→ 打開「同步處理」；電腦版左邊「其他日曆」裡要打勾。</li>
+ <li>改了「全部／只有我參加的」或「也放每週晨會」是另一個日曆，要再按一次「加到 Google 日曆」（舊的可以在 Google 日曆取消訂閱）。</li>
+ <li>之前用「網址訂閱」加的那個空日曆可以刪掉（Google 日曆 設定 → 點那個日曆 → 取消訂閱）。</li></ol>
+ <details style="margin-top:8px"><summary class="note">舊方式：網址訂閱（iPhone、Outlook 可用；Google 日曆常常抓不到）</summary><div class="row" style="margin:6px 0"><a class="btn s" href="${esc(wc)}">webcal 訂閱</a><button class="btn s" data-act="gcopy">複製訂閱網址</button></div><input readonly value="${esc(u)}" style="width:100%;font-size:12px" onclick="this.select()"></details>`}
  </div></div>`}
 
 /* ---------- 日曆匯出 ---------- */
@@ -632,6 +644,7 @@ const upsert=(arr,x)=>{const i=arr.findIndex(y=>y.id===x.id);if(i>=0)arr[i]={...
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act;
  if(k==='close'||k==='fcancel'||k==='gclose'){if(e.target===b||b.tagName==='BUTTON'){if(k==='close')openKey='';else if(k==='gclose')gOpen=false;else form=null;render()}return}
  if(k==='gsync'){e.stopPropagation();gOpen=true;render();return}
+ if(k==='gadd'){e.stopPropagation();gAdd();return}
  if(k==='gmode'){e.stopPropagation();gAll=!!b.dataset.v;LS.set('calGAll',gAll);render();return}
  if(k==='gretry'){e.stopPropagation();gPrev.st='';render();return}
  if(k==='gdl'){e.stopPropagation();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([gPrev.text],{type:'text/calendar'}));a.download='泌尿科行事曆-'+(pname(meP()||{n:me}))+'.ics';a.click();return}
