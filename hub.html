@@ -138,7 +138,7 @@ const CANCER_URL='https://docs.google.com/spreadsheets/d/1OaCFv8mcIf8lKyyX__Tj_a
 /* 首頁「工具」：ext＝開新分頁；sub＝調度板分頁捷徑 */
 const TOOLS=[
  {i:'🗓️',n:'刀房調度板',u:'./',d:'每日刀序、住院醫師人力、急診刀、術前準備、值班表',sub:[['import','📥 匯入刀表'],['plan','今日排程'],['er','急診刀'],['prep','術前準備'],['res','人力與能力']]},
- {i:'🕣',n:'晨會',u:'meeting.html',d:'重要公告與規定、重要會議日曆、未來晨會時程、紀錄與統計（獨立網站）'},
+ {i:'🕣',n:'泌尿科科會',u:'meeting.html',d:'重要公告與規定、重要會議日曆、未來晨會時程、紀錄與統計（獨立網站）'},
  {i:'📆',n:'科內行事曆',u:'calendar.html',d:'晨會、癌症討論會、Seminar、學會與科內活動；月曆／週／時程表切換，每個人是否參加',sub:[['month','月曆'],['list','時程表'],['att','出席表']]},
  {i:'🧮',n:'住院醫師排班',u:'roster.html',d:'每月值班（刀班、ICU、急診）：填休假與不可值班的日子，一鍵自動排班、換班、統計，匯出 Excel／LINE、套用到調度板',sub:[['t=grid','班表'],['t=stats','統計']]},
  {i:'📝',n:'泌尿科交班',u:'handoff.html',phi:1,d:'黃部長住院（交班單）、其他主治交班、出院、特殊個案（獨立網站，交班單共用帳號登入）'},
@@ -164,7 +164,7 @@ function rulesHub(){const L=(S.mr&&S.mr.items)||[],w=wkNo(today);
  if(!L.length)return head;
  return head+`<details class="card" style="margin-top:4px"><summary style="cursor:pointer"><b>📢 晨會公告與規定</b> <span class="note">${L.slice(0,3).map(x=>esc(x.title)).join('・')}${L.length>3?` 等 ${L.length} 則`:''}</span></summary>
  <ul style="margin:6px 0 0;padding-left:20px">${L.map(x=>`<li style="margin:4px 0"><b>${esc(x.title)}</b> <span class="note">${x.pin?'📌 ':''}${+x.d.slice(5,7)}/${+x.d.slice(8)} 晨會</span>${(x.lines||[]).length?`<ul class="note" style="margin:2px 0;padding-left:18px">${x.lines.slice(0,5).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}</li>`).join('')}</ul>
- <p class="note" style="margin:6px 0 0"><a href="meeting.html#notice">到晨會網站看全部 →</a></p></details>`}
+ <p class="note" style="margin:6px 0 0"><a href="meeting.html#notice">到泌尿科科會看全部 →</a></p></details>`}
 /* 首頁「接下來兩週」：行事曆的單次活動＋晨會網站的重要會議（例行的晨會、癌症討論會不列），點進行事曆 */
 function upcoming(){const end=addD(today,14),L=[],seen=new Set();
  const add=(e,src)=>{if(!e||e.del||!e.date||e.date>end||(e.end&&e.end>e.date?e.end:e.date)<today||['mtg','cc'].includes(e.cat))return;const k=e.date+'|'+e.title;if(seen.has(k))return;seen.add(k);L.push({...e,src})};
@@ -256,6 +256,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2026.12.16-7',d:'2026-12-16',t:'「晨會」網站改名「泌尿科科會」',s:['泌尿科科會','科務入口','行事曆'],i:['晨會網站（meeting.html）改名「泌尿科科會」：標題、主畫面名稱與圖示、分享縮圖、科務入口與行事曆的連結都改了；網址不變，已加到主畫面的不用重裝（名稱要重新加一次才會換）','每週二的晨會本身、晨會預報、下次晨會這些會議名稱不變']},
  {v:'2026.12.16-6',d:'2026-12-16',t:'交班單小幫手：選單加「📋 病歷匯出書籤」',s:['交班單小幫手','院內小工具'],i:['黃部長交班單選單「🩺 交班工具 › 📋 病歷匯出書籤（做新病人交班單）」（側邊欄最下面也有按鈕）：把「📋 匯出病歷」拖到書籤列，和科務入口下載頁的是同一個、會自動更新','對話框寫了整套流程：病歷系統按書籤選「📝 新病人交班單」→ 複製成表格貼回交班單 → 游標放在那一列，小幫手查癌症討論會按「↧ 帶入」','交班單的 Apps Script 會由科務入口每小時自動更新，不用重貼']},
  {v:'2026.12.16-5',d:'2026-12-16',t:'交班網站：一次貼上好幾位時也帶入癌症討論會資料',s:['泌尿科交班網站'],i:['「📋 貼上」貼病歷匯出書籤的結果、一次加入好幾位時，每位都會用病歷號查癌症討論會追蹤表，有資料就把討論會摘要寫進 Present illness、注意事項寫進 Plan（和單筆新增一樣）','加入完成的提示會寫幾位帶入了討論會資料']},
 {v:'2026.12.16-4',d:'2026-12-16',t:'病歷匯出交班單：認得更多病史寫法、列出外院治療',s:['院內小工具'],i:['過去手術除了 s/p，也認 status post、post-TURBT、「TURBT後」「攝護腺刮除術後」、開過刀、曾接受、做過、underwent、received','病史另列一行 Hx:（PH of、PMH、Hx of、history of、known case of）','提到外院、某某醫院／診所、Hospital、LMD、NCKUH 這類院名的句子另列一行「外院:」（奇美不算；已寫在 s/p 裡的不重複）','post-void、飯後、s/p Foley 這類不算']},
@@ -461,7 +462,7 @@ function fbPage(){if(S.err==='nosync')return setupCard();
  const item=f=>`<li class="${f.st==='done'?'dn':''}"><div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap"><label class="row" style="gap:8px;align-items:flex-start;flex:1;flex-wrap:nowrap"><input type="checkbox" data-ch="fbDone" data-id="${esc(f.id)}" ${f.st==='done'?'checked':''} style="width:22px;height:22px;min-height:0;flex:none;margin-top:2px" aria-label="已解決"><span><span class="chip">${esc(f.cat||'其他')}</span> <b>${esc(f.name||'匿名')}</b> <span class="note">${esc(String(f.at||'').replace('T',' ').slice(0,16))}</span><span class="fbt" style="display:block;margin-top:4px;white-space:pre-wrap">${esc(f.text)}</span></span></label><button class="btn s" data-act="fbdel" data-id="${esc(f.id)}" aria-label="刪除">✕</button></div>
   <input data-ch="fbRe" data-id="${esc(f.id)}" value="${esc(f.re||'')}" placeholder="回覆（例：已在 v${CHANGELOG[0].v} 加入）" style="width:100%;margin-top:6px"></li>`;
  const L=fbShow==='done'?done:open;
- return `<section class="card"><h2>💬 意見回饋 <small>刀房調度板、科務入口、晨會、癌症討論會的建議與問題都寫在這裡</small></h2>
+ return `<section class="card"><h2>💬 意見回饋 <small>刀房調度板、科務入口、泌尿科科會、癌症討論會的建議與問題都寫在這裡</small></h2>
   <div class="row"><input id="fbName" placeholder="你的名字（可不填）" style="width:160px" value="${esc(LS.get('fbname')||(window.AUTH?AUTH.name():''))}"><select id="fbCat" aria-label="哪個網站">${FBC.map(c=>`<option ${c===pre?'selected':''}>${c}</option>`).join('')}</select></div>
   <textarea id="fbText" rows="3" style="width:100%;margin-top:8px" placeholder="例：希望首頁可以顯示明天的值班…（請勿填病人姓名或病歷號）">${esc(fbDraft)}</textarea>
   <div class="row"><button class="btn p" data-act="fbadd">送出回饋</button><span class="note">${esc(fbMsg)}</span></div></section>
@@ -533,7 +534,7 @@ function setupCard(){return `<section class="card"><h2>尚未連上同步</h2><p
 
 /* 科務入口分頁列：入口自己的頁面；調度板、行事曆、排班、癌症討論會、交班、晨會是獨立網站（分隔線後的連結）。 */
 function hubTabs(pg){return [['home','首頁'],['notes','📝 筆記'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'#'+k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')
- +'<span class="sep"></span><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="calendar.html">📆 行事曆</a><a class="ext" href="roster.html">🧮 排班</a><a class="ext" href="cancer.html">🎗️ 癌症討論會</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="meeting.html">🕣 晨會</a><a class="ext" href="'+NOTION_URL+'" target="_blank" rel="noopener">📒 Notion ↗</a>'}
+ +'<span class="sep"></span><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="calendar.html">📆 行事曆</a><a class="ext" href="roster.html">🧮 排班</a><a class="ext" href="cancer.html">🎗️ 癌症討論會</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="meeting.html">🕣 泌尿科科會</a><a class="ext" href="'+NOTION_URL+'" target="_blank" rel="noopener">📒 Notion ↗</a>'}
 /* ===== 📝 筆記：直接上傳到雲端硬碟（經課程筆記 Apps Script 分段轉存）、處理狀態、管理員控制台 ===== */
 const NT_CATS=['腫瘤','結石','男性學','排尿障礙與婦女泌尿','微創與達文西手術','感染','小兒泌尿','腎臟移植','其他'];
 let ntBusy=false;
@@ -760,7 +761,7 @@ var dutyPlain='';
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act=dutyCopy]');if(!b)return;copyText(dutyPlain).then(ok=>toast(ok?'✓ 已複製今晚值班，貼到 LINE 群組':'複製失敗'))});
 /* 📢 公告：入口直接新增（或 LINE 機器人的「#公告」），存在 line/notices，入口與晨會網站顯示最近 30 天 */
 function lnCard(){const L=((S.ln&&S.ln.items)||[]).filter(x=>x&&x.text&&Date.now()-x.t<30*864e5).slice(0,5);
- const add=`<details style="margin-top:6px"><summary class="note">＋ 新增公告</summary><textarea id="lnText" rows="3" style="width:100%;margin-top:6px" placeholder="例：12/20 晚上科內尾牙，請在行事曆回覆是否參加（請勿填病人資料）"></textarea><div class="row" style="gap:6px;margin-top:4px"><button class="btn s p" data-act="lnAdd">發布到入口與晨會網站</button><label class="row note" style="gap:4px"><input type="checkbox" id="lnCopy" checked style="min-height:0">同時複製，貼到 LINE 群組</label></div></details>`;
+ const add=`<details style="margin-top:6px"><summary class="note">＋ 新增公告</summary><textarea id="lnText" rows="3" style="width:100%;margin-top:6px" placeholder="例：12/20 晚上科內尾牙，請在行事曆回覆是否參加（請勿填病人資料）"></textarea><div class="row" style="gap:6px;margin-top:4px"><button class="btn s p" data-act="lnAdd">發布到入口與泌尿科科會</button><label class="row note" style="gap:4px"><input type="checkbox" id="lnCopy" checked style="min-height:0">同時複製，貼到 LINE 群組</label></div></details>`;
  if(!L.length)return `<div class="card" style="margin-top:10px"><b>📢 公告</b> <span class="note">最近 30 天沒有公告</span>${add}</div>`;
  return `<div class="card" style="margin-top:10px"><b>📢 公告</b>${L.map(x=>`<div style="padding:6px 0;border-bottom:1px solid var(--line,#ddd)"><div style="white-space:pre-wrap">${esc(x.text)}</div><div class="note">${new Date(x.t).getMonth()+1}/${new Date(x.t).getDate()}${x.by?'・'+esc(x.by):''} <button class="btn s" data-act="lnDel" data-id="${esc(x.id)}" style="min-height:22px;padding:0 6px">刪除</button></div></div>`).join('')}${add}</div>`}
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-act=lnAdd]');if(!b)return;const t=($('#lnText')||{}).value||'',text=t.trim();
@@ -776,7 +777,7 @@ function upFiles(){const F=((S.mc&&S.mc.files)||[]).slice(0,8);if(!F.length)retu
  return `<details style="margin-top:6px" ${upMsg?'open':''}><summary class="note">已上傳／讀到的檔案（${F.length}）</summary>${F.map(f=>`<div class="row" style="justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px solid var(--line,#ddd)"><span class="note" style="flex:1">${esc(f.src.replace(/^上傳：/,'⬆ ').replace(/^Drive：/,'📁 ').replace(/^網址：/,'🔗 ').replace(/^LINE：/,'💬 ').replace(/^文字：/,'📋 '))}：${[f.duty?`值班 ${f.dn} 天（${+f.duty.slice(0,4)}/${+f.duty.slice(5)}${f.how&&f.how!=='表頭'?'・依'+f.how:''}）`:'',f.lv?`休假代理 ${f.lv} 筆`:'',f.n?`會議 ${f.n} 場`:'',f.err?`⚠ 有部分沒讀到${f.retry?'，下個小時自動重讀':''}`:''].filter(Boolean).join('、')||'沒有讀到內容'}</span>${/^[uwlt]:/.test(f.k)?`<button class="btn s" data-act="upDel" data-k="${esc(f.k)}">刪除</button>`:'<span class="note">刪除請移出 Drive 收件匣</span>'}</div>`).join('')}</details>`}
 function upCard(){return `<div class="card" style="margin-top:10px"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>📥 上傳班表、開會行程、研討會邀請函、會議網址</b>
  <span class="row" style="gap:6px"><select data-ch="upMo" aria-label="班表月份"><option value="">班表月份：自動判斷</option>${upMonths().map(m=>`<option value="${m}" ${upMo===m?'selected':''}>班表是 ${+m.slice(0,4)}/${+m.slice(5)}</option>`).join('')}</select><button class="btn p" data-act="upPick">選擇檔案</button><input type="file" id="upFile" data-ch="upFile" accept="application/pdf,image/*" hidden></span></div>
- <p class="note" style="margin:6px 0 0">PDF 或照片（20 MB 以內，多頁 PDF 不用拆）。AI 會讀出值班、休假代理與會議，更新這裡、📆 行事曆、晨會網站與調度板。會議的圖片／PDF 會當成行事曆附件（知道連結的人可以看）；班表、人力表不存檔。也可以直接放進 Drive「泌尿科 科務收件匣」。<b>請勿上傳有病人資料的檔案。</b></p>
+ <p class="note" style="margin:6px 0 0">PDF 或照片（20 MB 以內，多頁 PDF 不用拆）。AI 會讀出值班、休假代理與會議，更新這裡、📆 行事曆、泌尿科科會與調度板。會議的圖片／PDF 會當成行事曆附件（知道連結的人可以看）；班表、人力表不存檔。也可以直接放進 Drive「泌尿科 科務收件匣」。<b>請勿上傳有病人資料的檔案。</b></p>
  <div class="row" style="gap:6px;margin-top:6px"><input id="upUrl" type="url" placeholder="或貼上會議網址（學會、研討會、報名網頁）" style="flex:1;min-width:200px"><button class="btn" data-act="upUrl">讀取網址</button></div>
  <details style="margin-top:6px"><summary class="note">📋 或貼上 LINE 公告文字（例：半年會預報、CCC 時間）</summary><textarea id="upTxt" rows="5" placeholder="把 LINE 公告整段貼上，AI 會讀出日期、會議與繳交期限放進行事曆（不要貼病人資料）" style="width:100%;margin-top:6px"></textarea><button class="btn" data-act="upTxt" style="margin-top:4px">辨識文字</button></details>
  ${upMsg?`<p class="note" id="upMsg" style="margin:6px 0 0">${esc(upMsg)}</p>`:''}${upFiles()}</div>`}

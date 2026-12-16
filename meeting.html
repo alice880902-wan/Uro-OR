@@ -15,8 +15,8 @@ var hid=0;document.addEventListener('visibilitychange',function(){if(document.hi
 }catch(e){}})();</script>
 <script src="demo.js?v=1"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="晨會"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="meeting.webmanifest"><link rel="apple-touch-icon" href="meeting-apple-touch-icon.png?v=2"><link rel="icon" type="image/png" href="meeting-favicon.png?v=2"><meta name="theme-color" content="#0b5563"><meta property="og:title" content="泌尿科 晨會"><meta property="og:description" content="重要公告與規定・重要會議日曆・未來晨會時程"><meta property="og:image" content="og-meeting.png?v=2"><meta property="og:type" content="website">
-<title>泌尿科 晨會</title>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="泌尿科科會"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="meeting.webmanifest"><link rel="apple-touch-icon" href="meeting-apple-touch-icon.png?v=3"><link rel="icon" type="image/png" href="meeting-favicon.png?v=2"><meta name="theme-color" content="#0b5563"><meta property="og:title" content="泌尿科科會"><meta property="og:description" content="重要公告與規定・重要會議日曆・未來晨會時程"><meta property="og:image" content="og-meeting.png?v=3"><meta property="og:type" content="website">
+<title>泌尿科科會</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
@@ -85,14 +85,14 @@ h3.mon{color:var(--ink);font-size:17px;margin:18px 2px 8px}
 </style>
 </head>
 <body>
-<header><div class="hrow"><div><h1>🕣 泌尿科 晨會</h1><div class="sub" id="sub"></div></div><div class="hside"><span class="sub" id="sync"></span><span class="hside" id="tools"></span></div></div>
+<header><div class="hrow"><div><h1>🕣 泌尿科科會</h1><div class="sub" id="sub"></div></div><div class="hside"><span class="sub" id="sync"></span><span class="hside" id="tools"></span></div></div>
 <nav class="tabs" id="tabs"></nav></header>
 <main id="app"><p class="note">載入中…</p></main>
 <script src="auth.js?v=1"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
 {
-/* 泌尿科晨會網站（meeting.html）。與刀房調度板、科務入口共用同一個 Apps Script 同步網址。
+/* 泌尿科科會網站（meeting.html）。與刀房調度板、科務入口共用同一個 Apps Script 同步網址。
    讀：meeting/drive（Apps Script 掃 Drive「W2 科部晨會」的議程，只有標題與檔名）、common/people（人員名冊）、calendar/events（行事曆的單次活動算重要會議，可在這裡編輯、刪除並存回行事曆）
    讀寫：meeting/plan {ts,
      items:[{id,d,t,title,who,note,ts,del}]          入口填的議程項目；d 空白＝待排主題
@@ -193,7 +193,7 @@ function autoEvents(all){const M=MP(),map={};
  /* 科內例行的只在行事曆；但有住院醫師要上台報告的（例如心得分享），也列在這裡並排預報 */
  ((S.mc&&S.mc.items)||[]).forEach(x=>{if(!x||!x.d||!x.title||!x.kind)return;if(/報名|錄取/.test(x.kind)&&(x.d>addD(today,45)||x.d<addD(today,-14)))return;const w=mcWho(x);if(x.kind!=='科內會議'||w.length)add(x,{src:'',cal:x.src||'',kind:x.kind,url:x.url||'',note:x.note||'',ck:x.ck||'',pre:!!w.length,preWho:w.join('、')})});
  return Object.values(map).filter(e=>!M.hideAuto[e.date+'|'+e.title])}
-/* 行事曆的單次活動（晨會、癌症討論會這類例行除外）也算重要會議；同一天同名的晨會網站會議優先 */
+/* 行事曆的單次活動（晨會、癌症討論會這類例行除外）也算重要會議；同一天同名的泌尿科科會網站會議優先 */
 const CAL_SKIP=['mtg','cc'];
 function calEvents(){const M=MP();return((S.cal&&S.cal.events)||[]).filter(e=>e&&!e.del&&e.date&&!CAL_SKIP.includes(e.cat)&&!M.events.some(m=>!m.del&&m.date===e.date&&m.title===e.title))
  .map(e=>({id:'cal:'+e.id,cid:e.id,fromCal:true,title:e.title,date:e.date,end:e.end||'',time:e.time||'',place:e.place||'',note:e.note||'',pre:!!e.pre,preWho:e.preWho||''}))}
@@ -218,7 +218,7 @@ const evEnd=e=>e.end&&e.end>=e.date?e.end:e.date;
 function gcal(e){const t=(e.time||'').match(/^(\d{1,2}):(\d\d)/);let dates;
  if(t){const s=ymd(e.date)+'T'+t[1].padStart(2,'0')+t[2]+'00';const h=(+t[1]+2);dates=s+'/'+ymd(evEnd(e))+'T'+String(Math.min(h,23)).padStart(2,'0')+t[2]+'00'}
  else dates=ymd(e.date)+'/'+ymd(addD(evEnd(e),1));
- return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(e.title)+'&dates='+dates+'&ctz=Asia/Taipei&details='+encodeURIComponent((e.note||'')+(e.pre?'\n需在晨會預報':'')+'\n— 泌尿科晨會網站')+'&location='+encodeURIComponent(e.place||'')}
+ return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(e.title)+'&dates='+dates+'&ctz=Asia/Taipei&details='+encodeURIComponent((e.note||'')+(e.pre?'\n需在晨會預報':'')+'\n— 泌尿科科會網站')+'&location='+encodeURIComponent(e.place||'')}
 function icsOf(list){const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//uro-or//meeting//ZH','CALSCALE:GREGORIAN','X-WR-TIMEZONE:Asia/Taipei'];
  const tx=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/[,;]/g,m=>'\\'+m);
  const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
@@ -416,7 +416,7 @@ function evDialog(){const e=evForm;return `<div class="imodal" data-act="evcance
  <div class="row"><label class="row" style="gap:4px"><input type="checkbox" name="pre" ${e.pre?'checked':''} style="min-height:0">需要在晨會預報（會議前 2–3 週）</label><label>預報的人<input name="preWho" value="${esc(e.preWho||'')}" list="mppl" placeholder="可多人，用、分隔"></label></div>
  <div class="row" style="margin-top:10px"><button class="btn p" type="submit">儲存</button><button class="btn" type="button" data-act="evcancel">取消</button></div></form></div>`}
 
-function setupCard(){return `<section class="card"><h2>尚未連上同步</h2><p>晨會網站和刀房調度板共用同一個 Google 同步網址。</p>
+function setupCard(){return `<section class="card"><h2>尚未連上同步</h2><p>泌尿科科會網站和刀房調度板共用同一個 Google 同步網址。</p>
  <div class="row"><input id="u" placeholder="https://script.google.com/macros/s/…/exec" style="flex:1;min-width:260px" value="${esc(gs.url)}"><input id="tk" placeholder="密碼（沒有就留空）" value="${esc(gs.token||'')}" style="width:150px"><button class="btn p" data-act="conn">連線</button></div></section>`}
 
 function render(){const pg=page();
@@ -493,7 +493,7 @@ load();setInterval(()=>{if(!document.hidden&&!saving&&!edit)load()},300000);
 if(window.AUTH){AUTH.init(gs.url,gs.token);addEventListener('auth:change',()=>render())}
 
 /* 加到主畫面、分享、toast()、copyText() 在共用的 site.js */
-window.SITE=Object.assign(window.SITE||{},{page:'meeting.html',title:'泌尿科 晨會',icon:'meeting-apple-touch-icon.png?v=2'});
+window.SITE=Object.assign(window.SITE||{},{page:'meeting.html',title:'泌尿科科會',icon:'meeting-apple-touch-icon.png?v=3'});
 }
 </script>
 </body>

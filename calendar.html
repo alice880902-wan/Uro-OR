@@ -155,15 +155,15 @@ td.cl{cursor:pointer}td.cl:hover .st{outline:2px solid var(--scrub)}
 {
 /* 泌尿科科內行事曆（calendar.html）。與刀房調度板、科務入口、晨會共用同一個 Apps Script 同步網址。
    讀：common/people（人員名冊）、config/main（休假、值班：自動標「休」、休假圖層、當天值班）、meeting/drive（晨會議程標題、截圖辨識）、?action=cancerStatus（癌症討論會下次日期與人數）
-   讀寫：meeting/plan（晨會網站的「重要會議」在這裡也能編輯、刪除；議程提到／截圖辨識的會議按「不顯示」寫進 hideAuto，兩邊一起隱藏）
+   讀寫：meeting/plan（泌尿科科會的「重要會議」在這裡也能編輯、刪除；議程提到／截圖辨識的會議按「不顯示」寫進 hideAuto，兩邊一起隱藏）
    讀寫：calendar/events {ts,
-     events:[{id,title,cat,date,end,time,tend,place,note,aud,ppl:[人員id],pre,preWho,ts,del}]  單次活動（pre＝需在晨會預報，晨會網站會排上預報）
+     events:[{id,title,cat,date,end,time,tend,place,note,aud,ppl:[人員id],pre,preWho,ts,del}]  單次活動（pre＝需在晨會預報，泌尿科科會會排上預報）
      rules:[{id,title,cat,freq,dow,from,until,time,tend,place,note,aud,ppl,on,ts,del}]  例行（freq：w 每週／2w 隔週／m1–m4 每月第幾個／ml 每月最後一個）
      skip:{'規則id@日期':1}                     例行的某一次取消
      att:{'場次鍵':{人員id:'y'|'n'|'m'}}       出席：y 參加／n 不參加／m 未定（休假由調度板自動判斷，不存）
-     mcat:{晨會會議id:分類}, hideM:{晨會會議id:1}, hideO:{截圖辨識的場次鍵:1}}  晨會網站匯入的會議：改分類／不顯示
+     mcat:{晨會會議id:分類}, hideM:{晨會會議id:1}, hideO:{截圖辨識的場次鍵:1}}  泌尿科科會匯入的會議：改分類／不顯示
    讀：meeting/cal（Apps Script 用 AI 辨識的每月開會行程 PDF、重要醫學會日期與投稿截止；見 Code.gs meetingCalRead）
-   場次鍵＝來源:id@日期（e＝單次、r＝例行、m＝晨會網站的重要會議、o＝晨會簡報截圖辨識、a＝開會行程 PDF／學會、g＝晨會議程提到、l＝調度板休假），超過 180 天前的出席紀錄存檔時自動刪掉（試算表單格 5 萬字上限）。
+   場次鍵＝來源:id@日期（e＝單次、r＝例行、m＝泌尿科科會的重要會議、o＝晨會簡報截圖辨識、a＝開會行程 PDF／學會、g＝晨會議程提到、l＝調度板休假），超過 180 天前的出席紀錄存檔時自動刪掉（試算表單格 5 萬字上限）。
    只放會議名稱、時間、地點與出席，不放病人資料。 */
 const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
 const KEY='calendar/events';
@@ -271,7 +271,7 @@ function occs(a,b,all){const C=CAL(),out=[];
   const dd=r.cat==='cc'&&ccD&&ccD!==d&&Math.abs(days(d,ccD))<=3?ccD:d;
   out.push({...r,date:dd,end:'',key:'r:'+r.id+'@'+dd,src:'r',rule:r,moved:dd!==d?d:''})}});
  ((S.mp&&S.mp.events)||[]).filter(e=>e&&!e.del&&e.date&&e.date<=b&&evEnd(e)>=a&&(all||!C.hideM[e.id])).forEach(e=>out.push({id:e.id,title:e.title,date:e.date,end:e.end||'',time:e.time||'',tend:'',place:e.place||'',note:(e.note||'')+(e.pre?(e.note?'；':'')+'需在晨會預報'+(e.preWho?'（'+e.preWho+'）':''):''),cat:C.mcat[e.id]||mDefCat(e.title),aud:'all',key:'m:'+e.id+'@'+e.date,src:'m',hidden:!!C.hideM[e.id],raw:e}));
- /* 晨會簡報截圖辨識（Apps Script meetingScan 的 weeks[].img）：同一天已經有單次活動或晨會網站的會議就不重複 */
+ /* 晨會簡報截圖辨識（Apps Script meetingScan 的 weeks[].img）：同一天已經有單次活動或泌尿科科會的會議就不重複 */
  ((S.md&&S.md.weeks)||[]).forEach(w=>(w.img||[]).forEach(x=>{if(!x||!x.d||!x.title||x.d>b||(x.end||x.d)<a)return;const key='o:'+x.title.replace(/@/g,'').slice(0,30)+'@'+x.d;
   const hid=!!(C.hideO[key]||autoHidden(x.d,x.title));if((hid&&!all)||out.some(o=>(o.src==='e'||o.src==='m')&&o.date===x.d))return;
   out.push({id:key,title:x.title,date:x.d,end:x.end||'',time:x.t||'',tend:'',place:x.place||'',note:'',cat:mDefCat(x.title),aud:'all',key,src:'o',wk:w.d,hidden:hid})}));
@@ -293,7 +293,7 @@ function occs(a,b,all){const C=CAL(),out=[];
  ((S.mc&&S.mc.items)||[]).forEach(x=>{if(!x||!x.d||!x.title||!/Chart run/i.test(x.title))return;const d=addD(x.d,-7);if(d>b||d<a)return;const key='a:提醒'+x.title.replace(/@/g,'').slice(0,26)+'@'+d;
   const hid=!!(C.hideO[key]||autoHidden(d,'提醒：下週 '+x.title));if(hid&&!all)return;
   out.push({id:key,title:'⏰ 提醒：下週 '+x.title+(x.who?'（'+x.who+'）':''),date:d,end:'',time:'',tend:'',place:'',note:`${md(x.d)} ${x.t||''} ${x.title}`,cat:'teach',aud:'all',key,src:'a',kind:'一週前提醒',srcL:x.src||'',sk:x.sk,hidden:hid})});
- /* 晨會議程標題提到的會議（跟晨會網站「議程提到」同一套規則） */
+ /* 晨會議程標題提到的會議（跟泌尿科科會「議程提到」同一套規則） */
  agendaEvents().forEach(x=>{if(x.date>b||x.date<a)return;const key='g:'+x.title.replace(/@/g,'').slice(0,30)+'@'+x.date,hid=autoHidden(x.date,x.title);
   if((hid&&!all)||out.some(o=>o.src!=='r'&&o.date===x.date))return;
   out.push({id:key,title:x.title,date:x.date,end:'',time:'',tend:'',place:'',note:x.pre?'議程有預報':'',cat:mDefCat(x.title),aud:'all',key,src:'g',wk:x.wk,hidden:hid})});
@@ -337,8 +337,8 @@ const mDefCat=t=>{const g=guessCat(t);return g==='other'?'conf':g};
 const findOcc=k=>{const d=k.slice(k.lastIndexOf('@')+1);return occs(addD(d,-3),addD(d,3),true).find(o=>o.key===k)};  // ±3 天：癌症討論會改期時，例行原本那天不在當天
 const tmTxt=o=>o.time?o.time+(o.tend?'–'+o.tend:''):(o.end&&o.end>o.date?'多日':'');
 const dateTxt=o=>md(o.date)+(o.end&&o.end>o.date?` ～ ${md(o.end)}`:'');
-const srcTxt=o=>o.src==='a'?`🤖 ${o.srcL}${/內建/.test(o.srcL)?'':'（AI 辨識，文字可能有誤）'}`:o.src==='r'?`🔁 例行：${freqTxt(o.rule)}${o.sub?'；行程表：'+o.sub.join('、'):''}${o.moved?`（這週改到${md(o.date)}，原本 ${md(o.moved)}）`:''}`:o.src==='m'?'🕣 晨會網站「重要會議」（在這裡改也會同步到晨會網站）':o.src==='e'?(o.cat!=='mtg'&&o.cat!=='cc'?'📆 行事曆（也會出現在晨會網站「重要會議」）':''):o.src==='o'?`🔍 從 ${md(o.wk)} 晨會簡報的截圖辨識，文字可能有誤，請確認`:o.src==='g'?`🕣 ${md(o.wk)} 晨會議程提到的會議，請確認`:o.src==='l'?'🗓️ 刀房調度板的休假登記（在調度板「人力與能力」修改）':'';
-/* 晨會議程：同一天晨會網站的議程標題＋規劃項目 */
+const srcTxt=o=>o.src==='a'?`🤖 ${o.srcL}${/內建/.test(o.srcL)?'':'（AI 辨識，文字可能有誤）'}`:o.src==='r'?`🔁 例行：${freqTxt(o.rule)}${o.sub?'；行程表：'+o.sub.join('、'):''}${o.moved?`（這週改到${md(o.date)}，原本 ${md(o.moved)}）`:''}`:o.src==='m'?'🕣 泌尿科科會「重要會議」（在這裡改也會同步到泌尿科科會）':o.src==='e'?(o.cat!=='mtg'&&o.cat!=='cc'?'📆 行事曆（也會出現在泌尿科科會「重要會議」）':''):o.src==='o'?`🔍 從 ${md(o.wk)} 晨會簡報的截圖辨識，文字可能有誤，請確認`:o.src==='g'?`🕣 ${md(o.wk)} 晨會議程提到的會議，請確認`:o.src==='l'?'🗓️ 刀房調度板的休假登記（在調度板「人力與能力」修改）':'';
+/* 晨會議程：同一天泌尿科科會的議程標題＋規劃項目 */
 function agendaOf(d){const w=((S.md&&S.md.weeks)||[]).find(x=>x.d===d),its=((S.mp&&S.mp.items)||[]).filter(x=>x&&!x.del&&x.d===d).map(x=>x.title+(x.who?' - '+x.who:''));
  const L=[...((w&&w.outline)||[])];its.forEach(t=>{if(!L.some(x=>x.includes(t.split(' - ')[0])))L.push(t)});return L}
 
@@ -348,7 +348,7 @@ function evCard(o,opt){opt=opt||{};const p=meP(),inv=p&&invited(o).includes(p);
  return `<div class="ev${o.src==='o'||o.src==='g'?' ocr':''}" style="--c:${CC[o.cat]||'#888'}" data-act="open" data-k="${esc(o.key)}" role="button" tabindex="0">
   ${opt.noTime?'':`<div class="tm">${esc(tmTxt(o))||'<span class="note">—</span>'}</div>`}
   <div class="bd">${opt.noTime&&tmTxt(o)?`<span class="tm">${esc(tmTxt(o))}</span> `:''}<b>${esc(o.title)}</b> ${catChip(o.cat)}${o.end&&o.end>o.date?` <span class="note">${esc(dateTxt(o))}</span>`:''}
-   <div class="meta">${[o.place?'📍 '+esc(o.place):'',o.src==='r'?'🔁 例行':'',o.src==='m'?'🕣 晨會網站':'',o.src==='o'?'🔍 截圖辨識・待確認':'',o.src==='a'?'🤖 '+esc(o.kind||'行程表'):'',o.sub?'📋 '+o.sub.map(esc).join('、'):'',o.src==='g'?'🕣 議程提到・待確認':'',o.src==='l'?'🗓️ 調度板':'',o.pre?'🎤 晨會預報'+(o.preWho?'（'+esc(o.preWho)+'）':''):'',(w=>w.length?'👤 '+esc(w.join('、')):'')(pnames(presenters(o).ids))].filter(Boolean).join('・')}</div>
+   <div class="meta">${[o.place?'📍 '+esc(o.place):'',o.src==='r'?'🔁 例行':'',o.src==='m'?'🕣 泌尿科科會':'',o.src==='o'?'🔍 截圖辨識・待確認':'',o.src==='a'?'🤖 '+esc(o.kind||'行程表'):'',o.sub?'📋 '+o.sub.map(esc).join('、'):'',o.src==='g'?'🕣 議程提到・待確認':'',o.src==='l'?'🗓️ 調度板':'',o.pre?'🎤 晨會預報'+(o.preWho?'（'+esc(o.preWho)+'）':''):'',(w=>w.length?'👤 '+esc(w.join('、')):'')(pnames(presenters(o).ids))].filter(Boolean).join('・')}</div>
    ${o.cat==='mtg'&&agendaOf(o.date).length&&!opt.noAgenda?`<div class="meta">議程 ${agendaOf(o.date).length} 項</div>`:''}</div>
   <div class="side">${cntHtml(o)}${inv?rsvp(o,p,true):''}</div></div>`}
 const catBar=()=>`<div class="cats">${CATS.map(([k,n,c])=>`<button class="cat ${hideCats.includes(k)?'off':''}" style="--c:${c}" data-act="cat" data-c="${k}" aria-pressed="${!hideCats.includes(k)}">${n}</button>`).join('')}</div>`;
@@ -414,9 +414,9 @@ function setupPage(){const C=CAL(),R=C.rules.filter(r=>!r.del);
   ${imp?impPreview():''}</section>
  ${ocrSection()}
  ${aiSection()}
- <section class="card"><h2>🕣 晨會網站的重要會議 <small>雙向同步：在月曆點會議可直接編輯、刪除（晨會網站一起更新）；這裡改分類或只在行事曆不顯示</small></h2>
-  ${mev.length?`<table class="stack"><tbody>${mev.map(e=>`<tr><td data-l="會議"><b>${esc(e.title)}</b> <span class="note">${md(e.date)}${e.end&&e.end>e.date?' ～ '+md(e.end):''}</span></td><td data-l="分類"><select data-ch="mcat" data-id="${esc(e.id)}">${ECATS.map(([k,n])=>`<option value="${k}" ${(C.mcat[e.id]||mDefCat(e.title))===k?'selected':''}>${n}</option>`).join('')}</select></td><td data-l="顯示"><label class="row" style="gap:4px"><input type="checkbox" data-ch="hideM" data-id="${esc(e.id)}" ${C.hideM[e.id]?'':'checked'} style="min-height:0">顯示在行事曆</label></td></tr>`).join('')}</tbody></table>`:'<p class="note">晨會網站目前沒有登記的會議。</p>'}
-  <p class="note"><a href="meeting.html#plan">到晨會網站新增會議 →</a></p></section>`}
+ <section class="card"><h2>🕣 泌尿科科會的重要會議 <small>雙向同步：在月曆點會議可直接編輯、刪除（泌尿科科會一起更新）；這裡改分類或只在行事曆不顯示</small></h2>
+  ${mev.length?`<table class="stack"><tbody>${mev.map(e=>`<tr><td data-l="會議"><b>${esc(e.title)}</b> <span class="note">${md(e.date)}${e.end&&e.end>e.date?' ～ '+md(e.end):''}</span></td><td data-l="分類"><select data-ch="mcat" data-id="${esc(e.id)}">${ECATS.map(([k,n])=>`<option value="${k}" ${(C.mcat[e.id]||mDefCat(e.title))===k?'selected':''}>${n}</option>`).join('')}</select></td><td data-l="顯示"><label class="row" style="gap:4px"><input type="checkbox" data-ch="hideM" data-id="${esc(e.id)}" ${C.hideM[e.id]?'':'checked'} style="min-height:0">顯示在行事曆</label></td></tr>`).join('')}</tbody></table>`:'<p class="note">泌尿科科會目前沒有登記的會議。</p>'}
+  <p class="note"><a href="meeting.html#plan">到泌尿科科會新增會議 →</a></p></section>`}
 let aiTxtMsg='';
 function aiSection(){const M=S.mc||{},L=M.items||[],src={};L.forEach(x=>{if(/^[ufwlt]:/.test(x.sk||'')){(src[x.sk]=src[x.sk]||{n:0,label:x.src}).n++}});
  /* 新版 Apps Script 有 files（含只有班表、沒有會議的檔案） */
@@ -432,9 +432,9 @@ function aiSection(){const M=S.mc||{},L=M.items||[],src={};L.forEach(x=>{if(/^[u
   ${(()=>{const T=L.filter(x=>x.sk==='tua'&&x.d>=today&&!/報名/.test(x.kind));return `<h3>TUA 學會行事曆挑選的會議 ${M.tuaTs?`<small class="note">更新於 ${new Date(M.tuaTs).getMonth()+1}/${new Date(M.tuaTs).getDate()}</small>`:''}</h3><p class="note" style="margin-top:0">只挑大型會議、南部舉辦、奇美主辦／協辦或有奇美講者的。</p>${T.length?`<table class="stack"><tbody>${T.map(x=>`<tr><td data-l="會議"><b>${esc(x.title)}</b> <a class="note" href="${esc(x.url)}" target="_blank" rel="noopener">↗</a></td><td data-l="日期">${esc(dateTxt({date:x.d,end:x.end}))} ${esc(x.t||'')}</td><td data-l="地點">${esc(x.place||'')}</td><td data-l="原因" class="note">${esc((x.note||'').replace('TUA 行事曆・',''))}</td></tr>`).join('')}</tbody></table>`:'<p class="note">還沒有資料（設定好 AI 金鑰後每 3 天自動讀一次）。</p>'}`})()}
   ${dl.length?`<p class="note">接下來的投稿截止：${dl.slice(0,4).map(x=>`${md(x.d)} ${esc(x.title.replace(/ ?投稿截止$/,''))}`).join('；')}</p>`:''}</section>`}
 function ocrSection(){const L=occs(addD(today,-7),addD(today,400),true).filter(o=>o.src==='o'||o.src==='g');
- return `<section class="card"><h2>🔍 晨會簡報裡提到的會議 <small>議程標題寫到日期的會議、簡報截圖辨識到的會議；確認後才會變成正式活動，按「不顯示」晨會網站也一起隱藏</small></h2>
+ return `<section class="card"><h2>🔍 晨會簡報裡提到的會議 <small>議程標題寫到日期的會議、簡報截圖辨識到的會議；確認後才會變成正式活動，按「不顯示」泌尿科科會也一起隱藏</small></h2>
   ${L.length?L.map(o=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><span style="flex:1"><b>${esc(o.title)}</b> <span class="note">${esc(dateTxt(o))} ${esc(o.time)}${o.place?'・'+esc(o.place):''}・${o.src==='g'?'議程提到':'截圖辨識'}（${md(o.wk)} 晨會）</span>${o.hidden?' <span class="chip a">不顯示</span>':''}</span>
-   <button class="btn s p" data-act="ocrok" data-k="${esc(o.key)}">✓ 確認加入</button><button class="btn s" data-act="hideo" data-k="${esc(o.key)}">${o.hidden?'恢復':'不顯示'}</button></div>`).join(''):'<p class="note">目前沒有辨識到（已加入行事曆的、或晨會網站已登記的同一天會議不會重複列出）。</p>'}</section>`}
+   <button class="btn s p" data-act="ocrok" data-k="${esc(o.key)}">✓ 確認加入</button><button class="btn s" data-act="hideo" data-k="${esc(o.key)}">${o.hidden?'恢復':'不顯示'}</button></div>`).join(''):'<p class="note">目前沒有辨識到（已加入行事曆的、或泌尿科科會已登記的同一天會議不會重複列出）。</p>'}</section>`}
 function impPreview(){return `<h3>預覽（${imp.length} 筆，勾選要匯入的）</h3>${imp.length?`<table class="stack"><tbody>${imp.map((x,i)=>`<tr><td data-l="匯入"><input type="checkbox" data-ch="impon" data-i="${i}" ${x.on?'checked':''} style="min-height:0">${x.dup?' <span class="chip a">已存在</span>':''}</td><td data-l="日期">${md(x.date)}${x.end?' ～ '+md(x.end):''} ${esc(x.time||'')}${x.tend?'–'+esc(x.tend):''}${x.freq?`<div class="chip">🔁 ${esc(freqTxt(x))}</div>`:''}</td><td data-l="名稱"><b>${esc(x.title)}</b>${x.place?` <span class="note">📍${esc(x.place)}</span>`:''}</td><td data-l="分類"><select data-ch="impcat" data-i="${i}">${ECATS.map(([k,n])=>`<option value="${k}" ${x.cat===k?'selected':''}>${n}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>
   <div class="row" style="margin-top:8px"><button class="btn p" data-act="impgo">匯入勾選的 ${imp.filter(x=>x.on).length} 筆</button><button class="btn" data-act="impx">取消</button></div>`:'<p class="note">看不懂這些內容，請確認每行開頭是日期（例如 12/5）。</p>'}`}
 
@@ -511,7 +511,7 @@ function attParse(txt){const P=PPL(),got={},miss=[];
 
 /* ---------- 新增／編輯 ---------- */
 function formDialog(){const f=form;
- return `<div class="imodal" data-act="fcancel"><form class="ibox" id="evf"><h2>${f.id?(f.kind==='rule'?'編輯例行會議':f.kind==='mtg'?'編輯晨會網站的會議':'編輯活動'):'新增活動'}</h2>${f.kind==='mtg'?'<p class="note" style="margin-top:0">存檔後晨會網站「重要會議」也會一起更新。</p>':''}
+ return `<div class="imodal" data-act="fcancel"><form class="ibox" id="evf"><h2>${f.id?(f.kind==='rule'?'編輯例行會議':f.kind==='mtg'?'編輯泌尿科科會的會議':'編輯活動'):'新增活動'}</h2>${f.kind==='mtg'?'<p class="note" style="margin-top:0">存檔後泌尿科科會「重要會議」也會一起更新。</p>':''}
  <label>名稱<input name="title" value="${esc(f.title||'')}" required placeholder="例：南區月會、Journal club、尾牙"></label>
  <div class="row"><label>分類<select name="cat">${ECATS.map(([k,n])=>`<option value="${k}" ${(f.cat||'other')===k?'selected':''}>${n}</option>`).join('')}</select></label>
   <label>重複<select name="freq" ${(f.id&&f.kind!=='rule')||f.kind==='mtg'?'disabled':''}><option value="">不重複</option>${FREQ.map(([k,n])=>`<option value="${k}" ${f.freq===k?'selected':''}>${n}星期幾</option>`).join('')}</select></label></div>
@@ -596,14 +596,14 @@ function setupCard(){return `<section class="card"><h2>尚未連上同步</h2><p
 function render(){let pg=page();if(pg==='setup'&&!edit)pg='month';
  $('#sub').textContent=`晨會・癌症討論會・Seminar・學會・科內活動　今天 ${md(today)}`;
  $('#sync').textContent=S.loading?(S.cal||S.people?'更新中…':'讀取中…'):saving?'儲存中…':S.err==='conn'?'無法連上同步':'已同步';
- $('#tabs').innerHTML=TABS.concat(edit?[['setup','⚙ 例行與匯入']]:[]).map(([k,v])=>`<a href="#${k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')+'<span class="sep"></span><a class="ext" href="hub.html">🏠 科務入口</a><a class="ext" href="roster.html">🧮 排班</a><a class="ext" href="meeting.html">🕣 晨會</a><a class="ext" href="hub.html?from=cal#fb">💬 意見回饋</a>';
+ $('#tabs').innerHTML=TABS.concat(edit?[['setup','⚙ 例行與匯入']]:[]).map(([k,v])=>`<a href="#${k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')+'<span class="sep"></span><a class="ext" href="hub.html">🏠 科務入口</a><a class="ext" href="roster.html">🧮 排班</a><a class="ext" href="meeting.html">🕣 泌尿科科會</a><a class="ext" href="hub.html?from=cal#fb">💬 意見回饋</a>';
  const L=PPL();
  $('#tools').innerHTML=`${window.AUTH?AUTH.badge():''}<label class="sub" style="display:flex;gap:4px;align-items:center">我是<select data-ch="me" aria-label="我是"><option value="">（選擇）</option>${GRP.map(([r,n])=>{const G=L.filter(p=>p.role===r);return G.length?`<optgroup label="${n}">${G.map(p=>`<option value="${esc(p.id)}" ${p.id===me?'selected':''}>${esc(pname(p))}</option>`).join('')}</optgroup>`:''}).join('')}</select></label><button class="hbtn" data-act="gsync" title="把自己會參加的會議同步到 Google 日曆">📅 Google 日曆</button><button class="hbtn ${edit?'on':''}" data-act="edit">${edit?'✓ 完成編輯':'✏️ 編輯'}</button><a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>${isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>'}`;
  if(!on()){$('#app').innerHTML=setupCard();return}
  if(S.loading&&!S.cal&&!S.people){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
  const y=scrollY,ae=document.activeElement,aid=ae&&ae.id;const txt=$('#imptxt')?$('#imptxt').value:null;
  $('#app').innerHTML=(pg==='week'?weekPage():pg==='list'?listPage():pg==='att'?attPage():pg==='setup'?setupPage():monthPage())
-  +`<p class="note foot">出席只調查重要醫學會與 Seminar：選「我是」後點 ✓／✗／? 回覆自己的；休假從刀房調度板的休假登記自動帶入。和晨會網站雙向同步：這裡的單次活動會出現在晨會網站「重要會議」（勾「需要在晨會預報」會自動排預報），晨會網站的會議在這裡也能改；調度板的休假、值班與癌症討論會日期自動帶入。請勿填病人姓名、病歷號。</p>`
+  +`<p class="note foot">出席只調查重要醫學會與 Seminar：選「我是」後點 ✓／✗／? 回覆自己的；休假從刀房調度板的休假登記自動帶入。和泌尿科科會雙向同步：這裡的單次活動會出現在泌尿科科會「重要會議」（勾「需要在晨會預報」會自動排預報），泌尿科科會的會議在這裡也能改；調度板的休假、值班與癌症討論會日期自動帶入。請勿填病人姓名、病歷號。</p>`
   +(openKey?detailDialog():'')+(form?formDialog():'')+(gOpen?gsyncDialog():'');
  if(txt!=null&&$('#imptxt'))$('#imptxt').value=txt;if(aid&&$('#'+aid)&&aid!=='imptxt')$('#'+aid).focus();scrollTo(0,y)}
 
@@ -622,7 +622,7 @@ let lastLoad=0,pendingM=0;const BC=(()=>{try{return new BroadcastChannel('uro-sy
 const syncPing=k=>{try{BC&&BC.postMessage({k,t:Date.now()})}catch(e){}};
 if(BC)BC.onmessage=()=>{if(!saving&&!form&&!openKey)load()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!saving&&!form&&!openKey&&Date.now()-lastLoad>20000)load()});
-/* 晨會網站的會議（meeting/plan）：同樣先改畫面，再讀最新的、套用修改後存回 */
+/* 泌尿科科會的會議（meeting/plan）：同樣先改畫面，再讀最新的、套用修改後存回 */
 async function savePlanM(mut){mut(MP());render();saving++;pendingM++;render();
  try{let fresh=null;try{fresh=await get('meeting/plan')}catch(e){}if(fresh){S.mp=fresh;mut(MP())}const M=MP();M.ts=Date.now();await set('meeting/plan',M);syncPing('meeting/plan')}catch(e){alert('儲存失敗，請稍後再試')}
  saving--;pendingM--;render()}
@@ -674,7 +674,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  else if(k==='hideo'){const o=findOcc(b.dataset.k);if(!o)return;const hk=o.date+'|'+o.title,kk=o.key;
   if(o.hidden){if(CAL().hideO[kk])saveCal(C=>{delete C.hideO[kk]});if(autoHidden(o.date,o.title))savePlanM(M=>{delete M.hideAuto[hk]})}else{openKey='';savePlanM(M=>{M.hideAuto[hk]=true})}}
  else if(k==='medit'){const o=findOcc(b.dataset.k);if(o&&o.raw){form={...o.raw,kind:'mtg',cat:o.cat,aud:'all'};openKey='';render()}}
- else if(k==='mdel'){const o=findOcc(b.dataset.k);if(o&&confirm(`刪除「${o.title}」？（晨會網站也會一起刪除）`)){openKey='';savePlanM(M=>{const x=M.events.find(y=>y.id===o.id);if(x){x.del=true;x.ts=Date.now()}})}}
+ else if(k==='mdel'){const o=findOcc(b.dataset.k);if(o&&confirm(`刪除「${o.title}」？（泌尿科科會也會一起刪除）`)){openKey='';savePlanM(M=>{const x=M.events.find(y=>y.id===o.id);if(x){x.del=true;x.ts=Date.now()}})}}
  else if(k==='confnow'){const m=$('#confmsg');if(m)m.textContent='上網查詢中…（約 1–3 分鐘）';fetch(q_('action=confRefresh')).then(r=>r.json()).then(j=>{if(!j.ok)throw new Error(j.err==='auth'?'請先登入（右上角）':j.err);S.mc=j.value.cal;render();toast('已更新：'+(j.value.log.join('、')||'沒有變更'))}).catch(e=>{const m=$('#confmsg');if(m)m.textContent='失敗：'+e.message})}
  else if(k==='aitxt'){const t=($('#aitxt')||{}).value||'',m=$('#aitxtmsg');if(t.trim().length<6)return alert('請先貼上公告文字');if(m)m.textContent='AI 辨識中…（約 20 秒）';
   aiPost({action:'meetingText',text:t}).then(v=>{S.mc=v.cal;const msg=v.n?`✓ ${v.n} 筆：${(v.items||[]).map(x=>`${md(x.d)} ${x.title}${x.who?'（'+x.who+'）':''}`).join('；')}`:'✗ 沒有讀到會議或日期';aiTxtMsg=msg;render();toast(msg.slice(0,60))},e=>{aiTxtMsg='失敗：'+e.message;render()})}

@@ -1,5 +1,5 @@
 /* 各網站共用（調度板、科務入口、晨會、行事曆、排班、癌症討論會）：📲 加到主畫面、🔗 一鍵分享、提示訊息 toast()、複製 copyText()、service worker。
-   每頁在主程式裡設定：window.SITE=Object.assign(window.SITE||{},{page:'meeting.html',title:'泌尿科 晨會',icon:'meeting-apple-touch-icon.png?v=2'})；
+   每頁在主程式裡設定：window.SITE=Object.assign(window.SITE||{},{page:'meeting.html',title:'泌尿科科會',icon:'meeting-apple-touch-icon.png?v=3'})；
    分享連結和預設不同（例如排班要帶月份）時再加 shareLink:()=>網址；安裝視窗要多一段說明時加 installNote。
    頁面上的按鈕：<a data-inst>📲 加到主畫面</a>、<a data-share>🔗 分享</a>。
    Google 網址版（Code.gs 的 gasPage_）會把這個檔直接嵌進頁面；嵌不進去時頁面會改從 jsDelivr 載入。 */

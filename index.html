@@ -666,7 +666,7 @@ var MRULES=null,ruleOpen=false;
 function rulesCard(){const L=((MRULES&&MRULES.items)||[]).filter(x=>(x.tags||[]).includes('or'));if(!L.length)return'';const nw=L.filter(x=>!x.pin);
  return `<details class="card" style="padding:8px 12px" ${ruleOpen?'open':''} data-rules="1"><summary style="cursor:pointer"><b>📢 晨會規定（刀房相關）</b> <span class="note">${L.map(x=>esc(x.title)).slice(0,3).join('・')}${L.length>3?` 等 ${L.length} 則`:''}${nw.length?`（最近公告 ${nw.length} 則）`:''}</span></summary>
  <ul style="margin:6px 0 0;padding-left:20px">${L.map(x=>`<li style="margin:4px 0"><b>${esc(x.title)}</b> <span class="note">${x.pin?'📌 有效規定':'晨會公告'} ${esc(x.d.slice(5).replace('-','/'))}${x.until?'・到 '+esc(x.until.slice(5).replace('-','/')):''}</span>${(x.lines||[]).length?`<ul class="note" style="margin:2px 0;padding-left:18px">${x.lines.slice(0,8).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}</li>`).join('')}</ul>
- <p class="note" style="margin:6px 0 0">來自晨會網站「公告／規定」：<a href="meeting.html#notice" target="_blank" rel="noopener">看全部 ↗</a></p></details>`}
+ <p class="note" style="margin:6px 0 0">來自泌尿科科會「公告／規定」：<a href="meeting.html#notice" target="_blank" rel="noopener">看全部 ↗</a></p></details>`}
 document.addEventListener('toggle',e=>{if(e.target&&e.target.dataset&&e.target.dataset.rules)ruleOpen=e.target.open},true);
 function planView(tl,asg,L){const S=cfg.set,dl=T(S.deadline),ot=T(S.nurseOT);
  const late=tl.rooms.filter(r=>otRm(r.id)&&r.end>dl),last=tl.rooms.filter(r=>otRm(r.id)).reduce((m,r)=>Math.max(m,r.end),0);

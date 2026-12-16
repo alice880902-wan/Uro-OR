@@ -642,7 +642,7 @@ function readKey_(k,sess){if(PRIVATE_KEY.test(k))return{deny:1};const v=dataGet_
 // ===== Google 網址版網頁（?page=board／hub／calendar／meeting／handoff／cancer）：醫院擋 github.io 時用，和 GitHub Pages 版同步 =====
 // 每次從 GitHub main 抓最新的 HTML（快取 10 分鐘、分段存），所以兩個版本永遠一樣；抓不到時調度板才用專案裡的 index 檔。
 // 網頁和 GitHub Pages 版一樣只走公開的 HTTP 資料管道（OR_HOST='gas' 時不用 google.script.run，不多開伺服器函式）。
-const GAS_PAGES={board:['index.html','泌尿科刀房調度板'],hub:['hub.html','泌尿科 科務入口'],calendar:['calendar.html','泌尿科 行事曆'],meeting:['meeting.html','泌尿科 晨會'],handoff:['handoff.html','黃部長交班'],cancer:['cancer.html','泌尿科 癌症討論會'],roster:['roster.html','泌尿科 住院醫師排班'],aplus:['aplus.html','A+ 交班小幫手'],study:['study.html','泌尿專科讀書'],surg:['surg.html','外科讀書：外專＋ATLS']};
+const GAS_PAGES={board:['index.html','泌尿科刀房調度板'],hub:['hub.html','泌尿科 科務入口'],calendar:['calendar.html','泌尿科 行事曆'],meeting:['meeting.html','泌尿科科會'],handoff:['handoff.html','黃部長交班'],cancer:['cancer.html','泌尿科 癌症討論會'],roster:['roster.html','泌尿科 住院醫師排班'],aplus:['aplus.html','A+ 交班小幫手'],study:['study.html','泌尿專科讀書'],surg:['surg.html','外科讀書：外專＋ATLS']};
 const GH_CDN='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/';
 function ghFile_(path,sig){const C=CacheService.getScriptCache(),P='gh:'+path+':';
   try{const n=+C.get(P+'n')||0;if(n){const ks=[];for(let i=0;i<n;i++)ks.push(P+i);const g=C.getAll(ks);let s='';for(const k of ks){if(g[k]==null){s='';break}s+=g[k]}if(s)return s}}catch(e){}
