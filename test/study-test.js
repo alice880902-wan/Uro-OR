@@ -1090,7 +1090,11 @@ function fakeFs(E, o) {
     getLastUpdated: () => new Date(mod), getBlob: () => ({ getBytes: () => [1, 2, 3] }) });
   const list = a => { let i = 0; return { hasNext: () => i < a.length, next: () => a[i++] }; };
   const sub = { getName: () => '攝護腺', getFiles: () => list(o.subFiles || []), getFolders: () => list([]) };
-  E.DriveApp = { getFolderById: id => { assert.strictEqual(id, 'folderAAAAAAAAAAAA'); return { getFiles: () => list(o.files || []), getFolders: () => list([sub]) }; } };
+  const targets = {};
+  (o.shortcuts || []).forEach(f => { targets[f.getId()] = f; });
+  const shortcuts = (o.shortcuts || []).map(f => ({ getMimeType: () => 'application/vnd.google-apps.shortcut', getTargetId: () => f.getId() }));
+  E.DriveApp = { getFolderById: id => { assert.strictEqual(id, 'folderAAAAAAAAAAAA'); return { getFiles: () => list((o.files || []).concat(shortcuts)), getFolders: () => list([sub]) }; },
+    getFileById: id => { if (!targets[id]) throw new Error('no'); return targets[id]; } };
   E.Utilities.sleep = () => {};
   E.UrlFetchApp = { fetch: (url, opt) => {
     calls.push((opt.method || 'get') + ' ' + url.replace('https://generativelanguage.googleapis.com/', ''));
@@ -1122,13 +1126,13 @@ t('指引庫同步：建立 store、新檔上傳、改過的重傳、Drive 刪�
   const F0 = fakeFs(E);
   const F = fakeFs(E, { docs: { same: '1000', old: '1000', gone: '1000' },
     files: [F0.mk('same', 'AUA.pdf', 1000), F0.mk('old', 'EAU.pdf', 2000), F0.mk('big', '整本.pdf', 1000, 60 * 1048576)],
-    subFiles: [F0.mk('new', 'PCa trial.pdf', 1000)] });
+    subFiles: [F0.mk('new', 'PCa trial.pdf', 1000)], shortcuts: [F0.mk('shared', '別人分享的 NCCN.pdf', 1000)] });
   const r = E.studyFsSync_({ ms: 60000 });
-  assert.deepStrictEqual([r.added, r.updated, r.removed, r.total, r.skipped.length, r.failed.length], [1, 1, 1, 4, 1, 0], JSON.stringify(r));
+  assert.deepStrictEqual([r.added, r.updated, r.removed, r.total, r.skipped.length, r.failed.length], [2, 1, 1, 5, 1, 0], JSON.stringify(r));
   assert.strictEqual(E.props.STUDY_FS_STORE, 'fileSearchStores/s1', '第一次自動建立並記下來');
   assert.ok(F.calls.some(c => c === 'delete v1beta/fileSearchStores/s1/documents/old?force=true'), '改過的先刪舊的');
   assert.ok(F.calls.some(c => c === 'delete v1beta/fileSearchStores/s1/documents/gone?force=true'), 'Drive 刪掉的移除');
-  assert.strictEqual(F.uploads(), 2);
+  assert.strictEqual(F.uploads(), 3, '捷徑用原始檔上傳');
   const N = makeEnv({ props: { GEMINI_KEY: 'gem-key' } });
   assert.throws(() => N.studyFsSync_({}), /STUDY_FS_FOLDER/);
 });
