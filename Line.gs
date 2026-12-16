@@ -18,7 +18,7 @@ const LINE_HELP = [
   '・行程：接下來兩週的活動與醫學會',
   '・晨會：下次晨會議程',
   '・讀書：專科讀書今日待做；讀書提醒 開／關：每天 7 點私訊提醒、週日週報',
-  '・#公告 內容：同步到科務入口與晨會網站',
+  '・#公告 內容：同步到科務入口與泌尿科科會',
   '・傳會議圖片後打 #會議（私訊我可以直接傳圖或貼網址）：AI 放進行事曆',
   '・#會議 後面直接貼公告文字（例：半年會預報、CCC 時間）：AI 讀出日期放進行事曆',
   '・網站：https://ttimcom-hue.github.io/Uro-OR/hub.html',
@@ -255,7 +255,7 @@ function lineNotice_(text, uid) {
     N.items = N.items.slice(0, 50); N.ts = Date.now();
     dataSet_('line/notices', JSON.stringify(N));
   } finally { L.releaseLock(); }
-  return '✓ 已同步到科務入口與晨會網站的公告。';
+  return '✓ 已同步到科務入口與泌尿科科會的公告。';
 }
 function lineName_(uid) {
   try { const r = UrlFetchApp.fetch(LINE_API + 'profile/' + uid, { headers: { Authorization: 'Bearer ' + lineProp_('LINE_TOKEN') }, muteHttpExceptions: true }); return r.getResponseCode() < 300 ? JSON.parse(r.getContentText()).displayName || '' : ''; } catch (e) { return ''; }
