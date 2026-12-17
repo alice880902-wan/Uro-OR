@@ -1794,7 +1794,10 @@
   function researchPanel(summaries, rows, name, extra = '') {
     const by = {};
     rows.forEach(r => { by[r.type] = (by[r.type] || 0) + 1; });
-    const per = summaries.map(x => `<div style="margin-top:4px"><b>${esc(x.no)}</b>：ADT ${esc(x.anchors.ADT || '—')}、ARPI ${esc(x.anchors.ARPI || '—')}<br><span style="color:#cbd5e1;font-size:12px">${(x.notes || []).map(esc).join('<br>')}</span></div>`).join('');
+    const per = summaries.map(x => {
+      const sk = (!rows.length && x.skipped && x.skipped.length) ? `<div style="color:#fca5a5;font-size:12px;margin-top:2px">${x.skipped.map(k => `⚠ ${esc(k.title)}：${esc(k.reason)}`).join('<br>')}</div>` : '';
+      return `<div style="margin-top:4px"><b>${esc(x.no)}</b>：ADT ${esc(x.anchors.ADT || '—')}、ARPI ${esc(x.anchors.ARPI || '—')}${sk}<br><span style="color:#cbd5e1;font-size:12px">${(x.notes || []).map(esc).join('<br>')}</span></div>`;
+    }).join('');
     overlay(`${extra}✅ 研究擷取完成：共 ${rows.length} 份文件（${Object.entries(by).map(([k, v]) => `${esc(k)} ${v}`).join('、') || '無'}）<br>
       ${name ? `📊 已下載 <code>${esc(name)}</code>（「文件」工作表一份一列：病歷號、日期、文件類型、全文；「用藥」工作表同一種藥合成一段並自動分類；「基本資料」工作表有生日、BMI、追蹤起迄、PSA 趨勢、癌登分期、共病；「檢驗」工作表自動抓出 PSA／Cr／Hb／ALP 等數值時間軸；「說明」工作表列出每位的 ADT／ARPI 日期與注意事項）<br><button data-x>⬇ 再下載一次</button>` : '⚠️ 下載失敗'}
       ${per}<div style="color:#cbd5e1;font-size:12px;margin-top:4px">已去除姓名與身分證號，只留病歷號。可直接把「文件」工作表的列貼進 AI 擷取範本。</div>`, { done: true });
@@ -1911,7 +1914,7 @@
     if (s.research) {
       const no = patientInfo().patient || '';
       const r = researchOf(out, no, { ADT: s.researchAdt, ARPI: s.researchArpi }, s);
-      const sum = { no, basics: r.basics, anchors: r.anchors, anchorSrc: r.anchorSrc, medRows: r.medRows, labRows: r.labRows, notes: [...r.notes, ...(state.stop ? ['⚠ 使用者手動停止，資料不完整'] : [])] };
+      const sum = { no, basics: r.basics, anchors: r.anchors, anchorSrc: r.anchorSrc, medRows: r.medRows, labRows: r.labRows, skipped: out.skipped, notes: [...r.notes, ...(state.stop ? ['⚠ 使用者手動停止，資料不完整'] : [])] };
       return researchPanel([sum], r.rows, researchDownload(r.rows, [sum], s.researchExport));
     }
     if (s.handoff) {
@@ -2087,7 +2090,7 @@
           hItems.push(hItem); results.push({ no, downloaded: 1 });
         } else if (bs.research) {
           rr = researchOf(out, no, anchorsBy[no] || {}, bs);
-          rSum = { no, basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes, medRows: rr.medRows, labRows: rr.labRows };
+          rSum = { no, basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes, medRows: rr.medRows, labRows: rr.labRows, skipped: out.skipped };
           rr.rows.forEach(r => rRows.push(r)); rSums.push(rSum);
           results.push({ no, downloaded: 1, research: rr.rows.length });
         } else {
