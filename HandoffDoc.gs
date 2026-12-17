@@ -8,7 +8,8 @@
 //      帶入只接在格子後面，不會蓋掉原本的字；已經帶過的不會重複。
 //   ② 入院／出院：游標在「即將入院」→ 🛏 入院（搬到目前住院中）；在「目前住院中」→ 🏠 出院（搬到已出院名單當月分頁）。
 //   ③ A+ 建議：A+ 交班小幫手用黃底寫進來的行，在側邊欄逐條 ✅ 接受（去黃底）或 ✕ 拒絕（刪掉）。
-//   ④ 書籤：⚡ A+ 交班書籤（院內 A+巡房大聯盟用，免登入）、📋 病歷匯出書籤（做新病人交班單）。
+//   ④ 書籤：⚡ A+ 交班書籤（院內 A+巡房大聯盟用，免登入）、📋 病歷匯出書籤（做新病人交班單）、
+//      📝 A+ 病歷書籤（A+巡房大聯盟寫 Progress／Discharge note）。
 //   只能在電腦版瀏覽器用（Google 文件手機 App 不支援側邊欄）；手機請用交班網站。
 //
 // 【安裝（一次）】交班單 → 擴充功能 → Apps Script → 本檔整份貼上 → 存檔 → 重新整理交班單 → 第一次使用要授權。
@@ -27,6 +28,7 @@
 //   7. 側邊欄畫面          hdHtml_、hdClient_（瀏覽器端）；🔗 開病歷 hdIuser、hdSetIuser
 //   8. ⚡ A+ 交班書籤       hdShowBm、hdAplusBm
 //   9. 📋 病歷匯出書籤      hdShowEpr
+//  10. 📝 A+ 病歷書籤       hdShowNote（hdNoteHref_ 和科務入口 aplus.html 的 noteLoaderSrc 同一個載入程式）
 // 對外（側邊欄 google.script.run 呼叫）的函式名稱沒有底線；結尾 _ 的是內部用。
 
 // ═══ 0. 設定與選單 ═══════════════════════════════════════════════════════
@@ -56,7 +58,7 @@ const HD_HELP = [
   ['🏠 出院', '游標在「目前住院中」那一列 → 選出院日期、可寫出院後追蹤 → 出院：整列搬到「已出院名單」底下當月分頁。當月分頁要先自己新增（例如 2026-12），沒有會擋下來、文件不動。'],
   ['🟨 A+ 建議', 'A+ 交班小幫手用黃底寫進來的行。✅ 接受＝去黃底；✕ 拒絕＝刪掉。也可以直接在文件裡改字再接受。'],
   ['🔍 掃描整個分頁', '列出目前分頁裡有舊住院或癌症討論會紀錄的病人（✓＝已帶入），點名字跳到那一列。'],
-  ['⚡ / 📋 書籤', 'A+ 交班書籤：拖到書籤列，在院內 A+巡房大聯盟按一下就能用（免登入，12 小時有效）。病歷匯出書籤：在院內病歷系統做新病人交班單。'],
+  ['⚡ / 📋 / 📝 書籤', 'A+ 交班書籤：拖到書籤列，在院內 A+巡房大聯盟按一下就能用（免登入，12 小時有效）。病歷匯出書籤：在院內病歷系統做新病人交班單。A+ 病歷書籤：在 A+巡房大聯盟用 A+我要問寫 Progress note（SOAP）或 Discharge note，分段一鍵複製，可一次輸入多位病歷號。'],
   ['⚠ 注意', '程式搬動或帶入的內容不一定能用 Ctrl+Z 復原，按之前會先問。只能在電腦版瀏覽器用；手機請用交班網站。'],
 ];
 function hdShowHelp() {
@@ -567,6 +569,7 @@ function hdShowEpr() {
 
 // ═══ 10. 📝 A+ 病歷書籤（Progress / Discharge note）════════════════════════
 // 在 A+巡房大聯盟開出獨立「📝 A+ 病歷」面板：產生 SOAP Progress note 與 Discharge note，分段一鍵複製。不含登入。
+// 和科務入口院內小工具頁（aplus.html 的 noteLoaderSrc）同一個載入程式，test/handoff-doc.js 會比對；HD_HOX_SRC 改了兩邊要一起改。
 function hdNoteHref_() {
   const src = '(function(){var S=' + JSON.stringify(HD_HOX_SRC) + ";function next(i){if(i>=S.length){alert('A+ \\u75c5\\u6b77\\u9762\\u677f\\uff1a\\u9023\\u4e0d\\u5230\\u7a0b\\u5f0f\\u4f86\\u6e90\\u3002');return}var x=new XMLHttpRequest();x.open('GET',S[i]+'note-bookmarklet.js?t='+Date.now(),true);x.timeout=10000;x.onload=function(){if(x.status===200&&x.responseText.indexOf('hox-note-root')>0){window.__hoxNoteBase=S[i];try{(0,eval)(x.responseText)}catch(e){alert('A+ \\u75c5\\u6b77\\u9762\\u677f\\uff1a\\u9019\\u500b\\u7db2\\u9801\\u4e0d\\u5141\\u8a31\\u8f09\\u5165\\u5916\\u90e8\\u7a0b\\u5f0f\\u3002')}}else next(i+1)};x.onerror=x.ontimeout=function(){next(i+1)};x.send()}next(0)})();";
   return 'javascript:' + encodeURIComponent(src);

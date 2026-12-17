@@ -148,6 +148,9 @@ assert.throws(() => ctx.hdMove({ tab: tCur.getId(), t: 0, r: 1, key: '別人' },
   ctx.hdShowEpr(); assert.ok(shown.includes('📋 匯出病歷') && shown.includes('href="javascript:') && shown.includes('新病人交班單'), '對話框');
   new Function(decodeURIComponent(ctx.hdNoteHref_().slice(11)));
   assert.ok(ctx.hdNoteHref_().includes('note-bookmarklet.js') && /'📝 A\+ 病歷書籤（Progress \/ Discharge note）', 'hdShowNote'/.test(SRC) && /id="notebm"/.test(SRC) && /call\('hdShowNote'/.test(SRC), 'A+ 病歷書籤選單與按鈕');
+  { const c3 = {}; vm.createContext(c3);   // 科務入口院內小工具頁（aplus.html）的 📝 A+ 病歷書籤要和交班單選單的一樣
+    vm.runInContext(ap.find(x => x.startsWith('const HOX_SRC=')) + ';' + ap.find(x => x.startsWith('const noteLoaderSrc=')) + ';var H="javascript:"+encodeURIComponent(noteLoaderSrc)', c3);
+    assert.strictEqual(ctx.hdNoteHref_(), c3.H, '交班單的 A+ 病歷書籤要和院內小工具頁的一樣'); }
   ctx.hdShowNote(); assert.ok(shown.includes('📝 A+ 病歷') && shown.includes('Progress note') && shown.includes('Discharge note'), 'A+ 病歷對話框');
   ctx.DocumentApp = oldDA; ctx.HtmlService = oldHS;   // 後面的測試還要用原本的假文件
 }
