@@ -467,6 +467,58 @@ const RESOURCES=[
 function resCard(){return `<div class="card" id="res"><h2>🏥 院內研究資源：怎麼申請</h2>
  <table class="doclist"><tr><th>資源</th><th>怎麼用</th><th>細節在哪</th></tr>${RESOURCES.map(([a,b,c])=>`<tr><td><b>${a}</b></td><td>${b}</td><td>${c}</td></tr>`).join('')}</table>
  <p class="muted">辦法、表單和窗口以各單位網站最新公告為準；科內經驗整理在<a href="#notion">科內 Notion 教學</a>。有申請過病理切片、院內癌登的同事，歡迎把流程補進 Notion。題目、方法還沒定時先問主治醫師；樣本數可以先用<a href="#tools">工具</a>估。</p></div>`}
+/* ===== 投稿流程：期刊選擇、Submission、Revision ===== */
+const SUBMIT_STAGES=[
+ ['🎯 期刊選擇',[
+  ['先定目標','要專科加分：Urological Science 或 JCR 前 34% 的期刊（細節看<a href="#us">投 Urological Science</a>）。要升等：看自己醫院的規定。題目普通、資料量少時，直接投 Urological Science 最省時間。'],
+  ['怎麼找','把摘要貼到 JANE；看自己引用最多的期刊、類似研究最近發在哪裡；問指導主治。'],
+  ['一定要查','有沒有被 SCIE 收錄（Master Journal List）、JCR 排名（JCR）、是不是掠奪性期刊（Think. Check. Submit.）、收不收這種文章類型（很多期刊不收病例報告）、字數和圖表上限、要不要付刊登費（open access 費用可能很高）。'],
+  ['排順序','先列 2–3 本：先投最想上的，被拒就照審稿意見改完改投下一本。每換一本都要重排格式、換 checklist 和作者聲明。'],
+  ['不能做','同時投兩本（一稿多投）；同一份資料拆成好幾篇內容重疊的文章。']],
+`請幫我選投稿期刊。以下是我的摘要和需求：
+1. 推薦 5 本適合的泌尿科或相關期刊，依「錄取機會」由高到低排。
+2. 每本寫：是否收這種文章類型、字數與圖表上限、是否要刊登費、審稿大約多久。
+3. 影響係數和 JCR 排名你可能記錯，請標【請自己到 JCR 查證】。
+4. 最後建議投稿順序和理由。
+
+文章類型：【原著／病例報告／病例系列／Letter】
+需求：【例如 要專科加分（JCR 前 34% 或 Urological Science）、不想付刊登費】
+摘要（去識別）：【貼上】`],
+ ['📤 Submission 投稿',[
+  ['先讀投稿須知','期刊網站的 Guide for Authors（Instructions for Authors）：文章類型、字數、摘要格式、參考文獻格式、圖的格式和解析度、要附哪些表單。照它排版，編輯初審才不會退回。'],
+  ['要準備的檔案','title page（作者、機構、通訊作者、ORCID、致謝、經費、利益衝突）；正文（雙盲審查的期刊要拿掉作者和醫院名稱）；圖檔分開上傳；表格用可編輯格式；報告指引 checklist（填頁碼）；cover letter；病例報告要病人同意書；IRB 編號寫在 Methods。'],
+  ['作者','所有作者都看過最終版、同意投稿，順序先定好；每人準備 ORCID 和機構全名。參考文獻用 EndNote 或 Zotero 管理，換期刊時一鍵換格式。'],
+  ['投稿系統步驟','建帳號 → 選文章類型 → 填題目、摘要、關鍵字 → 加入作者 → 上傳檔案 → 推薦審稿人（有些期刊要，不要推薦合作過或同單位的人）→ 填聲明（利益衝突、經費、倫理、AI 使用、資料可得性）→ 看一次系統產生的 PDF → 送出。'],
+  ['送出之後','狀態會從 With Editor、Under Review 到 Decision。直接拒稿（desk reject）通常很快；送外審常要一到數個月。超過期刊公告的時間很久，可以禮貌寫信問編輯部。']],
+`請依這本期刊的投稿須知，幫我準備投稿文件：
+1. 列出這本期刊要的所有檔案和表單，做成檢查清單。
+2. 檢查我的稿件哪裡不符合須知（字數、摘要格式、參考文獻格式、圖表數），逐條列出。
+3. 寫 cover letter：研究重點、為什麼適合這本期刊、沒有一稿多投、所有作者同意投稿、IRB 編號留【待補】。
+4. 寫利益衝突、經費、AI 使用聲明的草稿。
+不要編造數據或文獻。
+
+期刊投稿須知：【貼上或摘重點】
+稿件（去識別）：【貼上】`],
+ ['🔁 Revision 修稿',[
+  ['看懂決定','Accept、Minor revision、Major revision、Reject（有些寫 reject and resubmit）。Major revision 不等於會被拒，認真改通常會上；被拒就照意見改完改投下一本。'],
+  ['先做的事','截止日記到<a href="#papers">論文進度</a>，階段改成「修稿」；時間不夠可以在截止前寫信申請延期。把意見逐條編號，分成「要補分析」「要改文字」「不同意」三類，要補分析的先約統計。'],
+  ['回覆信怎麼寫','開頭感謝編輯和審稿人。每條照 Reviewer 1、Comment 1、Response 的順序：先謝謝，再說明怎麼改，寫出頁碼行號，並貼上改後的句子。'],
+  ['不同意時','語氣客氣，用文獻或資料說明理由；做不到的分析就說明原因，並寫進 limitations。每一條都要回，不能跳過。'],
+  ['重送什麼','回覆信、標記修改處的稿件（有些期刊要 track changes，有些要標顏色）、乾淨版稿件、更新的圖表和 checklist 頁碼。要在原稿件編號下按 submit revision，不是重新投稿。'],
+  ['接受之後','校稿（proof）通常要在幾天內回覆，只改錯字和數字；簽版權或授權、付刊登費（如果有）。拿到 DOI 後把論文進度改成「接受」或「發表」，專科加分的佐證看<a href="study.html#bonus">讀書網站加分頁</a>。']],
+`以下是審稿意見和我的稿件，請幫我寫修稿回覆：
+1. 把每條意見編號，分成「要補分析」「要改文字」「不同意」三類，列成表。
+2. 每條寫回覆草稿：先感謝，再說明怎麼改，修改處標【頁碼／行號】，附上改後的句子。
+3. 我不同意的意見，幫我寫有禮貌、有根據的回覆，需要的文獻寫【待補文獻】，不要自己編。
+4. 需要補的分析，列出要做什麼和建議方法。
+5. 寫給編輯的回覆信開頭和結尾。
+
+審稿意見：【貼上】
+稿件（去識別）：【貼上】`]];
+function submitCard(){return `<div class="card" id="submit"><h2>📮 投稿流程：期刊選擇、Submission、Revision</h2>
+ <p class="muted">一般期刊的投稿流程。投 Urological Science 的細節看<a href="#us">🎯 投 Urological Science</a>。</p>
+ ${SUBMIT_STAGES.map(([t,rows],i)=>`<details class="sec"><summary>${t}</summary><table class="doclist">${rows.map(([a,b])=>`<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join('')}</table>
+  <div class="row"><button class="btn small" data-act="scopy" data-i="${i}">📋 複製這一步的 AI 提示詞</button></div></details>`).join('')}</div>`}
 /* ===== 寫作 ===== */
 const GUIDES=[['隨機分派試驗','CONSORT'],['觀察性研究（世代、病例對照、橫斷面）','STROBE'],['病例報告','CARE'],['手術病例系列','PROCESS'],['手術病例報告','SCARE'],['品質改善','SQUIRE 2.0'],['系統性回顧、統合分析','PRISMA 2020'],['診斷準確性','STARD'],['預測模型（含 AI）','TRIPOD+AI'],['醫療影像 AI','CLAIM'],['成本效益分析','CHEERS'],['質性研究','SRQR／COREQ'],['試驗計畫書','SPIRIT']];
 function write(){return `<div class="card"><h2>✍️ 寫一篇論文的順序</h2><ol class="steps">
@@ -474,10 +526,11 @@ function write(){return `<div class="card"><h2>✍️ 寫一篇論文的順序</
   <li><b>先做圖表</b>：Table 1（病人特徵）、主要結果的表或圖先定，文字繞著圖表寫。</li>
   <li><b>Methods → Results → Discussion → Introduction → Abstract → Title</b>：Methods 最好寫，Abstract 最後寫才不會前後不一。</li>
   <li><b>Discussion 四段</b>：主要發現、和文獻比較、限制、結論與臨床意義。</li>
-  <li><b>投稿前</b>：選期刊、照投稿須知排版、作者貢獻（CRediT）、利益衝突、IRB 編號、AI 使用聲明、cover letter。</li>
+  <li><b>投稿前</b>：選期刊、照投稿須知排版、作者貢獻（CRediT）、利益衝突、IRB 編號、AI 使用聲明、cover letter。步驟見下面的<a href="#submit">投稿流程</a>。</li>
   <li><b>回覆審稿</b>：逐條回覆、感謝、說明改了哪裡（頁碼行號），不同意要有根據。</li></ol>
  <p class="muted">每一步都可以交給 AI 先做，看下面的分類教學和 AI 輔助示範。</p></div>
  ${typesCard()}
+ ${submitCard()}
  ${aiDemo()}
  <div class="card"><h2>📏 報告指引怎麼選</h2><table class="doclist"><tr><th>研究設計</th><th>指引</th></tr>${GUIDES.map(([a,b])=>`<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</table>
  <div class="row"><a class="btn ghost small" href="https://www.equator-network.org/" target="_blank" rel="noopener">EQUATOR Network（所有指引和 checklist）</a></div></div>
@@ -698,8 +751,8 @@ function render(){head();
 const rsCache=v=>{const m=AUTH.me();if(m&&v)LS.set('cache',{e:m.email,v})};
 function useR(v){R=v;if(R.stages)STAGES.splice(0,STAGES.length,...R.stages);if(R.types)TYPES.splice(0,TYPES.length,...R.types)}
 async function load(){err='';try{useR(await api('rs.load'));rsCache(R)}catch(e){err=e.message;if(R&&R._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render()}
-function route(){const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)?h:h==='gen'||h==='ptms'?'irb':h==='types'||h==='res'?'write':'home';form=null;fMsg='';render();
- if(h==='gen'||h==='ptms'||h==='types'||h==='res')setTimeout(()=>{const e=$('#'+h);e&&e.scrollIntoView()},50);
+function route(){const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)?h:h==='gen'||h==='ptms'?'irb':h==='types'||h==='res'||h==='submit'?'write':'home';form=null;fMsg='';render();
+ if(h==='gen'||h==='ptms'||h==='types'||h==='res'||h==='submit')setTimeout(()=>{const e=$('#'+h);e&&e.scrollIntoView()},50);
  if(tab==='notion'&&AUTH.signedIn()&&!DOC[docId]&&!docBusy)loadDoc(docId)}
 
 document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-act],[data-new],[data-ed],[data-pf],[data-gdoc],[data-cm],[data-doc]');if(!t)return;
@@ -724,6 +777,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  else if(a==='cfgsave'){const c={tpl:$('#c-tpl').value.trim(),irbSite:$('#c-irbSite').value.trim(),note:$('#c-note').value.trim()};cfgOpen=true;
   try{R.cfg=await api('rs.cfg',{cfg:c});rsCache(R);toast('設定已儲存');render()}catch(x){toast('沒有存成功：'+x.message)}}
  else if(a==='gcopy'){const w=GEN_F.map(([k])=>phi(G[k])).find(Boolean);if(w){toast('研究資訊裡有'+w+'，請拿掉再複製');render();return}const ok=await copyText(genPrompt());toast(ok?'已複製，貼到你的 AI 就可以':'複製失敗，請手動選取')}
+ else if(a==='scopy'){const ok=await copyText(SUBMIT_STAGES[+t.dataset.i][2]);toast(ok?'已複製，貼到你的 AI，把【】換成你的內容':'複製失敗，請手動選取')}
  else if(a==='tcopy'){const ok=await copyText(PAPER_TYPES[+t.dataset.i][2]);toast(ok?'已複製，貼到你的 AI，把【】換成你的內容':'複製失敗，請手動選取')}
  else if(a==='pcopy'){const ok=await copyText(AI_STEPS[+t.dataset.i][2]);toast(ok?'已複製，貼到你的 AI，把【】換成你的內容':'複製失敗，請手動選取')}
  else if(a==='gskill'){const bl=new Blob([genSkill()],{type:'text/markdown'}),u=URL.createObjectURL(bl),l=document.createElement('a');l.href=u;l.download='SKILL.md';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
