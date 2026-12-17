@@ -137,8 +137,8 @@ const TOURS={
   {s:'.tabs',t:'分頁',d:'背題、刷題、模考、錯題、重點、進度。'}],
  'research.html':[
   {t:'👋 這是研究論文',d:'IRB 申請、論文進度、院內資料集目錄、寫作教學。IRB、寫作、工具不用登入；進度和資料集要登入。'},
-  {s:'.tabs',t:'分頁',d:'論文進度、資料集、構想與截止日、成果、IRB、寫作、投 Urological Science、工具、科內 Notion 教學。'},
-  {s:'a[href="#us"]',t:'🎯 投 Urological Science',d:'為什麼先投 Urological Science、投稿系統步驟、編輯初審常被退回的地方。'},
+  {s:'.tabs',t:'分頁',d:'論文進度、資料集、構想與截止日、成果、IRB、寫論文・投 US、工具、科內 Notion 教學。'},
+  {s:'a[href="#write"]',t:'✍️ 寫論文・投 US',d:'6 個步驟，每步複製提示詞給 AI，從定題目、統計、寫稿到投 Urological Science 和回覆審稿。'},
   {s:'[data-act=edit]',t:'✏️ 編輯',d:'要新增或修改論文、資料集，先按這裡打開編輯。'},
   {s:'a[href="#irb"]',t:'📝 IRB',d:'送審文件清單和 IRB 草稿產生器：填研究資訊，複製提示詞給 AI 起草計畫書。'}]};
 const ENDSTEP={s:'#tourBtn',t:'❓ 隨時再看一次',d:'忘記怎麼用，按右下角的問號就會再跑一次導覽。'};

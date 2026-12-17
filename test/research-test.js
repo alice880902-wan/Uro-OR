@@ -105,7 +105,7 @@ function page(opt) {
   };
   w.window = w;
   vm.createContext(w);
-  vm.runInContext(main + '\nthis.__={render,load,route,loadDoc,phi,calc,genPrompt,genSkill,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},R:()=>R};', w, { filename: 'research.html' });
+  vm.runInContext(main + '\nthis.__={render,load,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},R:()=>R};', w, { filename: 'research.html' });
   return { w, els, sent, X: w.__, main: () => els.main.innerHTML, tabs: () => els.tabs.innerHTML };
 }
 const tick = () => new Promise(r => setImmediate(r));
@@ -114,15 +114,15 @@ const tick = () => new Promise(r => setImmediate(r));
   t('沒登入：IRB、寫作、工具看得到；資料分頁要登入', () => {
     const P = page({ hash: '#papers' });
     assert.ok(/論文進度、資料集目錄要先登入/.test(P.main()));
-    for (const k of ['irb', 'write', 'us', 'tools']) { P.X.setTab(k); P.X.render(); assert.ok(!/要先登入/.test(P.main()), k); }
+    for (const k of ['irb', 'write', 'tools']) { P.X.setTab(k); P.X.render(); assert.ok(!/要先登入/.test(P.main()), k); }
     P.X.setTab('irb'); P.X.render();
     assert.ok(/IRB 草稿產生器/.test(P.main()) && /計畫主持人聲明書/.test(P.main()) && /chimei\.org\.tw/.test(P.main()));
     assert.ok(/範例檔/.test(P.main()));
-    P.X.setTab('us'); P.X.render();
-    assert.ok(/Urological Science/.test(P.main()) && !/拍照/.test(P.main()) && /study\.html#bonus/.test(P.main()) && /Paperpal/.test(P.main()));
-    assert.ok(/#us/.test(P.tabs()));
     P.X.setTab('write'); P.X.render();
-    assert.ok(/TriNetX/.test(P.main()) && /統計研究室/.test(P.main()) && /#us/.test(P.main()));
+    assert.ok(/Urological Science/.test(P.main()) && /Paperpal/.test(P.main()) && /TriNetX/.test(P.main()) && /study\.html#bonus/.test(P.main()) && !/拍照/.test(P.main()));
+    assert.strictEqual((P.main().match(/data-act="pcopy"/g) || []).length, 6);
+    assert.ok(!/#us"/.test(P.tabs()));
+    for (const [, , p] of P.X.AI_STEPS) assert.ok(/【/.test(p) && !P.X.phi(p), p.slice(0, 30));
     P.X.setTab('notion'); P.X.render();
     assert.ok(/shengmin\.notion\.site\/208297bd59bd801fa470f96a86fc1da3/.test(P.main()));
     assert.ok(/科務入口/.test(P.tabs()));
