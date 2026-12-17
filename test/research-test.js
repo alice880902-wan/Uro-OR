@@ -133,7 +133,7 @@ const tick = () => new Promise(r => setImmediate(r));
     for (const [, , p] of P.X.PAPER_TYPES) assert.ok(/【/.test(p) && !P.X.phi(p), p.slice(0, 30));
     assert.ok(/院內研究資源/.test(P.main()) && /病理切片/.test(P.main()) && /癌症登記/.test(P.main()) && /健保資料庫/.test(P.main()) && /衛生福利資料科學中心/.test(P.main()));
     for (const u of ['sub.chimei.org.tw/54000/index.php/download/27-d06', 'sub.chimei.org.tw/54000/index.php/nbct/nbct03', 'sub.chimei.org.tw/54020/index.php/download/10-download', 'sub.chimei.org.tw/54020/index.php/download/17-trinetx']) assert.ok(P.main().includes('href="https://' + u + '"'), u);
-    assert.ok(/檢體暨資訊提領表/.test(P.main()) && /專案規格書/.test(P.main()) && /院內研究計畫補助/.test(P.main()) && !/docs\.google\.com\/forms|forms\.gle|分機/.test(P.main()));
+    assert.ok(/檢體暨資訊提領表/.test(P.main()) && /專案規格書/.test(P.main()) && /院內研究計畫補助/.test(P.main()) && /TriNetX 帳號申請表單/.test(P.main()) && (P.main().match(/docs\.google\.com\/forms/g) || []).length === 1 && !/forms\.gle|分機/.test(P.main()));
     for (const [, , p, ex] of P.X.AI_STEPS) assert.ok(/【/.test(p) && !P.X.phi(p) && !P.X.phi(ex) && /範例/.test(ex), p.slice(0, 30));
     P.X.setTab('notion'); P.X.render();
     assert.ok(/shengmin\.notion\.site\/208297bd59bd801fa470f96a86fc1da3/.test(P.main()));
