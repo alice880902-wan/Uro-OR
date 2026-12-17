@@ -257,6 +257,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
  {v:'2026.12.17-13',d:'2026-12-17',t:'院內小工具頁就能產生已登入的 A+ 交班書籤',s:['院內小工具','A+ 交班小幫手'],i:['「⚡ 臨時在別台電腦用」新增「⚡ 產生已登入的書籤」：登入科務入口（有交班單權限）後按一下，拖到書籤列就能用，12 小時有效；不用再打開黃部長交班單的選單','公用電腦用完在 A+ 面板按「登出」，書籤立刻失效']},
+ {v:'2026.12.17-12',d:'2026-12-17',t:'筆記控制台新增三個按鈕，不用再進 Apps Script 編輯器',s:['科務入口','課程筆記'],i:['「📝 筆記」的管理員控制台新增「🧹 清除模型額度紀錄」（AI 模型被記成用完或找不到時）、「🩺 檢查設定與授權」（列出金鑰、資料夾、Notion 設定與缺少的授權）、「🗑 清除卡住的進度」（某個檔案一直卡住時，放棄做到一半的進度、下次從頭做，按下去會再確認一次）']},
  {v:'2026.12.17-11',d:'2026-12-17',t:'Google 網址版的專科讀書打得開了',s:['專科讀書','外科讀書'],i:['醫院電腦用的 Google 網址版（script.google.com …?page=study）原本一直停在「載入中」：讀書網站另外用到的程式檔沒有一起帶進去，現在都會嵌進頁面']},
  {v:'2026.12.17-10',d:'2026-12-17',t:'新增使用教學：第一次打開會一步一步介紹按鈕',s:['所有網站','科務入口'],i:['每個網站第一次打開時，會一步一步標出重要按鈕並說明用途（可按「略過」）','右下角「❓」隨時可以再看一次導覽','科務入口新增「📖 教學」分頁：每個網站做什麼、最常用的三件事、常見問題，每張卡都能直接「▶ 看導覽」']},
  {v:'2026.12.17-9',d:'2026-12-17',t:'院內小工具頁加上「📝 A+ 病歷」書籤，頁面變簡潔',s:['院內小工具','交班'],i:['院內小工具頁新增「📝 A+ 病歷」：拖到書籤列，在 A+巡房大聯盟用 A+ 寫 Progress note／Discharge note，分段一鍵複製（和交班單選單的書籤一樣）','頁面重新整理：最上面四張卡片直接跳到各工具，每個工具只留一句說明、按鈕和三個步驟，細節收進「▸」展開','交班單「❓ 使用說明」也補上 A+ 病歷書籤']},
@@ -627,6 +628,8 @@ function notesPage(){const wrap=h=>`<div id="nt-root" data-k="${window.AUTH?(AUT
   <div class="row"><button class="btn" data-nt="act" data-a="process_now">🚀 立即處理新檔</button><button class="btn" data-nt="act" data-a="reconcile_latest">🎯 統整最近上課日</button>
    <input type="date" id="nt-rdate" value="${today}"><button class="btn" data-nt="act" data-a="reconcile_date">統整這一天</button>
    <button class="btn" data-nt="act" data-a="reset_pause">🔓 解除自動暫停</button><button class="btn" data-nt="act" data-a="update_now">⬇️ 立即更新程式</button><button class="btn" data-nt="act" data-a="check_notion">🔍 檢查 Notion 設定</button></div>
+  <div class="row" style="margin-top:6px"><button class="btn" data-nt="act" data-a="reset_models">🧹 清除模型額度紀錄</button><button class="btn" data-nt="act" data-a="check_setup">🩺 檢查設定與授權</button><button class="btn" data-nt="act" data-a="clear_job">🗑 清除卡住的進度</button></div>
+  <p class="note" style="margin-top:4px">🧹 某個 AI 模型被記成「用完」或「找不到」、你確定已經能用時按。🗑 某個檔案一直卡住時按：解除暫停並放棄那個檔案做到一半的進度，檔案留在待整理，下次從頭做。</p>
   <p id="nt-amsg" class="note" style="margin-top:8px;white-space:pre-wrap"></p></section>
  <section class="card" style="margin-top:14px"><h2>📂 筆記分類 <small>課程類型 → 放到 Notion 哪裡（管理員）</small><button class="btn s" data-nt="rt" style="margin-left:auto">✏️ 編輯</button></h2>
   <p class="note">之後有新的例行會議（例如南區月會）：直接在科內 Notion 首頁「教學相關事務」底下新增一個頁面（或資料庫）就會自動變成一類；也可以在這裡手動新增（名稱、關鍵字、Notion 連結）。上傳時的「課程類型」選單和 AI 自動判斷會跟著更新。</p><div id="nt-rt"></div></section>
@@ -766,7 +769,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
  if(k==='ball'){document.querySelectorAll('#nt-br input[data-fresh="1"]').forEach(c=>{if(!c.checked&&ntPick.length<30){c.checked=true;ntPick.push({id:c.dataset.id,name:c.dataset.n})}});ntPickedRender();return}
  if(k==='unpick'){ntPick.splice(+b.dataset.i,1);ntPickedRender();const br=$('#nt-br');if(br&&br.style.display!=='none')ntBrowse(br.dataset.f);return}
  if(k==='up')return ntSubmit();if(k==='st'){$('#nt-st').innerHTML='<span class="note">讀取中…</span>';return ntStatus()}
- if(k==='act'){const a=b.dataset.a,m=$('#nt-amsg');if(a==='reset_pause'&&!confirm('確定已排除問題、要解除自動暫停？'))return;
+ if(k==='act'){const a=b.dataset.a,m=$('#nt-amsg');if(a==='reset_pause'&&!confirm('確定已排除問題、要解除自動暫停？'))return;if(a==='clear_job'&&!confirm('確定要清除卡住的進度？做到一半的檔案會放棄目前進度，下次從頭重做（會再用一次 AI 額度）。'))return;
   b.disabled=true;m.textContent='⏳ 執行中…（可能要 1～3 分鐘）';
   try{m.textContent='✅ '+(await ntApi('action',{action:a,date:($('#nt-rdate')||{}).value}))}catch(x){m.textContent='❌ '+x.message}finally{b.disabled=false;ntStatus()}}});
 
