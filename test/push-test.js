@@ -74,6 +74,12 @@ const er = items => [['er/list', JSON.stringify({ items, hosp: {} })]];
 fetched.length = 0;
 ctx.pushHook_(er([{ id: 'e1', s: '王醫師', p: 'TURP 病人甲' }, { id: 'e2' }])); assert.strictEqual(fetched.length, 0, '第一次只記下、不推');
 ctx.pushHook_(er([{ id: 'e1' }, { id: 'e2' }])); assert.strictEqual(fetched.length, 0, '沒有新項目不推');
+// 急診刀通知目前關閉（PUSH_TOPICS['er/list'].off）：新項目只記下、不推
+assert.strictEqual(vm.runInContext("PUSH_TOPICS['er/list'].off", ctx), true, '急診刀通知目前關閉');
+ctx.pushHook_(er([{ id: 'e1' }, { id: 'e2' }, { id: 'e0', s: '王醫師' }])); assert.strictEqual(fetched.length, 0, '急診刀關閉時不推');
+assert(JSON.parse(props.PUSH_SEEN_ER).includes('e0'), '關閉時仍記下已看過的項目');
+vm.runInContext("PUSH_TOPICS['er/list'].off = false", ctx);   // 下面測打開時的行為
+ctx.pushHook_(er([{ id: 'e1' }, { id: 'e2' }, { id: 'e0' }])); assert.strictEqual(fetched.length, 0, '打開後不會把關閉期間的舊項目推出去');
 ctx.pushHook_(er([{ id: 'e1' }, { id: 'e2' }, { id: 'e3', s: '王醫師', p: 'PCNL 病人乙', bed: '12A' }]));
 assert.strictEqual(fetched.length, 2, '新急診刀推給 2 個訂閱');
 const m = ctx.pushMsg_(id); assert.strictEqual(m.t, '🚑 新增 1 台急診刀'); assert.strictEqual(m.u, 'index.html');
@@ -90,7 +96,7 @@ setCodes(r => r.url === EP2 ? 410 : 201); fetched.length = 0;
 ctx.pushHook_(er([{ id: 'e1' }, { id: 'e5' }])); assert.strictEqual(fetched.length, 2);
 assert.deepStrictEqual(JSON.parse(data['push/subs']).items.map(x => x.ep), [EP], '410 的訂閱移除');
 assert.strictEqual(ctx.pushApi_({ action: 'push.unsub', ep: EP }), true); assert.strictEqual(JSON.parse(data['push/subs']).items.length, 0, '退訂');
-console.log('✓ 新急診刀／公告才推播、通知不含內容、失效訂閱移除');
+console.log('✓ 急診刀通知預設關閉；打開時新項目才推、公告才推、通知不含內容、失效訂閱移除');
 // --- 5) Code.gs：push/ 是私密鍵、路由存在
 const code = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
 const pk = eval(code.match(/const PRIVATE_KEY=(\/.*?\/);/)[1]);

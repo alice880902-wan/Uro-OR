@@ -307,7 +307,7 @@ function myDay(){const id=APREF().me;if(!id)return '';const p=P().find(x=>x.id==
 function mePage(){if(!window.AUTH)return '<section class="card"><p>登入元件載入失敗，請重新整理。</p></section>';
  if(!AUTH.on())return '<section class="card"><h2>👤 我的帳號</h2><p class="note">登入功能尚未啟用。</p></section>';
  const m=AUTH.me(),pf=APREF();
- if(!m)return `<section class="card" style="text-align:center"><h2 style="justify-content:center">👤 我的帳號</h2><p>用 Google 帳號登入後，可以：</p><ul style="text-align:left;max-width:420px;margin:0 auto 10px"><li>查看黃部長交班、癌症討論會（限交班單有共用的帳號）</li><li>記住「我是誰」，首頁直接顯示你今晚的值班、行事曆自動選好你</li><li>設定外觀、入口打開時的分頁、調度板預設模式，換手機也一樣</li><li>有新的急診刀、科務公告時，手機跳通知給你</li></ul><button class="btn p" data-alogin>🔑 用 Google 帳號登入</button></section>`;
+ if(!m)return `<section class="card" style="text-align:center"><h2 style="justify-content:center">👤 我的帳號</h2><p>用 Google 帳號登入後，可以：</p><ul style="text-align:left;max-width:420px;margin:0 auto 10px"><li>查看黃部長交班、癌症討論會（限交班單有共用的帳號）</li><li>記住「我是誰」，首頁直接顯示你今晚的值班、行事曆自動選好你</li><li>設定外觀、入口打開時的分頁、調度板預設模式，換手機也一樣</li><li>有新的科務公告時，手機跳通知給你</li></ul><button class="btn p" data-alogin>🔑 用 Google 帳號登入</button></section>`;
  const sel=(k,opts,v)=>`<select data-ch="pref" data-k="${k}">${opts.map(([a,b])=>`<option value="${a}" ${String(v||'')===a?'selected':''}>${b}</option>`).join('')}</select>`;
  const ppl=P().filter(p=>p.on!==false).sort((a,b)=>'VSFRNP'.indexOf(a.role)-'VSFRNP'.indexOf(b.role)||String(a.n).localeCompare(String(b.n)));
  return `<section class="card"><div class="row" style="gap:14px;align-items:center">${m.pic?`<img src="${esc(m.pic)}" alt="" width="56" height="56" referrerpolicy="no-referrer" style="border-radius:50%">`:'<span style="font-size:40px">👤</span>'}
@@ -326,7 +326,7 @@ function mePage(){if(!window.AUTH)return '<section class="card"><p>登入元件�
  <section class="card" style="margin-top:14px"><h2>在主畫面 App 登入 <small>iPhone 主畫面 App 若跳不出 Google 登入</small></h2>
   <p class="note">按下面產生 8 碼登入碼（10 分鐘內有效、只能用一次），在 App 的登入視窗選「用登入碼」輸入即可。</p>
   <div class="row"><button class="btn" data-act="mecode">產生登入碼</button>${meCode?`<b class="t" style="font-size:24px;letter-spacing:3px">${esc(meCode)}</b>`:''}</div></section>${pushPanel()}${m.admin?reqPanel()+bkPanel():''}`}
-/* 🔔 手機通知（Push.gs、sw.js）：新增急診刀、科務公告時推播到這台裝置。通知只有一般文字（例如「新增 1 台急診刀」），沒有病人資料。
+/* 🔔 手機通知（Push.gs、sw.js）：科務公告時推播到這台裝置（急診刀通知先關閉，見 Push.gs）。通知只有一般文字（例如「科務入口有 1 則新公告」），沒有病人資料。
    每台裝置各自開關；訂閱存在伺服器 push/subs（私密鍵，網頁讀不到）。iPhone 要先「加入主畫面」再從主畫面打開才收得到（iOS 16.4 以上）。 */
 let PU={st:'',msg:'',busy:0};
 const pushOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window&&window.OR_HOST!=='gas'&&/^https:/.test(location.protocol);
@@ -341,8 +341,8 @@ function pushPanel(){const nm=window.Notification&&Notification.permission;
   :nm==='denied'?'<p class="note">這台裝置之前選了「封鎖」通知。請到瀏覽器（或手機設定）的網站設定，把這個網站的通知改成「允許」，再回來按開啟。</p>'
   :PU.st==='on'?`<p><span class="chip g">✓ 這台裝置已開啟</span></p><div class="row"><button class="btn" data-act="pushtest" ${PU.busy?'disabled':''}>送一則測試</button><button class="btn" data-act="pushoff" ${PU.busy?'disabled':''}>關閉通知</button></div>`
   :`<div class="row"><button class="btn p" data-act="pushon" ${PU.busy||PU.st==='…'?'disabled':''}>🔔 開啟這台裝置的通知</button></div>`;
- return `<section class="card" style="margin-top:14px"><h2>🔔 手機通知 <small>有新的急診刀、科務公告時通知你</small></h2>${body}
-  <p class="note">通知只寫「新增 1 台急診刀」這類一般文字，不含病人資料；點通知會打開調度板或科務入口。每台手機、電腦要各自開。${PU.msg?'<br><b>'+esc(PU.msg)+'</b>':''}</p></section>`}
+ return `<section class="card" style="margin-top:14px"><h2>🔔 手機通知 <small>有新的科務公告時通知你</small></h2>${body}
+  <p class="note">通知只寫「科務入口有 1 則新公告」這類一般文字，不含病人資料，也不放公告內容；點通知會打開科務入口。每台手機、電腦要各自開。${PU.msg?'<br><b>'+esc(PU.msg)+'</b>':''}</p></section>`}
 const u8b64=s=>{const b=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((s.length+3)%4));return Uint8Array.from(b,c=>c.charCodeAt(0))};
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-act=pushon],[data-act=pushoff],[data-act=pushtest]');if(!b)return;e.stopPropagation();const k=b.dataset.act;PU.busy=1;PU.msg='';render();
  try{if(k==='pushon'){if(await Notification.requestPermission()!=='granted')throw new Error('沒有允許通知');
@@ -411,7 +411,7 @@ function guidePage(){
   <dt>會不會不小心改壞？</dt><dd>只是看的話，不用按任何按鈕，不會改到資料。要改東西才需要按「✏️ 編輯」或「✏️ 排刀模式」。網站資料每天自動備份。</dd>
   <dt>手機上分頁在哪？</dt><dd>在畫面最下面，可以左右滑。</dd>
   <dt>看不到交班、癌症討論會？</dt><dd>先用 Google 帳號登入；登入後還是看不到，按「📨 申請存取權」，管理者會收到通知。</dd>
-  <dt>有新急診刀時想收到通知？</dt><dd>登入後到 <a href="#me">👤 我的帳號</a> 按「🔔 開啟這台裝置的通知」，再按「送一則測試」確認。iPhone 要先加到主畫面、從主畫面打開才能開（iOS 16.4 以上）。通知不含病人資料。</dd>
+  <dt>有新公告時想收到通知？</dt><dd>登入後到 <a href="#me">👤 我的帳號</a> 按「🔔 開啟這台裝置的通知」，再按「送一則測試」確認。iPhone 要先加到主畫面、從主畫面打開才能開（iOS 16.4 以上）。通知不含病人資料；急診刀通知目前沒有開。</dd>
   <dt>畫面不是最新的？</dt><dd>右上角會顯示「已同步」或「更新中…」；手機往下拉重新整理就好。</dd>
   <dt>有問題、想要新功能？</dt><dd>寫在 <a href="#fb">💬 回饋・更新</a>，也看得到每次更新了什麼。</dd>
  </dl></div></section>`}
