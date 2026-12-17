@@ -146,6 +146,9 @@ assert.throws(() => ctx.hdMove({ tab: tCur.getId(), t: 0, r: 1, key: '別人' },
   ctx.hdShowHelp(); assert.ok(shown.includes('使用說明') && shown.includes('🛏 入院') && shown.includes('🟨 A+ 建議'), '使用說明對話框');
   assert.ok(/'❓ 使用說明', 'hdShowHelp'/.test(SRC) && /id="help"/.test(SRC), '選單與側邊欄都有使用說明');
   ctx.hdShowEpr(); assert.ok(shown.includes('📋 匯出病歷') && shown.includes('href="javascript:') && shown.includes('新病人交班單'), '對話框');
+  new Function(decodeURIComponent(ctx.hdNoteHref_().slice(11)));
+  assert.ok(ctx.hdNoteHref_().includes('note-bookmarklet.js') && /'📝 A\+ 病歷書籤（Progress \/ Discharge note）', 'hdShowNote'/.test(SRC) && /id="notebm"/.test(SRC) && /call\('hdShowNote'/.test(SRC), 'A+ 病歷書籤選單與按鈕');
+  ctx.hdShowNote(); assert.ok(shown.includes('📝 A+ 病歷') && shown.includes('Progress note') && shown.includes('Discharge note'), 'A+ 病歷對話框');
   ctx.DocumentApp = oldDA; ctx.HtmlService = oldHS;   // 後面的測試還要用原本的假文件
 }
 /* ---- 側邊欄 HTML 可以產生 ---- */

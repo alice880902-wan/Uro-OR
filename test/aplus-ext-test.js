@@ -295,5 +295,20 @@ assert.ok(ldr.includes('連不到程式來源'), 'loader 中文提示解碼正�
   assert.strictEqual(buf.readUInt16LE(e + 10), 2);
   assert.strictEqual(buf.readUInt32LE(buf.readUInt32LE(e + 16)), 0x02014b50, '中央目錄位置正確');
   assert.ok(buf.includes(Buffer.from('aplus-ext/安裝說明.md')), 'UTF-8 檔名');
+  // 病歷寫作：Progress note 與 Discharge note prompt 與段落解析
+  assert.ok(H.NOTE_PROMPTS.progress.includes('SOAP') && H.NOTE_PROMPTS.discharge.includes('Final diagnosis'));
+  const pn = H.parseNote('progress', '**S**\nNo fever.\n**O:**\nChest: clear\nI/O: +100, Urine 1500\nWBC 8500; Hb 12.1\nA:\nPost-op day 1\n【P】\nKeep antibiotics');
+  assert.deepStrictEqual(pn.map(x => [x.key, x.text]), [
+    ['S', 'No fever.'],
+    ['O', 'Chest: clear\nI/O: +100, Urine 1500\nWBC 8500; Hb 12.1'],
+    ['A', 'Post-op day 1'],
+    ['P', 'Keep antibiotics']
+  ]);
+  const dn = H.parseNote('discharge', '**1. Final diagnosis**\n- Right ureteral stone\n**2. Discharge condition**\n- Surgical wound: clean\n- Catheters: None\n**3. Admission course**\nAfter admission, URSL was done. Under relatively stable condition, the patient was discharged with OPD follow-up.');
+  assert.deepStrictEqual(dn.map(x => [x.key, x.text]), [
+    ['dx', '- Right ureteral stone'],
+    ['cond', '- Surgical wound: clean\n- Catheters: None'],
+    ['course', 'After admission, URSL was done. Under relatively stable condition, the patient was discharged with OPD follow-up.']
+  ]);
   console.log('aplus-ext 測試通過');
 })().catch(e => { console.error(e); process.exit(1); });
