@@ -164,6 +164,34 @@ async function loadShared(){if(shBusy)return;shBusy=true;
     mc:(((v['meeting/cal']||{}).items)||[]).filter(x=>x&&x.d&&x.title),
     subs:(((v['meeting/plan']||{}).subs)||[]).filter(x=>x&&!x.del&&(x.title||x.who))};render()}}
  catch(e){}finally{shBusy=false}}
+/* PubMed 自動匯入（NCBI E-utilities，瀏覽器直接查，一天查一次，結果記在本機 rs:pm）：
+   ① 我的論文在「投稿／修稿／接受」、發表資訊還沒有 PMID：用篇名查 PubMed，篇名完全相同就自動改成「發表」並填期刊、年份、PMID、DOI。
+   ② 本科近 3 年在 PubMed 的論文（作者單位含 Chi Mei 和 urolog*）還不在目錄裡的，列在「論文進度」上方，一鍵加入（階段＝發表）。 */
+const EU='https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
+let PM=LS.get('pm')||{day:'',found:[]},pmBusy=false;
+const tnorm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+async function pmIds(term,n){const r=await fetch(EU+'esearch.fcgi?db=pubmed&retmode=json&retmax='+(n||20)+'&term='+encodeURIComponent(term));const j=await r.json();return((j.esearchresult||{}).idlist)||[]}
+async function pmSum(ids){if(!ids.length)return[];const r=await fetch(EU+'esummary.fcgi?db=pubmed&retmode=json&id='+ids.join(','));const R0=(await r.json()).result||{};
+ return ids.map(i=>R0[i]).filter(Boolean).map(x=>({pmid:String(x.uid),title:String(x.title||'').replace(/<[^>]+>/g,'').replace(/\.\s*$/,''),journal:String(x.source||x.fulljournalname||''),year:String(x.pubdate||'').slice(0,4),
+  doi:String(((x.articleids||[]).find(a=>a.idtype==='doi')||{}).value||''),first:String(((x.authors||[])[0]||{}).name||''),n:(x.authors||[]).length}))}
+const pmCite=p=>`${p.journal} ${p.year}. PMID: ${p.pmid}${p.doi?' doi:'+p.doi:''}`.trim();
+const pmTerm=()=>`Chi Mei[ad] AND urolog*[ad] AND ${new Date().getFullYear()-2}:3000[dp]`;
+const pmKnown=p=>L('papers').some(x=>tnorm(x.title)===tnorm(p.title)||(x.cite||'').includes(p.pmid));
+const pmNew=()=>(PM.found||[]).filter(p=>!pmKnown(p)&&!(PM.skip||[]).includes(p.pmid));
+async function pmAuto(force){const day=new Date().toISOString().slice(0,10);if(pmBusy||!R||!R.papers||(!force&&PM.day===day))return;pmBusy=true;
+ try{const todo=L('papers').filter(x=>mine(x)&&['投稿','修稿','接受'].includes(x.st)&&tnorm(x.title).length>=10&&!/PMID/i.test(x.cite||'')).slice(0,8),up=[];
+  for(const x of todo){try{const s0=await pmSum(await pmIds(`"${String(x.title).replace(/["\[\]]/g,' ')}"[Title]`,3)),h=s0.find(p=>tnorm(p.title)===tnorm(x.title));
+    if(h)up.push(Object.assign({},x,{st:'發表',journal:x.journal||h.journal,cite:pmCite(h)}))}catch(e){}}
+  if(up.length){const v=await api('rs.save',{kind:'papers',items:up});R.papers=v.list;rsCache(R);toast(`PubMed 已收錄 ${up.length} 篇，自動改成「發表」`)}
+  let found=PM.found||[];try{found=await pmSum(await pmIds(pmTerm(),40))}catch(e){}
+  PM={day,found,skip:PM.skip||[]};LS.set('pm',PM)}catch(e){}
+ pmBusy=false;render()}
+function pmCard(){const N=pmNew();if(!N.length)return'';
+ return `<div class="card"><h3>🔎 PubMed 上本科的論文，還沒在目錄裡（${N.length}）</h3><p class="muted">作者單位有奇美和泌尿科、近 3 年的論文。是本科的就按「加入」，會記成「發表」；負責人請再自己補。</p>
+ ${N.slice(0,10).map(p=>`<div class="row" style="align-items:baseline;gap:8px;margin:4px 0"><span style="flex:1"><b>${esc(p.title)}</b> <span class="muted">${esc(p.first)}${p.n>1?' 等':''} · ${esc(p.journal)} ${esc(p.year)} · <a href="https://pubmed.ncbi.nlm.nih.gov/${esc(p.pmid)}/" target="_blank" rel="noopener">PubMed</a></span></span>
+  <button class="btn small" data-act="pmadd" data-id="${esc(p.pmid)}">加入</button><button class="btn ghost small" data-act="pmskip" data-id="${esc(p.pmid)}">不是本科</button></div>`).join('')}
+ ${N.length>1?`<div class="row"><button class="btn ghost small" data-act="pmall">全部加入（${Math.min(N.length,10)} 篇）</button></div>`:''}</div>`}
+const pmItem=p=>({id:newId(),title:p.title.slice(0,200),st:'發表',journal:p.journal.slice(0,120),cite:pmCite(p).slice(0,300)});
 const pName=p=>p.full||p.n;
 const pplList=()=>`<datalist id="rppl">${SH.people.map(p=>`<option value="${esc(pName(p))}">`).join('')}</datalist><datalist id="rvs">${SH.people.filter(p=>p.role==='VS').map(p=>`<option value="${esc(pName(p))}">`).join('')}</datalist>`;
 const LIST_F={who:'rppl',vs:'rvs'};
@@ -242,7 +270,7 @@ function paperItem(x){const ds=x.data&&L('data').find(d=>d.id===x.data);
 function papers(){let P=L('papers').slice();
  const F={act:['進行中',act],mine:['我的',mine],done:['已接受／發表',x=>DONE.includes(x.st)],hold:['暫停',x=>x.st==='暫停'],all:['全部',()=>true]};
  const du=x=>x.due||'9';P=P.filter(F[pf]?F[pf][1]:act).sort((a,b)=>du(a)<du(b)?-1:du(a)>du(b)?1:STAGES.indexOf(b.st)-STAGES.indexOf(a.st));
- return `${form&&form.kind==='papers'?formCard():''}<div class="card"><div class="filters">${Object.keys(F).map(k=>`<button class="chip ${pf===k?'on':''}" data-pf="${k}">${F[k][0]}</button>`).join('')}<span style="flex:1"></span>${addBtn('papers')}</div>
+ return `${form&&form.kind==='papers'?formCard():''}${pmCard()}<div class="card"><div class="filters">${Object.keys(F).map(k=>`<button class="chip ${pf===k?'on':''}" data-pf="${k}">${F[k][0]}</button>`).join('')}<span style="flex:1"></span>${addBtn('papers')}</div>
  ${P.length?P.map(paperItem).join(''):'<p class="muted">這裡還沒有論文。'+(edit?'按「＋ 新增論文」登錄你正在做的題目。':'')+'</p>'}
  <div class="row">${editHint()}</div></div>
  <p class="muted">只登錄題目、階段、期限和 IRB 編號，方便大家知道誰在做什麼、不要撞題。不要寫病人資料。</p>`}
@@ -757,7 +785,7 @@ function render(){head();
    Apps Script 每次要 1–3 秒；換帳號就不用別人的，登出時清掉。 */
 const rsCache=v=>{const m=AUTH.me();if(m&&v)LS.set('cache',{e:m.email,v})};
 function useR(v){R=v;if(R.stages)STAGES.splice(0,STAGES.length,...R.stages);if(R.types)TYPES.splice(0,TYPES.length,...R.types)}
-async function load(){err='';loadShared();try{useR(await api('rs.load'));rsCache(R)}catch(e){err=e.message;if(R&&R._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render()}
+async function load(){err='';loadShared();try{useR(await api('rs.load'));rsCache(R);pmAuto()}catch(e){err=e.message;if(R&&R._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render()}
 function route(){const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)?h:h==='gen'||h==='ptms'?'irb':h==='types'||h==='res'||h==='submit'?'write':'home';form=null;fMsg='';render();
  if(h==='gen'||h==='ptms'||h==='types'||h==='res'||h==='submit')setTimeout(()=>{const e=$('#'+h);e&&e.scrollIntoView()},50);
  if(tab==='notion'&&AUTH.signedIn()&&!DOC[docId]&&!docBusy)loadDoc(docId)}
@@ -789,6 +817,8 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  else if(a==='pcopy'){const ok=await copyText(AI_STEPS[+t.dataset.i][2]);toast(ok?'已複製，貼到你的 AI，把【】換成你的內容':'複製失敗，請手動選取')}
  else if(a==='gskill'){const bl=new Blob([genSkill()],{type:'text/markdown'}),u=URL.createObjectURL(bl),l=document.createElement('a');l.href=u;l.download='SKILL.md';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
  else if(a==='gclear'){if(!confirm('清空草稿產生器填的內容？'))return;G={};LS.set('gen',G);render()}
+ else if(a==='pmadd'||a==='pmall'){const L0=a==='pmall'?pmNew().slice(0,10):pmNew().filter(p=>p.pmid===t.dataset.id);if(L0.length)save('papers',L0.map(pmItem))}
+ else if(a==='pmskip'){PM.skip=(PM.skip||[]).concat(t.dataset.id).slice(-200);LS.set('pm',PM);render()}
  else if(a==='docre')loadDoc(docId,false);
  else if(a==='docfresh'){e.preventDefault();loadDoc(docId,true)}
 });
