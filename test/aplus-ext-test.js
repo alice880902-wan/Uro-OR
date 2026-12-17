@@ -73,6 +73,8 @@ assert.strictEqual(H.tidy(3, '12/3 F: 1200->900(300)'), 'F 1200->900');
 assert.strictEqual(H.tidy(3, 'Foley：800->600'), 'Foley 800->600');
 assert.strictEqual(H.tidy(3, '12/3 c: 300->150(40)'), 'c 300->150(40)', 'CWV 保留最近一班');
 assert.strictEqual(H.tidy(3, 'p(R): 550->200(50)'), 'p(R) 550->200(50)', 'Pigtail 保留最近一班');
+assert.strictEqual(H.tidy(3, 'P(L) 400->350(80)'), 'P(L) 400->350(80)', 'PCN 保留最近一班');
+assert.ok(/Foley 以外的管路一定在最後加\(最近一班的量\)/.test(H.question('', [], new Date(), false)), '輸出規定：Foley 以外都寫最近一班');
 assert.strictEqual(H.tidy(3, 'P(L) 400->350'), 'P(L) 400->350');
 assert.strictEqual(H.tidy(3, '12/3 拔F'), '拔F');
 assert.strictEqual(H.tidy(4, '12/3 Cefuroxime D3'), 'Cefuroxime D3');
