@@ -43,6 +43,29 @@ function calc(st){
  var r2=function(x){return Math.round(x*100)/100};
  for(var s2 in secs){secs[s2].raw=r2(secs[s2].raw);secs[s2].capped=r2(secs[s2].capped)}
  return{secs:secs,rows:rows,raw:r2(raw),total:r2(total)}}
-var api={SEC:SEC,defaults:defaults,calc:calc,itemPts:itemPts};
+// 會議名稱＋錄取結果 → 加分表的哪一類、哪一種（AUA／EAU 國際、TUA 與國內學會、其它國際），之後要自己確認
+function meetSec(conf,st){var c=String(conf||''),oral=/口頭|oral|podium/i.test(String(st||''));
+ if(/(^|[^a-z])AUA(?![a-z])|American Urological/i.test(c))return{sec:'intl',mode:oral?0:1};
+ if(/(^|[^a-z])EAU(?![a-z])|European Association of Urology/i.test(c))return{sec:'intl',mode:oral?3:2};
+ if(/TUA|台灣|臺灣|中華民國|泌尿科醫學會|半年會/.test(c)&&!/International|World|Asia|國際/i.test(c))return{sec:'local',mode:oral?0:1};
+ return{sec:'other',mode:oral?0:1}}
+// 從研究論文（已接受／發表）與科會投稿狀況（已錄取）挑出自己的，轉成加分項目；已經在表上的不重複帶
+// o={papers,subs,names,email,items}；回傳 {papers:[{title,journal,cite}], meets:[加分項目]}
+function fromShared(o){o=o||{};
+ var names=(o.names||[]).map(function(x){return String(x||'').trim()}).filter(Boolean),em=String(o.email||'').trim().toLowerCase();
+ var isMe=function(s){s=String(s||'').trim();return !!s&&names.some(function(n){return s===n||(n.length>=2&&s.indexOf(n)>=0)})};
+ var key=function(t){return String(t||'').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g,'')};
+ var seen={};(o.items||[]).forEach(function(it){var k=key(it.title);if(k)seen[(it.sec==='journal'?'j':'m')+k]=1});
+ var papers=[],meets=[];
+ (o.papers||[]).forEach(function(p){if(!p||p.del||!/^(接受|發表)$/.test(p.st||''))return;
+  if(!(isMe(p.who)||(!p.who&&em&&String(p.by||'').toLowerCase()===em)))return;
+  var k=key(p.title);if(!k||seen['j'+k])return;seen['j'+k]=1;
+  papers.push({title:String(p.title||''),journal:String(p.journal||''),cite:String(p.cite||'')})});
+ (o.subs||[]).forEach(function(x){if(!x||x.del||!/^接受/.test(x.st||'')||!isMe(x.who))return;
+  var k=key(x.title);if(!k||seen['m'+k])return;seen['m'+k]=1;
+  var m=meetSec(x.conf,x.st),y=String(x.conf||'').match(/(20\d\d)/);
+  meets.push({sec:m.sec,mode:m.mode,title:String(x.title||''),meet:String(x.conf||''),year:y?y[1]:'',place:'',src:'科會投稿狀況'})});
+ return{papers:papers,meets:meets}}
+var api={SEC:SEC,defaults:defaults,calc:calc,itemPts:itemPts,meetSec:meetSec,fromShared:fromShared};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.BONUS=api;
 })(typeof window!=='undefined'?window:this);
