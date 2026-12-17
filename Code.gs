@@ -717,8 +717,9 @@ function doGet(e){const p=(e&&e.parameter)||{};
   // 科務入口「🔄 立即更新 Apps Script」（Updater.gs）：狀態公開；更新要登入核可帳號
   if(p.action==='ghStatus')return run(()=>ghStatus_());
   if(p.action==='ghUpdate'){const em=sessEmail_(p.sess);if(authOn()&&!approved_(em))return deny();return run(()=>ghWebUpdate_(em))}
-  if(p.action==='meetingScan')return run(meetingScan);
-  if(p.action==='meetingCal')return run(meetingCal);
+  // 掃描 Drive 會議資料、AI 更新每月行事曆：要登入且在交班單名單上（會用到 Drive 和 AI 額度）
+  if(p.action==='meetingScan'){if(!canPHI_(p.sess))return deny();return run(meetingScan)}
+  if(p.action==='meetingCal'){if(!canPHI_(p.sess))return deny();return run(meetingCal)}
   if(p.action==='confRefresh'){if(authOn()&&!sessEmail_(p.sess))return deny();return run(()=>{if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');const log=confRefresh_(true);return{log,cal:meetingCalRead()}})}
   if(p.action==='cancerStatus')return run(cancerStatus);
   if(p.action==='gcal')return run(()=>gcalApi_(p));

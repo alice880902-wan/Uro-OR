@@ -442,7 +442,7 @@ const syncPing=k=>{try{BC&&BC.postMessage({k,t:Date.now()})}catch(e){}};
 if(BC)BC.onmessage=()=>{if(!saving&&!evForm)load()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!saving&&!evForm&&Date.now()-lastLoad>20000)load()});
 async function scan(){$('#sync').textContent='讀取 Drive 中…（最多 5 分鐘）';
- try{const r=await fetch(q_('action=meetingScan'));const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');S.md=j.value;render()}catch(e){$('#sync').textContent='讀不到 Drive：'+String(e.message||e).slice(0,60)}}
+ try{const r=await fetch(q_('action=meetingScan'));const j=await r.json();if(!j.ok)throw new Error(j.err==='auth'?'請先登入（右上角），而且帳號要有交班單權限':j.err||'fail');S.md=j.value;render()}catch(e){$('#sync').textContent='讀不到 Drive：'+String(e.message||e).slice(0,60)}}
 const nid=()=>'m'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const findEv=id=>{const all=mItems();return allEvents(all).find(e=>e.id===id)};
 
