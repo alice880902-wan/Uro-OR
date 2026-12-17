@@ -1238,4 +1238,27 @@ t('一鍵出題：指引庫出題寫成「待審」不出題、去重、擋病�
   assert.throws(() => N.api('me', 'qgen', { topic: '外傷' }), /還沒有知識庫或必背/);
 });
 
+t('筆記考點卡的填空卡進單字卡；一鍵出題可指定章節（只用那章的知識庫、寫上章號、每次避開已有題目）', () => {
+  const E = makeEnv(); E.studySetup();
+  const blank = () => Array(20).fill('');
+  const row = (id, type, ch, q, ans, status, owner) => { const r = blank(); r[0] = id; r[1] = type; r[2] = ch; r[5] = q; r[7] = ans; r[10] = 'Campbell-Walsh-Wein Urology'; r[12] = status; r[19] = owner || ''; return r; };
+  E.sheets['題目'].data.push(row('ch15-a', 'cloze', 15, 'Coudé 是法文的 ___', 'Elbow', '啟用'), row('ch15-b', 'cloze', 15, '暫停的 ___', 'x', '暫停'),
+    row('ch15-c', 'cloze', 15, '個人的 ___', 'y', '啟用', 'r3@example.com'));
+  const cd = E.api('me', 'cardCands', {}).list;
+  const z = cd.filter(x => x.kind === '填空');
+  assert.deepStrictEqual(z.map(x => [x.id, x.front, x.back]), [['zch15-a', 'Coudé 是法文的 ___', 'Elbow']], '只收公用、啟用的填空；答案不轉大寫');
+  assert.ok(!E.studyQs_(E.studySS_(), 'r3@example.com').filter(E.studyUsable_).some(q => q.type === 'cloze'), '填空不進選擇題練習');
+  let mat = null, prompt = '';
+  E.studyKb_ = (chMap, o) => { mat = o; return [{ text: '第 15 章：導尿管（假資料）', src: '知識庫 Ch 15', ch: 15 }]; };
+  E.aiCall_ = parts => { prompt = parts[0].text; return { items: [{ question: '假章節題？', options: ['甲', '乙', '丙', '丁', '戊'], answer: 'A', explanation: '因為甲', source: 'Campbell Ch 15' }] }; };
+  E.sheets['題目'].data.push(row('ch15-m', 'mcq', 15, '已經有的第 15 章題？', 'A', '啟用'));
+  const r = E.api('me', 'qgen', { ch: 15, n: 1 });
+  assert.strictEqual(r.added, 1);
+  assert.strictEqual(mat.ch, 15, '只取那一章的知識庫');
+  assert.ok(prompt.includes('Ch 15') && prompt.includes('已經有的第 15 章題？'), '題目要避開同章已有的');
+  const g = E.sheets['題目'].data.find(x => x[5] === '假章節題？');
+  assert.deepStrictEqual([g[2], g[12]], [15, '待審'], '寫上章號、先待審');
+  assert.throws(() => E.api('me', 'qgen', { ch: 999 }), /找不到第 999 章/);
+});
+
 console.log(`\n全部通過（${n} 項）`);

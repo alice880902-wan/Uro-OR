@@ -765,15 +765,21 @@ function writeNotes_(job, ctxs, sp) {
       Logger.log(`${label} 考點卡…`);
       try {
         const q = bookQuiz_(job, s);
-        if (q.blocks.length) appendAll_(s, ctxs, [nb_('divider', {})].concat(jsonBlocksToNotion_(q.blocks)));
-        const csv = saveAnkiCsv_(s, q.cloze);
-        Logger.log(`考點卡：必背 ${q.counts[0]} 項、單選 ${q.counts[1]} 題、填空 ${q.counts[2]} 張${csv ? `，Anki 匯出 Anki/${csv}` : ''}`);
+        let st = '';
         try {
-          const st = saveStudyRows_(s, q.raw);
+          st = saveStudyRows_(s, q.raw);
           if (st) Logger.log(`題庫試算表：${st}`);
         } catch (e) {
           Logger.log('寫入題庫試算表失敗，略過：' + e.message);
         }
+        // BOOK_QUIZ_TO_NOTION: false＝Notion 只放筆記：題目已經進題庫試算表的話，頁面最後只放一行連到專科讀書網站；沒進題庫才照舊寫在 Notion
+        if (q.blocks.length) {
+          const link = CONFIG.BOOK_QUIZ_TO_NOTION !== true && st ? studyLinkBlocks_(q.counts) : null;
+          appendAll_(s, ctxs, [nb_('divider', {})].concat(link || jsonBlocksToNotion_(q.blocks)));
+          if (CONFIG.BOOK_QUIZ_TO_NOTION !== true && !st) Logger.log('題庫試算表沒設定（notes 專案的 STUDY_SHEET_ID）或寫入失敗：考點卡照舊寫在 Notion。');
+        }
+        const csv = saveAnkiCsv_(s, q.cloze);
+        Logger.log(`考點卡：必背 ${q.counts[0]} 項、單選 ${q.counts[1]} 題、填空 ${q.counts[2]} 張${csv ? `，Anki 匯出 Anki/${csv}` : ''}`);
       } catch (e) {
         if (e.kind === 'quota' || e.kind === 'system') throw e;
         Logger.log('考點卡失敗，略過這一步：' + e);

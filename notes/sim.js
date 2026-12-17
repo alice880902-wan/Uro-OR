@@ -907,6 +907,8 @@ function checkQuizMode(out) {
   const m11 = q.find(r => r[0].startsWith('ch11-') && r[1] === 'mcq');
   assert.ok(m11 && m11[7] === 'B' && JSON.parse(m11[6]).length === 5 && m11[10] === 'Campbell-Walsh-Wein Urology', '選擇題：答案、5 個選項、來源');
   assert.ok(sheets['必背'].length >= 3 && sheets['必背'][0][0] === '章號', '必背表寫入「必背」分頁');
+  const j11 = JSON.stringify(children.c11);
+  assert.ok(txt('c11').includes('考點卡（在專科讀書網站）') && j11.includes('study.html#cards') && !txt('c11').includes('看答案'), '有題庫試算表：Notion 只放連到讀書網站的一行，不放題目');
   console.log(`✓ ${opt.name}：題庫 ${q.length - 1} 題、必背 ${sheets['必背'].length - 1} 項`);
 }
 
