@@ -548,7 +548,7 @@ const BK='study:bonus';
 let BS=(()=>{try{const j=JSON.parse(localStorage.getItem(BK));if(j&&j.pts&&j.items&&j.pts.cite!==undefined)return j}catch(e){}return BONUS.defaults()})();
 const bSave=()=>{try{localStorage.setItem(BK,JSON.stringify(BS))}catch(e){}};
 const BTK='study:bonus:tpl',BCDN='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/';
-let bDocBusy=false,bRefBusy=false,bRefMsg='';
+let bDocBusy=false,bRefBusy=false,bRefMsg='',bImpBusy=false,bImpMsg='';
 const bExamYear=()=>+String((typeof D!=='undefined'&&D&&D.exam&&D.exam.date)||new Date().getFullYear()).slice(0,4);
 function refBox(){return `<div class="card" style="padding:10px"><b>🔍 貼上論文自動帶入</b> <span class="muted">PubMed／期刊網址、DOI、PMID 或篇名，一行一篇（可一次貼多篇）</span>
   <textarea id="bref" rows="3" style="width:100%;margin-top:6px" placeholder="https://pubmed.ncbi.nlm.nih.gov/12345678/&#10;10.1016/j.eururo.2025.01.001"></textarea>
@@ -565,12 +565,33 @@ function refInfo(it,r){const S=BONUS.SEC,a=Math.max(1,Math.floor(+it.authors||1)
  return `<div class="muted" style="margin-top:6px;font-size:13px">${it.dup?'重複送審：不計分':`算法：${esc(S.journal.kinds[it.kind])} × ${esc(S.journal.grpNames[g])} ${base} 分${c?` ＋ 引用 ${Math.round(c*100)/100}`:''}${a>1?` ÷ ${a} 位共同作者`:''} ＝ <b>${r.pts} 分</b>`}
   ${f?`<br>${esc((f.authors||[]).slice(0,3).join(', '))}${(f.n||0)>3?' …':''}（${f.n||0} 位作者）· ${esc(f.year||'')}${f.link?` · <a href="${esc(f.link)}" target="_blank" rel="noopener">原文</a>`:''}`:''}
   ${w.map(x=>'<br>'+esc(x)).join('')}</div>`}
+const refItem=o=>({sec:'journal',kind:o.kind==null?0:o.kind,cat:o.cat,authors:1,title:o.title,jname:o.journal,jcrOk:o.kind===0,
+ info:{authors:o.authors.slice(0,30),n:o.authors.length,year:o.year,link:o.link,pmid:o.pmid,doi:o.doi,types:o.types}});
+const hasRef=o=>BS.items.some(x=>x.info&&((o.pmid&&x.info.pmid===o.pmid)||(o.doi&&x.info.doi===o.doi)));
+/* 從研究論文（接受／發表、負責人是自己）與科會投稿狀況（已錄取、報告醫師是自己）帶入，不用再打一次。
+   研究論文要登入（Research.gs rs.load）；科會投稿狀況是公開鍵 meeting/plan，名冊 common/people 用來認「我是誰」。 */
+async function bonusImport(){bImpBusy=true;bImpMsg='';render();
+ const m=(AUTH.me&&AUTH.me())||{},names=[BS.name,m.name],why=[];let papers=[],subs=[];
+ try{const r=await fetch(SYNC_URL+'?keys='+encodeURIComponent('common/people,meeting/plan'));const j=await r.json();
+  if(!j||!j.ok)throw new Error('fail');const v=j.value||{},pid=(AUTH.prefs&&AUTH.prefs().me)||'';
+  const p=(((v['common/people']||{}).people)||[]).find(x=>x&&pid&&x.id===pid);if(p)names.push(p.full,p.n);
+  subs=((v['meeting/plan']||{}).subs)||[]}catch(e){why.push('科會投稿狀況讀不到')}
+ if(AUTH.signedIn&&AUTH.signedIn()){try{papers=((await api('rs.load'))||{}).papers||[]}catch(e){why.push(/denied/.test(e.message)?'研究論文沒有開放給你':'研究論文讀不到')}}
+ else why.push('登入後才帶得到研究論文');
+ const F=BONUS.fromShared({papers,subs,names,email:m.email,items:BS.items});let np=0;
+ for(const p of F.papers){let o=null;
+  if(/10\.\d{4,}\/|pmid|pubmed|^\s*\d{7,8}\s*$/i.test(p.cite)){try{o=await BONUSDOC.lookup(p.cite)}catch(e){}}
+  if(o&&hasRef(o))continue;
+  BS.items.push(Object.assign(o?refItem(o):{sec:'journal',kind:0,cat:0,authors:1,title:p.title,jname:p.journal},{src:'研究論文'}));np++}
+ F.meets.forEach(x=>BS.items.push(x));
+ bSave();bImpBusy=false;
+ bImpMsg=(np||F.meets.length?`帶入 ${np} 篇論文、${F.meets.length} 場會議報告，類別、JCR 與作者順序請逐筆確認`:'沒有新的可以帶：研究論文要「接受／發表」且負責人是你，科會投稿要「接受」且報告醫師是你')+(why.length?'（'+why.join('、')+'）':'');
+ render()}
 async function bonusRef(){const lines=($('#bref').value||'').split(/\n+/).map(x=>x.trim()).filter(Boolean).slice(0,20);if(!lines.length)return;
  bRefBusy=true;bRefMsg='';render();let ok=0;const bad=[];
  for(const l of lines){try{const o=await BONUSDOC.lookup(l);
-   if(BS.items.some(x=>x.info&&((o.pmid&&x.info.pmid===o.pmid)||(o.doi&&x.info.doi===o.doi)))){bad.push('已經有了：'+o.title.slice(0,30));continue}
-   BS.items.push({sec:'journal',kind:o.kind==null?0:o.kind,cat:o.cat,authors:1,title:o.title,jname:o.journal,jcrOk:o.kind===0,
-    info:{authors:o.authors.slice(0,30),n:o.authors.length,year:o.year,link:o.link,pmid:o.pmid,doi:o.doi,types:o.types}});ok++}
+   if(hasRef(o)){bad.push('已經有了：'+o.title.slice(0,30));continue}
+   BS.items.push(refItem(o));ok++}
   catch(e){bad.push(l.slice(0,40)+'：'+e.message)}}
  bSave();bRefBusy=false;bRefMsg=`加入 ${ok} 篇`+(bad.length?`；${bad.length} 筆沒加：`+bad.join('；'):'');render();if(!bad.length&&$('#bref'))$('#bref').value=''}
 const b64u8=b=>{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u};
@@ -588,7 +609,7 @@ function bonusView(){
  const ptsRow=(sec,labels,arr,kind)=>labels.map((l,i)=>`<label class="muted" style="display:inline-block;margin:2px 10px 2px 0">${esc(l)} <input type="number" step="0.01" min="0" style="width:70px" value="${arr[i]}" data-b="pts" data-s="${sec}" data-k="${kind===undefined?'':kind}" data-i="${i}"></label>`).join('');
  const inp=(it,ix,f,ph,w)=>`<input placeholder="${ph}" value="${esc(it[f]||'')}" data-b="f" data-ix="${ix}" data-f="${f}" style="width:${w}">`;
  const rowHtml=(it,ix)=>{const r=R.rows[ix],j=it.sec==='journal',vid=it.sec==='intl'&&(it.mode===0||it.mode===3);
-  return `<div class="card" style="padding:10px"><b>${esc(S[it.sec].name)}</b> <span class="muted">→ ${r.used!==r.pts?r.used+'（原 '+r.pts+'）':r.pts} 分</span>
+  return `<div class="card" style="padding:10px"><b>${esc(S[it.sec].name)}</b> <span class="muted">→ ${r.used!==r.pts?r.used+'（原 '+r.pts+'）':r.pts} 分</span>${it.src?` <span class="muted">· 從${esc(it.src)}帶入，請確認類別</span>`:''}
   <div style="margin:6px 0"><input placeholder="篇名" value="${esc(it.title||'')}" data-b="f" data-ix="${ix}" data-f="title" style="width:100%"></div>
   ${j?`<div style="margin-bottom:4px">${inp(it,ix,'jname','期刊名稱','14em')} ${inp(it,ix,'page','佐證資料頁碼（如 P.1-5）','11em')}</div>
   <div>${sel(S.journal.kinds,it.kind,`data-b="f" data-ix="${ix}" data-f="kind"`)} ${sel(S.journal.cats,it.cat,`data-b="f" data-ix="${ix}" data-f="cat"`)} 共同作者人數 <input type="number" min="1" style="width:56px" value="${it.authors||1}" data-b="f" data-ix="${ix}" data-f="authors"> SCI 引用 Urological Science 篇數 <input type="number" min="0" style="width:56px" value="${it.cites||0}" data-b="f" data-ix="${ix}" data-f="cites">
@@ -615,6 +636,8 @@ function bonusView(){
   <button class="btn" data-b="doc" ${bDocBusy?'disabled':''}>${bDocBusy?'產生中…':'📄 產生附件4（Word）'}</button></div>
   <p class="muted" style="margin:6px 0 0">產生的是官方「論文發表清單及自評分數表」，每一筆自動填進對應表格、算好分項與總分；佐證資料頁碼可在每一筆填。範本：${localStorage.getItem(BTK)?'你上傳的新年度表格 <a href="#" data-b="tplreset">改回 115 年</a>':'115 年附件4'}　<label class="muted" style="cursor:pointer;text-decoration:underline">換成新年度的空白附件4<input type="file" id="btpl" accept=".docx" style="display:none"></label></p></div>
  ${noPts?'<div class="card warn">先到最下面的「各項分數與上限」，照 115 年甄審簡章填入每一類的分數，再開始記錄。</div>':''}
+ <div class="card" style="padding:10px"><b>🔗 從研究論文、科會投稿狀況帶入</b> <span class="muted">研究論文裡「接受／發表」且負責人是你的論文，科會「投稿狀況」裡已錄取、報告醫師是你的會議報告，一次帶進來；已經在表上的不會重複。</span>
+  <div class="row" style="align-items:center;gap:8px;margin-top:6px"><button class="btn" data-b="imp" ${bImpBusy?'disabled':''}>${bImpBusy?'帶入中…':'帶入我的成果'}</button><span class="muted">${esc(bImpMsg)}</span></div></div>
  ${['journal','intl','other','local'].map(secBlock).join('')}
  <details class="card" ${noPts?'open':''}><summary><b>各項分數與上限（照簡章填）</b></summary>
   <p><b>期刊</b>（共同作者加分會除以人數）</p>
@@ -637,6 +660,7 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
  if(d.b==='add'){BS.items.push(d.s==='journal'?{sec:'journal',kind:0,cat:0,authors:1}:{sec:d.s,mode:0});bSave();render()}
  else if(d.b==='del'&&confirm('刪除這一筆？')){BS.items.splice(+d.ix,1);bSave();render()}
  else if(d.b==='ref')bonusRef();
+ else if(d.b==='imp')bonusImport();
  else if(d.b==='doc')bonusDoc();
  else if(d.b==='tplreset'){e.preventDefault();localStorage.removeItem(BTK);render()}});
 document.addEventListener('change',e=>{if(e.target.id!=='btpl'||!e.target.files[0])return;const fr=new FileReader();
