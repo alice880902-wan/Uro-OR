@@ -1271,8 +1271,7 @@
         if (s.excludeSelector) { try { if (tr.closest(s.excludeSelector)) continue; } catch (e) {} }
         const cells = [...tr.children].filter(c => /^T[DH]$/.test(c.tagName));
         if (!cells.length || cells.every(c => c.tagName === 'TH')) continue;
-        const first = cells.map(c => textOf(c)).find(x => x);
-        if (!first || !DATE_RE.test(first)) continue;
+        if (!cells.slice(0, 3).some(c => DATE_RE.test(textOf(c)))) continue;
         seen.add(tr);
         out.push({ el: tr, label: textOf(tr).replace(/\s+/g, ' ').slice(0, 80) });
       }
@@ -1655,10 +1654,10 @@
   // 自動處理奇美 EPR 的「調閱理由」彈窗（選理由後按「查詢」；若設為 manual 則暫停等使用者手動點）
   function findAccessModal() {
     for (const d of allDocs()) {
-      const cands = [...d.querySelectorAll('.modal.in, .modal.show, [role=dialog], .ui-dialog, .swal2-popup, div')].filter(el => {
-        if (!visible(el)) return false;
+      const cands = [...d.querySelectorAll('.modal.in, .modal.show, [role=dialog], .ui-dialog, .swal2-popup, div, form')].filter(el => {
+        if (!visible(el) || el.closest('#' + OVERLAY_ID)) return false;
         const t = textOf(el);
-        return t.includes('調閱理由') && t.includes('查詢') && t.length < 1500;
+        return t.includes('調閱理由') && t.includes('查詢') && el.querySelectorAll('input[type=radio]').length >= 3 && t.length < 2500;
       });
       if (cands.length) return cands[cands.length - 1]; // 最內層的對話框
     }
@@ -1668,6 +1667,7 @@
     const dlg = findAccessModal();
     if (!dlg) return false;
     if (s.accessReason === 'manual') {
+      state.accessDiag = '等待手動選「調閱理由」';
       overlay('⚠ 畫面上出現「調閱理由」視窗：請手動選擇理由並按「查詢」…');
       for (let i = 0; i < 120 && findAccessModal() && !state.stop; i++) await sleep(500);
       await waitIdle(s);
@@ -1692,15 +1692,17 @@
       radio.dispatchEvent(new Event('change', { bubbles: true }));
     }
     if (lbl) clickEl(lbl);
-    await sleep(200);
-    const qBtn = [...dlg.querySelectorAll('button, a, input[type=button], input[type=submit]')].find(b => visible(b) && /^查詢$/.test(textOf(b) || b.value || ''));
+    await sleep(250);
+    const qBtn = [...dlg.querySelectorAll('button, a, input[type=button], input[type=submit], span, div')].find(b => visible(b) && /^查詢$/.test(textOf(b) || b.value || ''));
     if (qBtn) {
       clickEl(qBtn);
       for (let i = 0; i < 20 && findAccessModal() && !state.stop; i++) await sleep(400);
+      state.accessDiag = `調閱理由「${reason}」已按查詢` + (findAccessModal() ? '（視窗仍未關閉）' : '');
       await waitIdle(s);
       await sleep(300);
       return true;
     }
+    state.accessDiag = `調閱理由「${reason}」找不到查詢鈕`;
     return false;
   }
 
@@ -1821,7 +1823,7 @@
       skipped.push({ title: `略過不重要的就診 ${ctx.skipped.length} 筆（仍列在彙總清單，只是沒點進明細）`, reason: lines.join('；') });
     }
     if (ctx.btnSkipped && ctx.btnSkipped.size) skipped.push({ title: '沒反應的明細按鈕不再點', reason: [...ctx.btnSkipped].map(([l, n]) => `「${l}」略過 ${n} 次`).join('、') + '（前面已連續 2 次點了沒反應；批量時前面病人都沒反應過的按鈕，後面病人也不點）' });
-    if (!foundAny && !state.stop) skipped.push({ title: '逐筆明細', reason: '所有年份範圍都找不到就診列：已嘗試點「彙總」分頁（' + (state.sumDiag || '沒有嘗試') + '；' + (state.campusDiag || '院區沒檢查') + '）。請先手動點開「彙總」、看到就診清單後再按開始；若畫面上其實有清單，請在面板按「設定每次就診列」點一筆範例' });
+    if (!foundAny && !state.stop) skipped.push({ title: '逐筆明細', reason: '所有年份範圍都找不到就診列：已嘗試點「彙總」分頁（' + (state.sumDiag || '沒有嘗試') + '；' + (state.campusDiag || '院區沒檢查') + (state.accessDiag ? '；' + state.accessDiag : '') + '）。請先手動點開「彙總」、看到就診清單後再按開始；若畫面上其實有清單，請在面板按「設定每次就診列」點一筆範例' });
     if (state.stop) skipped.push({ title: '（未完成）', reason: '使用者手動停止' });
     // 還原使用者原本選的年份範圍
     if (ysel0 && ranges.length > 1) { try { await setYearRange(s, origIdx); } catch (e) {} }
