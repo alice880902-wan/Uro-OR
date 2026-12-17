@@ -27,7 +27,7 @@ var HOX = (function () {
   const DEFAULT_PROMPT = [
     '你是泌尿外科住院醫師，負責每天更新交班單。只寫新資料：交班單已經寫過、或沒有變化的，一律不寫。',
     '各欄只寫這些：',
-    '- Drain：管路新放；拔除的管路一定要註明（管路(側別) removed，如 F removed、P(R) removed）；今天的引流量，一條管路一行，格式 管路(側別) 昨天->今天，不寫日期、不加冒號。只有 CWV 與 Pigtail 在最後加括號寫最近一個班（白班／小夜／大夜，看哪一班最新）的量，如 c 300->150(40)、p(R) 550->200(50)；Foley、PCN 不加，如 F 1200->900、P(L) 400->350。縮寫 Foley=F、PCN=P、CWV=c、Pigtail=p，雙側一定標 (R)/(L)。',
+    '- Drain：管路新放；拔除的管路一定要註明（管路(側別) removed，如 F removed、P(R) removed）；今天的引流量，一條管路一行，格式 管路(側別) 昨天->今天，不寫日期、不加冒號。除了 Foley 以外的管路（PCN、CWV、Pigtail、JP、Hemovac 等）一定要在最後加括號寫最近一個班（白班／小夜／大夜，看 I/O 紀錄哪一班最新）的量，如 c 300->150(40)、p(R) 550->200(50)、P(L) 400->350(80)；只有 Foley 不加，如 F 1200->900；I/O 紀錄真的沒有分班的量才不加。縮寫 Foley=F、PCN=P、CWV=c、Pigtail=p，雙側一定標 (R)/(L)。',
     '- Treatment：新的手術或處置，包括已排定、還沒做的手術（M/D 術式，接續交班單的時間線，如 12/1 R\'t URS-SM）；治療用抗生素（藥名 D天數，不寫日期，如 Cefuroxime D3）：一般術前預防性抗生素不寫，交班單已經有的抗生素只寫今天的天數（同一行格式，系統會更新原本那行的天數）；特殊藥物寫藥名與劑量、不寫日期（化療藥、Lasix、Prednisolone 等類固醇、Albumin、Heparin 等，如 Lasix 20mg IV Q12H）；新 Hold 或恢復的抗凝血藥（不寫日期，如 Hold Plavix）。' +
       '已經做完的手術要在術式後面加冒號，同一行簡述重要 op finding（看手術紀錄）：TURP、TUEP、ThuLEP 等寫 specimen 幾 g；有放 Foley 寫尺寸與 balloon 打多少（如 Foley 22Fr balloon 30cc）；有 blood loss 寫幾 cc；其他重要發現簡短寫（如腫瘤位置大小、結石大小與是否殘留、穿孔、放 D-J）。如 12/1 TURP: specimen 35g, Foley 22Fr 3-way balloon 30cc, blood loss 100cc。交班單已經有這個手術那一行但沒有 op finding 時，照同樣格式寫整行（系統會把 op finding 接在原本那行後面，不多一行）；已經寫過 op finding 就不寫。',
     '- Exam, lab：交班單最後一筆日期之後的新抽血，一天一行 M/D W Hb Cr K（只寫有做的項目；WBC/Leukocyte=W、Hgb/Hemoglobin=Hb、Creatinine/CREA=Cr、Potassium=K），其他檢驗只寫異常值；培養寫初步或最新結果，有藥物敏感性時加上目前使用抗生素的結果（如 12/1 Urine cx: E. coli, Cefuroxime R）；新的影像或病理報告只寫 impression 重點一行；術前 EKG、CXR 只有異常發現才寫。',
@@ -60,7 +60,7 @@ var HOX = (function () {
     const cur = COLS.slice(1).map((h, i) => '[' + h + ']\n' + (String(c[i + 1] || '').trim() || '(空白)')).join('\n');
     return p + '\n\n' + [
       '今天是 ' + md(today || new Date()) + '。上方是病患的原始資料；下方 <<< >>> 之間是交班單上這位病人目前的內容，用來判斷什麼是新的。',
-      '輸出規定（優先於上面任何輸出格式）：依下列 6 個欄位輸出，每個欄位先單獨一行標題，下一行起每項一行；Drain 與藥物不寫日期（Drain 格式 管路(側別) 昨天->今天，不加冒號，只有 c、p 加(最近一班的量)），其他行首寫 M/D；沒有新資料的欄位寫「無」。不要其他說明，不要代碼區塊。',
+      '輸出規定（優先於上面任何輸出格式）：依下列 6 個欄位輸出，每個欄位先單獨一行標題，下一行起每項一行；Drain 與藥物不寫日期（Drain 格式 管路(側別) 昨天->今天，不加冒號，Foley 以外的管路一定在最後加(最近一班的量)，Foley 不加），其他行首寫 M/D；沒有新資料的欄位寫「無」。不要其他說明，不要代碼區塊。',
       '另外一定要遵守：Present illness 沒有改變寫「無」；一般術前預防性抗生素不寫；交班單已有的抗生素只寫 藥名 D今天天數；特殊藥物（化療藥、Lasix、類固醇等）寫在 Treatment 並寫劑量；手術（含已排定的）寫在 Treatment、不寫在 Plan；做完的手術在同一行冒號後簡述 op finding（specimen 幾 g、Foley 尺寸與 balloon 幾 cc、blood loss 幾 cc、重要發現）；拔除的管路寫 管路 removed；術前 EKG、CXR 正常就不寫；會診（發出與回覆）簡短寫在 Plan。',
       '最後再多 3 個欄位（不寫進交班單，給外掛提醒用）：【Status】一行，住院中寫 住院中 床號 姓名 年齡性別（如 住院中 6001 王小明 70M），已出院寫 已出院 M/D；【Alert】培養菌對目前使用的抗生素有抗藥性（R）、沒有涵蓋或需要調整抗生素時，一項一行（如 Urine cx E. coli 對 Cefazolin R，目前用 Cefazolin），沒有寫「無」；【Pathology】只寫這次住院新的惡性（癌症）病理報告，一份一行 M/D 檢體: 診斷（grade、stage），良性或沒有寫「無」。',
       '【Past history】', '【Present illness】', '【Drain】', '【Treatment】', '【Exam, lab】', '【Plan】', '【Status】', '【Alert】', '【Pathology】',
