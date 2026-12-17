@@ -119,6 +119,8 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.ok(/IRB 草稿產生器/.test(P.main()) && /計畫主持人聲明書/.test(P.main()) && /chimei\.org\.tw/.test(P.main()));
     assert.ok(/範例檔/.test(P.main()));
     assert.ok(/依研究類型：IRB 怎麼送/.test(P.main()) && /免審/.test(P.main()) && /人體生物資料庫收案證明/.test(P.main()) && /href="#types"/.test(P.main()));
+    assert.ok(/PTMS 線上送審：一步步/.test(P.main()) && /儲存案件資訊/.test(P.main()) && /35\. 其他/.test(P.main()) && /兩個月內沒回覆/.test(P.main()) && /href="#ptms"/.test(P.main()));
+    assert.ok(/主持人資格/.test(P.main()) && /教育學分查詢/.test(P.main()) && /輻射防護管理委員會核准函/.test(P.main()) && !/分機|@mail\.chimei/.test(P.main()));
     P.X.setTab('us'); P.X.render();
     assert.ok(/Urological Science/.test(P.main()) && !/拍照/.test(P.main()) && /study\.html#bonus/.test(P.main()) && /Paperpal/.test(P.main()));
     assert.ok(/#us/.test(P.tabs()));
@@ -130,12 +132,15 @@ const tick = () => new Promise(r => setImmediate(r));
     for (const k of ['病例報告', '病例系列', '回溯世代研究', 'TriNetX', 'CARE', 'PROCESS', 'STROBE', 'RECORD']) assert.ok(P.main().includes(k), k);
     for (const [, , p] of P.X.PAPER_TYPES) assert.ok(/【/.test(p) && !P.X.phi(p), p.slice(0, 30));
     assert.ok(/院內研究資源/.test(P.main()) && /病理切片/.test(P.main()) && /癌症登記/.test(P.main()) && /健保資料庫/.test(P.main()) && /衛生福利資料科學中心/.test(P.main()));
+    for (const u of ['sub.chimei.org.tw/54000/index.php/download/27-d06', 'sub.chimei.org.tw/54000/index.php/nbct/nbct03', 'sub.chimei.org.tw/54020/index.php/download/10-download', 'sub.chimei.org.tw/54020/index.php/download/17-trinetx']) assert.ok(P.main().includes('href="https://' + u + '"'), u);
+    assert.ok(/檢體暨資訊提領表/.test(P.main()) && /專案規格書/.test(P.main()) && /院內研究計畫補助/.test(P.main()) && !/docs\.google\.com\/forms|forms\.gle|分機/.test(P.main()));
     for (const [, , p, ex] of P.X.AI_STEPS) assert.ok(/【/.test(p) && !P.X.phi(p) && !P.X.phi(ex) && /範例/.test(ex), p.slice(0, 30));
     P.X.setTab('notion'); P.X.render();
     assert.ok(/shengmin\.notion\.site\/208297bd59bd801fa470f96a86fc1da3/.test(P.main()));
     assert.ok(/科務入口/.test(P.tabs()));
   });
   t('#types、#res 直接開寫作分頁', () => {
+    { const Q = page({ hash: '#ptms' }); assert.ok(/PTMS 線上送審/.test(Q.main()) && /IRB 草稿產生器/.test(Q.main())); }
     for (const h of ['#types', '#res']) { const Q = page({ hash: h }); assert.ok(/依研究類型分類教學/.test(Q.main()) && /院內研究資源/.test(Q.main()), h); }
   });
   const P = page({ hash: '#home', signed: 1, admin: 1 });
