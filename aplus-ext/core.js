@@ -231,6 +231,94 @@ var HOX = (function () {
     return d.getTime();
   }
 
-  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, mrnOf, labelOf, question, parse, merge, suggest, apply, norm, isDup, tidy, dayKey, dayOld, opKey, opOld, status, ymdOf, isBlank, FULL };
+  // 病歷寫作（Progress note／Discharge note）預設 prompt 與回覆解析
+  const NOTE_PROMPTS = {
+    progress: '請根據病人昨天到今天的資料，撰寫一份以英文撰寫，SOAP 格式呈現的 Progress Note（精簡）。請包含每個部分的標題（S、O、A、P），O要寫簡單的physical examination(包含各系統，分行列出)、昨天一整天的(I/O差值、尿量、每個引流管引流量及顏色)，昨天的Lab data(每個值以;分開，WBC、PLT不要用科學記號，請直接換成1000或10000，不用寫單位，不用加上箭頭)。',
+    discharge: [
+      '請依據系統傳入的病人住院資料（病程紀錄、手術紀錄、檢驗檢查及處置歷史），生成一份精準、簡潔且符合臨床規範的「出院病歷摘要（Discharge Summary）」。',
+      '### 指引與限制：',
+      '1. 嚴格基於事實（Zero Hallucination）：僅引用輸入資料中客觀紀錄的事實，嚴禁推測或虛構數值、手術細節與臨床結果。',
+      '2. 全文輸出語言：一律使用標準簡潔的醫學英文（Medical English）撰寫。',
+      '3. 項目格式要求：',
+      '- 項目 1（Final diagnosis）：順著依序以「列點（Bullet points）」呈現，無需分類標籤。',
+      '- 項目 2（Discharge condition）：類似 Physical Examination 格式以「列點（Bullet points）」呈現；必須明確包含 Surgical wound、Urination (self-voiding or Foley) 以及 Catheters（此處「專指手術引流管」，如 CWV 或 JP 的留置/拔除、通暢度 smooth、引流液顏色 serosanguinous 等；若無引流管則填寫 "None"）。',
+      '- 項目 3（Admission course）：',
+      '  * 僅書寫「住院後所做的事」，省略入院前的慢性病史（underlying）及入院前的主訴呈現（presentation）。',
+      '  * 手術部分僅需帶過日期、術式名稱與留置管路即可，除非有重大術中異常事件（major intraoperative complications），否則無須過度描述手術細節（已有 OP note 記錄）。',
+      '  * 以流暢的單一段落撰寫，開頭必須強制以 "After admission..." 起首，結尾必須強制以 "Under relatively stable condition, the patient was discharged with OPD follow-up." 收尾。',
+      '### 輸出格式規範：',
+      '**1. Final diagnosis**',
+      '- [Diagnosis 1: Main surgical pathology / indication, specifying laterality and site]',
+      '- [Diagnosis 2: Comorbidity or associated condition, if applicable]',
+      '- [Diagnosis 3: Additional diagnosis, if applicable]',
+      '',
+      '**2. Discharge condition**',
+      '- General appearance: [e.g., Fair / Alert and oriented, afebrile, stable vital signs]',
+      '- Chest / Heart: [e.g., Clear breathing sounds, regular heart beat]',
+      '- Abdomen: [e.g., Soft, flat, non-tender, no peritoneal signs]',
+      '- Surgical wound: [e.g., Clean, dry, without signs of infection or discharge, stitches intact/removed]',
+      '- Urination: [e.g., Self-voiding smoothly without gross hematuria / Foley catheter retained / Foley catheter removed on (date)]',
+      '- Catheters: [e.g., CWV drain kept smooth with minimal serosanguinous fluid (~20 mL/day) / None]',
+      '- Extremities: [e.g., Freely movable, no pitting edema]',
+      '',
+      '**3. Admission course**',
+      'After admission, [concisely summarize only in-hospital actions: pre-op evaluation or medical stabilization, scheduled procedure performed on (date) without intraoperative event (or state major complication if any), postoperative course, antibiotic/medication management, wound/drain care, and catheter/drain removal]. Foley was removed and the patient could void smoothly. Under relatively stable condition, the patient was discharged with OPD follow-up.'
+    ].join('\n')
+  };
+
+  const NOTE_DEFS = {
+    progress: [
+      { key: 'S', label: 'S (Subjective)', re: /^(?:S(?:\s*\(?\s*Subjective\s*\)?)?|Subjective)$/i },
+      { key: 'O', label: 'O (Objective)', re: /^(?:O(?:\s*\(?\s*Objective\s*\)?)?|Objective)$/i },
+      { key: 'A', label: 'A (Assessment)', re: /^(?:A(?:\s*\(?\s*Assessment\s*\)?)?|Assessment)$/i },
+      { key: 'P', label: 'P (Plan)', re: /^(?:P(?:\s*\(?\s*Plan\s*\)?)?|Plan)$/i }
+    ],
+    discharge: [
+      { key: 'dx', label: '1. Final diagnosis', re: /^(?:1\s*[.、)\]]\s*)?Final\s*diagnos(?:is|es)$/i },
+      { key: 'cond', label: '2. Discharge condition', re: /^(?:2\s*[.、)\]]\s*)?Discharge\s*conditions?$/i },
+      { key: 'course', label: '3. Admission course', re: /^(?:3\s*[.、)\]]\s*)?Admission\s*course$/i }
+    ]
+  };
+
+  // 解析病歷寫作回覆 → [{key, label, text}]
+  function parseNote(kind, text) {
+    const defs = NOTE_DEFS[kind] || NOTE_DEFS.progress;
+    const map = {}; defs.forEach(d => { map[d.key] = []; });
+    let cur = '';
+    String(text || '').replace(/\r/g, '').split('\n').forEach(raw => {
+      if (/^```\w*\s*$/.test(raw.trim())) return;
+      const line = raw.replace(/\s+$/, '');
+      const t = line.trim().replace(/^[#>\s]+/, '');
+      let hit = null, rest = '';
+      // 支援 **標題**、【標題】、[標題]、標題：內容、或單獨一行標題
+      const m1 = t.match(/^(?:【\s*([^】]+?)\s*】|\[\s*([^\]]+?)\s*\]|\*\*\s*([^*]+?)\s*\*\*)\s*[:：]?\s*(.*)$/);
+      if (m1) {
+        const cand = (m1[1] || m1[2] || m1[3] || '').replace(/[:：.]\s*$/, '').trim();
+        hit = defs.find(d => d.re.test(cand));
+        if (hit) rest = m1[4] || '';
+      }
+      if (!hit) {
+        const m2 = t.match(/^([^:：]{1,40}?)\s*[:：]\s*(.*)$/);
+        if (m2) {
+          const cand = m2[1].replace(/^\*\*|\*\*$/g, '').trim();
+          hit = defs.find(d => d.re.test(cand));
+          if (hit) rest = m2[2] || '';
+        }
+      }
+      if (!hit) {
+        const cand = t.replace(/^\*\*|\*\*$/g, '').replace(/[:：.]\s*$/, '').trim();
+        hit = defs.find(d => d.re.test(cand));
+      }
+      if (hit) {
+        cur = hit.key;
+        if (rest && rest.trim()) map[cur].push(rest.trim());
+        return;
+      }
+      if (cur) map[cur].push(line);
+    });
+    return defs.map(d => ({ key: d.key, label: d.label, text: map[d.key].join('\n').trim() }));
+  }
+
+  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, NOTE_PROMPTS, parseNote, mrnOf, labelOf, question, parse, merge, suggest, apply, norm, isDup, tidy, dayKey, dayOld, opKey, opOld, status, ymdOf, isBlank, FULL };
 })();
 if (typeof module !== 'undefined') module.exports = HOX;

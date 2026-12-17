@@ -39,6 +39,7 @@ function onOpen() {
     .addSeparator()
     .addItem('⚡ A+ 交班書籤（不用登入）', 'hdShowBm')
     .addItem('📋 病歷匯出書籤（做新病人交班單）', 'hdShowEpr')
+    .addItem('📝 A+ 病歷書籤（Progress / Discharge note）', 'hdShowNote')
     .addSeparator()
     .addItem('🔄 重新讀取出院名單（剛搬過出院時）', 'hdReloadMenu')
     .addItem('❓ 使用說明', 'hdShowHelp')
@@ -342,6 +343,7 @@ function hdHtml_() {
   '<details class="sec"><summary class="st">🔧 其他工具</summary>' +
   '<button class="btn sr" id="bmk" title="做一個已含登入的書籤，拖到書籤列，在院內 A+巡房大聯盟按一下就能用">⚡ A+ 交班書籤（不用登入）</button>' +
   '<button class="btn sr" id="eprbm" title="病歷系統用的書籤：跑完新病人交班單直接貼進交班單">📋 病歷匯出書籤</button>' +
+  '<button class="btn sr" id="notebm" title="在 A+巡房大聯盟產生 Progress note 與 Discharge note，分段一鍵複製">📝 A+ 病歷書籤</button>' +
   '<button class="btn sr" id="rl" title="剛把病人搬到出院名單時">🔄 重新讀取出院名單</button>' +
   '<button class="btn sr" id="help">❓ 使用說明</button></details>' +
   '<script>' + hdClient_.toString() + ';hdClient_();</script></body></html>';
@@ -471,6 +473,7 @@ function hdClient_() {
     }
     else if (b.id === 'bmk') call('hdShowBm', []);
     else if (b.id === 'eprbm') call('hdShowEpr', []);
+    else if (b.id === 'notebm') call('hdShowNote', []);
     else if (b.id === 'help') call('hdShowHelp', []);
     else if (b.id === 'scan') { $('scanres').innerHTML = '<p class="note">掃描中…</p>'; call('hdScan', [], function (s) {
       $('scanres').innerHTML = (s.ccErr ? '<p class="note err">' + esc(s.ccErr) + '</p>' : '') + '<p class="note">' + esc(s.title) + '：' + s.list.length + ' 人有紀錄</p>' +
@@ -561,3 +564,25 @@ function hdShowEpr() {
     'document.getElementById("cp").onclick=function(){var t=document.getElementById("ta");t.value=a.getAttribute("href");t.style.display="block";t.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}this.textContent=ok?"已複製：書籤列按右鍵「新增網頁」，網址貼上":"請按 Ctrl+C 複製下面的網址"};</script></body></html>';
   DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(html).setWidth(440).setHeight(420), '📋 病歷匯出書籤');
 }
+
+// ═══ 10. 📝 A+ 病歷書籤（Progress / Discharge note）════════════════════════
+// 在 A+巡房大聯盟開出獨立「📝 A+ 病歷」面板：產生 SOAP Progress note 與 Discharge note，分段一鍵複製。不含登入。
+function hdNoteHref_() {
+  const src = '(function(){var S=' + JSON.stringify(HD_HOX_SRC) + ";function next(i){if(i>=S.length){alert('A+ \\u75c5\\u6b77\\u9762\\u677f\\uff1a\\u9023\\u4e0d\\u5230\\u7a0b\\u5f0f\\u4f86\\u6e90\\u3002');return}var x=new XMLHttpRequest();x.open('GET',S[i]+'note-bookmarklet.js?t='+Date.now(),true);x.timeout=10000;x.onload=function(){if(x.status===200&&x.responseText.indexOf('hox-note-root')>0){window.__hoxNoteBase=S[i];try{(0,eval)(x.responseText)}catch(e){alert('A+ \\u75c5\\u6b77\\u9762\\u677f\\uff1a\\u9019\\u500b\\u7db2\\u9801\\u4e0d\\u5141\\u8a31\\u8f09\\u5165\\u5916\\u90e8\\u7a0b\\u5f0f\\u3002')}}else next(i+1)};x.onerror=x.ontimeout=function(){next(i+1)};x.send()}next(0)})();";
+  return 'javascript:' + encodeURIComponent(src);
+}
+function hdShowNote() {
+  const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:13px/1.6 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:6px 10px;color:#1f2937}' +
+    '.bm{display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:10px 16px;font-size:16px;font-weight:700;text-decoration:none;cursor:grab}' +
+    '.note{color:#6b7280;font-size:12px}.btn{border:1px solid #d1d5db;background:#fff;border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}ol{padding-left:18px;margin:6px 0}textarea{width:100%;font-size:11px;display:none}</style></head><body>' +
+    '<p><a class="bm" id="bm" href="' + hdNoteHref_().replace(/"/g, '&quot;') + '">📝 A+ 病歷</a></p>' +
+    '<ol><li>把上面的按鈕<b>拖到 Chrome 書籤列</b>（沒看到書籤列按 Ctrl+Shift+B）。已經拖過就不用再拖，它會自動更新到最新版。</li>' +
+    '<li>到院內 <b>A+巡房大聯盟</b> 打開病人（或在面板輸入病歷號）→ 按這個書籤，會開出獨立的「📝 A+ 病歷」面板（不用登入交班單）。</li>' +
+    '<li>按「<b>📝 Progress note</b>」或「<b>📋 Discharge note</b>」，會自動送給 A+我要問並依欄位切好（例如 S、O、A、P）。</li>' +
+    '<li>點各欄位的「<b>📋 複製</b>」即可直接貼回病歷系統。</li></ol>' +
+    '<p><button class="btn" id="cp">複製書籤網址</button></p><textarea id="ta" rows="3" readonly></textarea>' +
+    '<script>var a=document.getElementById("bm");a.onclick=function(e){e.preventDefault();alert("請把按鈕拖到書籤列，到 A+巡房大聯盟 再按（在這裡按沒有作用）。")};' +
+    'document.getElementById("cp").onclick=function(){var t=document.getElementById("ta");t.value=a.getAttribute("href");t.style.display="block";t.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}this.textContent=ok?"已複製：書籤列按右鍵「新增網頁」，網址貼上":"請按 Ctrl+C 複製下面的網址"};</script></body></html>';
+  DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(html).setWidth(440).setHeight(420), '📝 A+ 病歷書籤');
+}
+
