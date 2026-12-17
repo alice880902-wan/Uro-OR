@@ -64,7 +64,8 @@
     researchArpi: '',      // 單一病人：ARPI 開始日
     researchExport: null,  // 自訂 Excel 輸出的工作表、基本資料欄位與檢驗群組
     over8Years: false,     // 預設只抓 1-7 年；勾選才去撈 8-14 年、15-21 年…的就診紀錄
-    accessReason: ''       // 調閱理由（空白＝研究用自動選「教學研究」、其他自動選「臨床業務」；'manual'＝手動點）
+    accessReason: '',      // 調閱理由（空白＝研究用自動選「教學研究」、其他自動選「臨床業務」；'manual'＝手動點）
+    researchFocus: true    // 癌症精簡模式：只抓泌尿科、手術外科、血液腫瘤科、放腫，略過急診、他科與洗腎血管通路
   };
   const OVERLAY_ID = 'epr-exporter-overlay';
   const state = {
@@ -1327,6 +1328,12 @@
 
   // 這一筆就診要不要略過（比較不重要的長期追蹤等）：回傳符合的關鍵字，空字串＝要抓
   function skipReason(label, s) {
+    if (s.researchFocus) {
+      if (/退號|取消掛號|未報到/.test(label)) return '退號/未報到';
+      if (/血管人工置換裝置|血管裝置物|動靜脈瘻管|洗腎瘻管/.test(label)) return '洗腎血管通路（癌症研究略過）';
+      if (/急診/.test(label)) return '急診（癌症精簡模式略過）';
+      if (!/泌尿|手術外科|血液腫瘤|腫瘤內科|放射腫瘤|放射治療/.test(label)) return '非泌尿／手術／血腫科別';
+    }
     const sv = splitList(s.skipVisits);
     if (!sv.length) return '';
     if (s.skipOnlyOutpatient !== false && !/門診/.test(label)) return '';   // 住院、急診一律完整抓
@@ -1833,7 +1840,7 @@
   // ---------- 研究擷取 ----------
   // 抓取時要完整（不精簡重複、不略過就診、每類就診都點明細），才能每份文件獨立成一列
   function researchSettings(s) {
-    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: false, detailCats: s.detailCats || '住院,急診', allYears: true, yearStopEmpty: false, over8Years: !!s.over8Years, sampleOther: s.sampleOther !== false };   // 門診不點明細按鈕（每筆門診都點會慢很多）
+    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: false, detailCats: s.detailCats || '住院,急診', allYears: true, yearStopEmpty: false, over8Years: !!s.over8Years, researchFocus: s.researchFocus !== false, sampleOther: s.sampleOther !== false };   // 門診不點明細按鈕（每筆門診都點會慢很多）
   }
   // 有輸入 ADT／ARPI 開始日時：比最早那個再早 6 個月以前的門診不點進去（診斷期的切片、影像通常在這之內）
   function researchFrom(anchors) {
@@ -1841,7 +1848,7 @@
     return ds.length ? EPR_RESEARCH.shift(ds[0], -6, 'm') : '';
   }
   function researchOf(out, no, anchors, s) {
-    return EPR_RESEARCH.buildRows(out.sections, { no, anchors, meds: state.meds, rules: s.researchRules || EPR_RESEARCH.DEFAULT_RULES, diffOpd: s.researchDiff !== false });
+    return EPR_RESEARCH.buildRows(out.sections, { no, anchors, meds: state.meds, rules: s.researchRules || EPR_RESEARCH.DEFAULT_RULES, diffOpd: s.researchDiff !== false, dropEmpty: s.researchFocus !== false });
   }
   function researchDownload(rows, summaries, exportCfg) {
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
@@ -2422,6 +2429,7 @@
         <div style="${hint}">一行一種文件：<code>文件類型 | 找哪裡 | 時間範圍 | 只留含這些字的 | 必抓</code>。找哪裡：「類別:門診」＝整筆門診；「內文:bone scan/WBBS」＝從內文找提到這些字的句子。時間範圍：全部、ARPI-6m~2026-09-30⋯。必抓：ARPI前後、最後一次。</div>
         <textarea class="rrules" rows="6" style="width:100%;box-sizing:border-box;color:#000;font-size:11px;white-space:pre;overflow-x:auto">${esc(s.researchRules || EPR_RESEARCH.DEFAULT_RULES)}</textarea>
         ${s.researchRules ? '<div style="font-size:12px;color:#fbbf24">你目前用的是自己存的規則；預設規則有更新時不會自動套用，要用新版請按「恢復預設規則」。</div>' : ''}
+        <label style="display:block;margin:3px 0"><input type="checkbox" class="rfocus" ${s.researchFocus !== false ? 'checked' : ''}> 🎯 <b>癌症精簡模式</b>：只抓泌尿科、手術外科、血液腫瘤科、放腫（略過急診、他科與洗腎血管通路，速度快 3 倍）</label>
         <label style="display:block;margin:3px 0"><input type="checkbox" class="rdiff" ${s.researchDiff !== false ? 'checked' : ''}> 門診只留和上一次同科門診不同的內容</label>
         ${(() => {
           const ex = s.researchExport || {}, de = EPR_RESEARCH.DEFAULT_EXPORT;
@@ -2537,7 +2545,7 @@
       b.style.cssText = (primary ? 'padding:4px 8px;' : '') + (b.getAttribute('style') || '') + ';border:0;border-radius:4px;cursor:pointer;' + (primary ? '' : 'padding:4px 8px;background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, over8Years: o.querySelector('.over8').checked, accessReason: o.querySelector('.ar').value, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, handoff: isHo(), handoffPrompt: (() => { const v = o.querySelector('.hprompt').value.trim(); return v === EPR_HANDOFF.DEFAULT_PROMPT.trim() ? '' : v; })(), researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim(), researchExport: readExport() });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, over8Years: o.querySelector('.over8').checked, accessReason: o.querySelector('.ar').value, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, handoff: isHo(), handoffPrompt: (() => { const v = o.querySelector('.hprompt').value.trim(); return v === EPR_HANDOFF.DEFAULT_PROMPT.trim() ? '' : v; })(), researchFocus: o.querySelector('.rfocus').checked, researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim(), researchExport: readExport() });
         const mode = curMode();
         if (a === 'close') o.remove();
         else if (a === 'diag') {

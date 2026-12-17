@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.17 22:47#37ed6c1e（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.17 23:26#29a14832（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -160,11 +160,11 @@ const EPR_RESEARCH = (() => {
   // 找哪裡：「類別:門診」＝整筆門診就診（可加「科別:泌尿」只收該科）；「內文:a/b」＝內文提到的句子；其他字＝比對區塊標題（■ …）、明細按鈕名稱、就診科別
   // 時間範圍：全部｜ARPI-6m~2026-09-30｜ADT-1m~2026-09-30｜2020-01-01~2026-09-30（m 月、d 天、y 年）
   // 必抓：ARPI前後（ARPI 開始日最接近的前、後各一次）、最後一次
-  const OPD_WORDS = 'ECOG,KPS,IMDC,MSKCC,progress,PD,rising PSA,CRPC,switch,docetaxel,radiotherapy,RT,bicalutamide,orchiectomy,hospice,cystoscopy,膀胱鏡,hematuria,血尿,nephrectomy,TURBT,cystectomy,RNU,BCG,intravesical,灌注,PD-L1,CPS,FGFR,停藥,復發,轉移';
+  const OPD_WORDS = 'ECOG,KPS,IMDC,MSKCC,recurrence,recurrent,relapse,metastasis,metastatic,mets,progression,PD,rising PSA,CRPC,residual,upstaging,salvage,switch,docetaxel,radiotherapy,RT,bicalutamide,orchiectomy,hospice,cystoscopy,膀胱鏡,hematuria,血尿,nephrectomy,TURBT,cystectomy,RNU,BCG,intravesical,灌注,PD-L1,CPS,FGFR,停藥,復發,轉移,進展';
   const DEFAULT_RULES = [
-    '病理報告 | 病理,pathology,切片,biopsy,TURP,TURBT,nephrectomy,cystectomy,RNU,surgical patho,內文:Gleason/adenocarcinoma/urothelial/RCC/clear cell/papillary/chromophobe/TCC/CIS/pathology/病理/biopsy/切片/TURP/TURBT | 全部 |  | ',
+    '病理報告 | 病理,pathology,切片,biopsy,TURP,TURBT,nephrectomy,cystectomy,RNU,surgical patho,內文:Gleason/adenocarcinoma/urothelial/RCC/clear cell/papillary/chromophobe/TCC/CIS/recurrence/metastasis/pathology/病理/biopsy/切片/TURP/TURBT | 全部 |  | ',
     '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone scintigraphy/bone met/bony met/osteoblastic | ARPI-6m~2026-09-30 |  | ',
-    'CT/MRI/PET報告 | CT,MRI,PET,KUB,IVP,IVU,RP,renogram,電腦斷層,磁振,正子,超音波,sono,ultrasound,內文:CT/MRI/MRCP/PET/PSMA/KUB/IVP/超音波/腎臟超音波/電腦斷層/磁振/正子/LAP/liver met/lung met/visceral/renal mass/hydronephrosis/filling defect/IVC thrombus | ARPI-6m~2026-09-30 |  | ',
+    'CT/MRI/PET報告 | CT,MRI,PET,KUB,IVP,IVU,RP,renogram,電腦斷層,磁振,正子,超音波,sono,ultrasound,內文:CT/MRI/MRCP/PET/PSMA/KUB/IVP/超音波/腎臟超音波/電腦斷層/磁振/正子/LAP/liver met/lung met/visceral/renal mass/hydronephrosis/filling defect/IVC thrombus/recurrence/metastasis/relapse/LN met | ARPI-6m~2026-09-30 |  | ',
     '出院病摘 | 類別:住院 | 全部 |  | ',
     '急診紀錄 | 類別:急診 | ADT-1m~2026-09-30 |  | ',
     '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
@@ -177,12 +177,11 @@ const EPR_RESEARCH = (() => {
     rcc: {
       label: '腎細胞癌 (RCC)',
       rules: [
-        '病理報告 | 病理,pathology,切片,biopsy,nephrectomy,surgical patho,內文:RCC/clear cell/papillary/chromophobe/sarcomatoid/rhabdoid/Fuhrman/ISUP/margin/IVC/pathology/病理/biopsy/nephrectomy | 全部 |  | ',
-        'CT/MRI/PET報告 | CT,MRI,PET,renogram,電腦斷層,磁振,正子,超音波,sono,ultrasound,內文:CT/MRI/PET/renal mass/IVC thrombus/lung met/liver met/bone met/LAP/電腦斷層/磁振/正子/超音波 | 全部 |  | ',
+        '病理報告 | 病理,pathology,切片,biopsy,nephrectomy,surgical patho,內文:RCC/clear cell/papillary/chromophobe/sarcomatoid/rhabdoid/Fuhrman/ISUP/margin/IVC/recurrence/metastasis/pathology/病理/biopsy/nephrectomy | 全部 |  | ',
+        'CT/MRI/PET報告 | CT,MRI,PET,renogram,電腦斷層,磁振,正子,超音波,sono,ultrasound,內文:CT/MRI/PET/renal mass/IVC thrombus/lung met/liver met/bone met/LAP/recurrence/metastasis/relapse/LN met/電腦斷層/磁振/正子/超音波 | 全部 |  | ',
         '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone met/bony met | 全部 |  | ',
         '出院病摘 | 類別:住院 | 全部 |  | ',
         '手術紀錄 | 類別:手術,手術紀錄,手術記錄,operation | 全部 |  | ',
-        '急診紀錄 | 類別:急診 | 全部 |  | ',
         '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
         '泌尿科門診 | 類別:門診,科別:泌尿 | 全部 |  | 最後一次',
         `其他科門診 | 類別:門診 | 全部 | ${OPD_WORDS} | `
@@ -191,13 +190,12 @@ const EPR_RESEARCH = (() => {
     uc: {
       label: '泌尿上皮癌 (UC)',
       rules: [
-        '病理報告 | 病理,pathology,切片,biopsy,TURBT,cystectomy,RNU,nephroureterectomy,surgical patho,內文:urothelial/UC/TCC/CIS/lamina propria/muscularis/variant/pathology/病理/TURBT/cystectomy/RNU | 全部 |  | ',
-        '膀胱鏡/細胞學 | 膀胱鏡,cystoscopy,cytology,尿液細胞學,內文:cystoscopy/膀胱鏡/cytology/尿液細胞學/papillary tumor/CIS/BCG/intravesical | 全部 |  | ',
-        'CT/MRI/PET報告 | CT,MRI,PET,IVP,IVU,RP,KUB,電腦斷層,磁振,正子,超音波,內文:CT/MRI/PET/IVP/IVU/RP/hydronephrosis/filling defect/LAP/lung met/liver met/電腦斷層/磁振/正子 | 全部 |  | ',
+        '病理報告 | 病理,pathology,切片,biopsy,TURBT,cystectomy,RNU,nephroureterectomy,surgical patho,內文:urothelial/UC/TCC/CIS/lamina propria/muscularis/variant/recurrence/metastasis/pathology/病理/TURBT/cystectomy/RNU | 全部 |  | ',
+        '膀胱鏡/細胞學 | 膀胱鏡,cystoscopy,cytology,尿液細胞學,內文:cystoscopy/膀胱鏡/cytology/尿液細胞學/papillary tumor/CIS/BCG/intravesical/recurrence | 全部 |  | ',
+        'CT/MRI/PET報告 | CT,MRI,PET,IVP,IVU,RP,KUB,電腦斷層,磁振,正子,超音波,內文:CT/MRI/PET/IVP/IVU/RP/hydronephrosis/filling defect/LAP/lung met/liver met/recurrence/metastasis/relapse/LN met/電腦斷層/磁振/正子 | 全部 |  | ',
         '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone met | 全部 |  | ',
         '出院病摘 | 類別:住院 | 全部 |  | ',
         '手術紀錄 | 類別:手術,手術紀錄,手術記錄,operation | 全部 |  | ',
-        '急診紀錄 | 類別:急診 | 全部 |  | ',
         '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
         '泌尿科門診 | 類別:門診,科別:泌尿 | 全部 |  | 最後一次',
         `其他科門診 | 類別:門診 | 全部 | ${OPD_WORDS} | `
@@ -586,13 +584,15 @@ const EPR_RESEARCH = (() => {
     const auto = detectAnchors(opts.meds, us.filter(u => !u.sub).map(u => ({ date: u.date, text: u.text })));
     const anchors = { ...auto, ...Object.fromEntries(Object.entries(given).filter(([, v]) => v).map(([k, v]) => [k.toUpperCase(), normDate(v)])) };
     const anchorSrc = Object.fromEntries(Object.keys(anchors).map(k => [k, given[k] || given[k.toLowerCase()] ? '輸入' : '自動推估（用藥最早出現日）']));
-    // 用藥找不到：改找紀錄內文最早提到該藥的就診；再找不到：從最早的泌尿科門診（沒有就用最早的就診）算起，不要只剩最近的紀录
+    // 用藥找不到：改找紀錄內文最早提到該藥的就診；再找不到（且規則確實有用到 ADT／ARPI 錨點時）：從最早的泌尿科門診算起
+    const needsAnchor = k => rules.some(r => (r.range && ((r.range.from && r.range.from.anchor === k) || (r.range.to && r.range.to.anchor === k))) || (r.must || []).some(m => m.toUpperCase().startsWith(k)));
     const fallback = new Set();
     const asc = us.filter(u => !u.sub && u.date).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
     for (const [k, re] of [['ADT', ADT_RE], ['ARPI', ARPI_RE]]) {
       if (anchors[k]) continue;
       const m = asc.find(u => re.test(u.text));
       if (m) { anchors[k] = m.date; anchorSrc[k] = '自動推估（紀錄內文最早提到）'; continue; }
+      if (!needsAnchor(k)) continue;
       const uro = asc.find(u => u.cat === '門診' && /泌尿/.test(deptOf(u.visit))) || asc[0];
       if (uro) { anchors[k] = uro.date; anchorSrc[k] = `找不到，改從最早的${/泌尿/.test(deptOf(uro.visit)) ? '泌尿科門診' : '就診'}算起`; fallback.add(k); }
     }
@@ -717,14 +717,15 @@ const EPR_RESEARCH = (() => {
           } else lastBy.push({ d, text: full, date: c.date });
         }
       }
-      // 點進去沒有內容的就診（急診常見）：全文改放就診清單上的科別與診斷，不要只有一句系統說明
-      for (const c of keptC) {
-        if (!c.whole || !/^\s*（點入後畫面沒有出現新的明細內容[^\n]*）\s*$/.test(c.text)) continue;
-        const v = String(c.u.visit || ''), dx = (v.split('◆')[1] || '').trim(), dp = deptOf(v);
-        c.text = `${c.u.cat || ''}${dp ? ' ' + dp : ''}${dx ? '，診斷：' + dx : ''}（EPR 這筆沒有可展開的病歷內容，只有就診清單這一行）`;
-      }
+      // 點進去沒有內容的就診（急診常見）：opts.dropEmpty 為 true 時直接略過，否則改放就診清單上的科別與診斷
+      const emptyVisitRe = /^\s*（點入後畫面沒有出現新的明細內容[^\n]*）\s*$/;
       const imgRe = /骨掃描|bone|CT|MRI|PET|影像/i;
       for (const c of keptC) {
+        if (c.whole && emptyVisitRe.test(c.text)) {
+          if (opts.dropEmpty) { dropped++; continue; }
+          const v = String(c.u.visit || ''), dx = (v.split('◆')[1] || '').trim(), dp = deptOf(v);
+          c.text = `${c.u.cat || ''}${dp ? ' ' + dp : ''}${dx ? '，診斷：' + dx : ''}（EPR 這筆沒有可展開的病歷內容，只有就診清單這一行）`;
+        }
         let near = '';
         if (anchors.ARPI && !fallback.has('ARPI') && imgRe.test(r.type) && c.date && Math.abs(new Date(c.date) - new Date(anchors.ARPI)) <= 92 * 864e5) near = '★ ARPI 開始前後 3 個月內';
         const note = [near, c.quote ? '內文引述（不是原始報告，日期為寫進紀錄的就診日）' : '', must.get(c) ? '必抓：' + must.get(c) : '', c.hit ? '關鍵字：' + c.hit : ''].filter(Boolean).join('；');
@@ -1433,7 +1434,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.17 22:47";
+  const EPR_BUILD = "2026.12.17 23:26";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -1492,7 +1493,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     researchArpi: '',      // 單一病人：ARPI 開始日
     researchExport: null,  // 自訂 Excel 輸出的工作表、基本資料欄位與檢驗群組
     over8Years: false,     // 預設只抓 1-7 年；勾選才去撈 8-14 年、15-21 年…的就診紀錄
-    accessReason: ''       // 調閱理由（空白＝研究用自動選「教學研究」、其他自動選「臨床業務」；'manual'＝手動點）
+    accessReason: '',      // 調閱理由（空白＝研究用自動選「教學研究」、其他自動選「臨床業務」；'manual'＝手動點）
+    researchFocus: true    // 癌症精簡模式：只抓泌尿科、手術外科、血液腫瘤科、放腫，略過急診、他科與洗腎血管通路
   };
   const OVERLAY_ID = 'epr-exporter-overlay';
   const state = {
@@ -2755,6 +2757,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
 
   // 這一筆就診要不要略過（比較不重要的長期追蹤等）：回傳符合的關鍵字，空字串＝要抓
   function skipReason(label, s) {
+    if (s.researchFocus) {
+      if (/退號|取消掛號|未報到/.test(label)) return '退號/未報到';
+      if (/血管人工置換裝置|血管裝置物|動靜脈瘻管|洗腎瘻管/.test(label)) return '洗腎血管通路（癌症研究略過）';
+      if (/急診/.test(label)) return '急診（癌症精簡模式略過）';
+      if (!/泌尿|手術外科|血液腫瘤|腫瘤內科|放射腫瘤|放射治療/.test(label)) return '非泌尿／手術／血腫科別';
+    }
     const sv = splitList(s.skipVisits);
     if (!sv.length) return '';
     if (s.skipOnlyOutpatient !== false && !/門診/.test(label)) return '';   // 住院、急診一律完整抓
@@ -3261,7 +3269,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // ---------- 研究擷取 ----------
   // 抓取時要完整（不精簡重複、不略過就診、每類就診都點明細），才能每份文件獨立成一列
   function researchSettings(s) {
-    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: false, detailCats: s.detailCats || '住院,急診', allYears: true, yearStopEmpty: false, over8Years: !!s.over8Years, sampleOther: s.sampleOther !== false };   // 門診不點明細按鈕（每筆門診都點會慢很多）
+    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: false, detailCats: s.detailCats || '住院,急診', allYears: true, yearStopEmpty: false, over8Years: !!s.over8Years, researchFocus: s.researchFocus !== false, sampleOther: s.sampleOther !== false };   // 門診不點明細按鈕（每筆門診都點會慢很多）
   }
   // 有輸入 ADT／ARPI 開始日時：比最早那個再早 6 個月以前的門診不點進去（診斷期的切片、影像通常在這之內）
   function researchFrom(anchors) {
@@ -3269,7 +3277,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     return ds.length ? EPR_RESEARCH.shift(ds[0], -6, 'm') : '';
   }
   function researchOf(out, no, anchors, s) {
-    return EPR_RESEARCH.buildRows(out.sections, { no, anchors, meds: state.meds, rules: s.researchRules || EPR_RESEARCH.DEFAULT_RULES, diffOpd: s.researchDiff !== false });
+    return EPR_RESEARCH.buildRows(out.sections, { no, anchors, meds: state.meds, rules: s.researchRules || EPR_RESEARCH.DEFAULT_RULES, diffOpd: s.researchDiff !== false, dropEmpty: s.researchFocus !== false });
   }
   function researchDownload(rows, summaries, exportCfg) {
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
@@ -3850,6 +3858,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
         <div style="${hint}">一行一種文件：<code>文件類型 | 找哪裡 | 時間範圍 | 只留含這些字的 | 必抓</code>。找哪裡：「類別:門診」＝整筆門診；「內文:bone scan/WBBS」＝從內文找提到這些字的句子。時間範圍：全部、ARPI-6m~2026-09-30⋯。必抓：ARPI前後、最後一次。</div>
         <textarea class="rrules" rows="6" style="width:100%;box-sizing:border-box;color:#000;font-size:11px;white-space:pre;overflow-x:auto">${esc(s.researchRules || EPR_RESEARCH.DEFAULT_RULES)}</textarea>
         ${s.researchRules ? '<div style="font-size:12px;color:#fbbf24">你目前用的是自己存的規則；預設規則有更新時不會自動套用，要用新版請按「恢復預設規則」。</div>' : ''}
+        <label style="display:block;margin:3px 0"><input type="checkbox" class="rfocus" ${s.researchFocus !== false ? 'checked' : ''}> 🎯 <b>癌症精簡模式</b>：只抓泌尿科、手術外科、血液腫瘤科、放腫（略過急診、他科與洗腎血管通路，速度快 3 倍）</label>
         <label style="display:block;margin:3px 0"><input type="checkbox" class="rdiff" ${s.researchDiff !== false ? 'checked' : ''}> 門診只留和上一次同科門診不同的內容</label>
         ${(() => {
           const ex = s.researchExport || {}, de = EPR_RESEARCH.DEFAULT_EXPORT;
@@ -3965,7 +3974,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       b.style.cssText = (primary ? 'padding:4px 8px;' : '') + (b.getAttribute('style') || '') + ';border:0;border-radius:4px;cursor:pointer;' + (primary ? '' : 'padding:4px 8px;background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, over8Years: o.querySelector('.over8').checked, accessReason: o.querySelector('.ar').value, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, handoff: isHo(), handoffPrompt: (() => { const v = o.querySelector('.hprompt').value.trim(); return v === EPR_HANDOFF.DEFAULT_PROMPT.trim() ? '' : v; })(), researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim(), researchExport: readExport() });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, over8Years: o.querySelector('.over8').checked, accessReason: o.querySelector('.ar').value, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, handoff: isHo(), handoffPrompt: (() => { const v = o.querySelector('.hprompt').value.trim(); return v === EPR_HANDOFF.DEFAULT_PROMPT.trim() ? '' : v; })(), researchFocus: o.querySelector('.rfocus').checked, researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim(), researchExport: readExport() });
         const mode = curMode();
         if (a === 'close') o.remove();
         else if (a === 'diag') {
