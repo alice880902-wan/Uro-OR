@@ -183,7 +183,7 @@ function formCard(){const k=form.kind,x=form.x,F=FORMS[k];
   <div class="row"><button class="btn" data-act="fsave" ${busy?'disabled':''}>${busy?'儲存中…':'儲存'}</button><button class="btn ghost" data-act="fcancel">取消</button>${x.id?`<span style="flex:1"></span><button class="btn danger small" data-act="fdel">刪除</button>`:''}</div></div>`}
 function readForm(){const x=Object.assign({},form.x);document.querySelectorAll('#form [data-f]').forEach(e=>{x[e.dataset.f]=e.value.trim()});return x}
 async function save(kind,items){busy=true;render();
- try{const v=await api('rs.save',{kind,items});R[kind]=v.list;if(v.stale&&v.stale.length)toast('有人剛改過這一筆，已顯示最新的內容，請再改一次');else toast('已儲存');form=null;fMsg=''}
+ try{const v=await api('rs.save',{kind,items});R[kind]=v.list;rsCache(R);if(v.stale&&v.stale.length)toast('有人剛改過這一筆，已顯示最新的內容，請再改一次');else toast('已儲存');form=null;fMsg=''}
  catch(e){fMsg=e.message;toast('沒有存成功：'+e.message)}finally{busy=false;render()}}
 const addBtn=(k,lab)=>edit?`<button class="btn small" data-new="${k}">＋ ${lab||'新增'+KNAME[k]}</button>`:'';
 const editBtn=(k,x)=>edit?` <button class="btn ghost small" data-ed="${k}" data-id="${esc(x.id)}">修改</button>`:'';
@@ -471,10 +471,13 @@ function blocks(B,lv){let h='',i=0;B=B||[];lv=lv||0;
   else if(b.t==='table')h+=`<table>${(b.rows||[]).map((r,j)=>`<tr>${r.map(c=>j===0&&b.head?`<th>${esc(c)}</th>`:`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`;
   i++}
  return h}
+// 科內教學：看過的頁面存在本機（rs:docs，最多 30 頁），再打開先顯示，背景跟 Notion 同步
 async function loadDoc(id,fresh){docId=id;docErr='';
- if(DOC[id]&&!fresh){render();return}
+ if(DOC[id]&&!fresh&&!DOC[id]._c){render();return}
+ if(!DOC[id]){const c=(LS.get('docs')||{})[id];if(c&&typeof c==='object'){DOC[id]=c;c._c=1}}
  docBusy=true;render();
- try{DOC[id]=await ntApi('research_doc',{id,fresh:fresh?1:0})}catch(e){docErr=e.message}finally{docBusy=false;render()}}
+ try{const d=await ntApi('research_doc',{id,fresh:fresh?1:0});DOC[id]=d;const m=LS.get('docs')||{};delete m[id];m[id]=d;const k=Object.keys(m);k.slice(0,Math.max(0,k.length-30)).forEach(x=>delete m[x]);LS.set('docs',m)}
+ catch(e){if(!(DOC[id]&&DOC[id]._c))docErr=e.message}finally{docBusy=false;render()}}
 function notion(){const pub=NOTION_SITE+docId;
  if(!AUTH.known())return '<p class="muted">載入中…</p>';
  if(!AUTH.signedIn())return `<div class="card center"><div class="big">📒</div><h2>科內研究教學</h2><p class="muted">登入後可以直接在這裡看科內 Notion 的研究教學（內容跟 Notion 同步）。</p><div class="row" style="justify-content:center"><button class="btn" data-alogin>🔑 登入</button><a class="btn ghost" href="${NOTION_SITE+NOTION_ROOT}" target="_blank" rel="noopener">在 Notion 打開</a></div></div>`;
@@ -497,7 +500,11 @@ function render(){head();
  const g=gate();if(g){$('#main').innerHTML=g;return}
  const c=R.cfg||{},top=c.note?`<div class="notice">📣 ${esc(c.note)}</div>`:'';
  $('#main').innerHTML=top+(tab==='papers'?papers():tab==='data'?data():tab==='ideas'?ideas():tab==='wins'?wins():home())}
-async function load(){err='';try{R=await api('rs.load');if(R.stages)STAGES.splice(0,STAGES.length,...R.stages);if(R.types)TYPES.splice(0,TYPES.length,...R.types)}catch(e){err=e.message}render()}
+/* 載入加速：打開先畫上次的論文目錄（本機 rs:cache，只有題目、階段、IRB 編號這類目錄資料，沒有病人資料），背景再向 Apps Script 取最新的。
+   Apps Script 每次要 1–3 秒；換帳號就不用別人的，登出時清掉。 */
+const rsCache=v=>{const m=AUTH.me();if(m&&v)LS.set('cache',{e:m.email,v})};
+function useR(v){R=v;if(R.stages)STAGES.splice(0,STAGES.length,...R.stages);if(R.types)TYPES.splice(0,TYPES.length,...R.types)}
+async function load(){err='';try{useR(await api('rs.load'));rsCache(R)}catch(e){err=e.message;if(R&&R._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render()}
 function route(){const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)?h:h==='gen'?'irb':'home';form=null;fMsg='';render();
  if(h==='gen')setTimeout(()=>{const e=$('#gen');e&&e.scrollIntoView()},50);
  if(tab==='notion'&&AUTH.signedIn()&&!DOC[docId]&&!docBusy)loadDoc(docId)}
@@ -522,7 +529,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
   if(!x.id)x.id=newId();save(form.kind,[x])}
  else if(a==='fdel'){if(!confirm('刪除「'+(form.x.title||'')+'」？'))return;save(form.kind,[{id:form.x.id,ts:form.x.ts,del:1}])}
  else if(a==='cfgsave'){const c={tpl:$('#c-tpl').value.trim(),irbSite:$('#c-irbSite').value.trim(),note:$('#c-note').value.trim()};cfgOpen=true;
-  try{R.cfg=await api('rs.cfg',{cfg:c});toast('設定已儲存');render()}catch(x){toast('沒有存成功：'+x.message)}}
+  try{R.cfg=await api('rs.cfg',{cfg:c});rsCache(R);toast('設定已儲存');render()}catch(x){toast('沒有存成功：'+x.message)}}
  else if(a==='gcopy'){const w=GEN_F.map(([k])=>phi(G[k])).find(Boolean);if(w){toast('研究資訊裡有'+w+'，請拿掉再複製');render();return}const ok=await copyText(genPrompt());toast(ok?'已複製，貼到你的 AI 就可以':'複製失敗，請手動選取')}
  else if(a==='gskill'){const bl=new Blob([genSkill()],{type:'text/markdown'}),u=URL.createObjectURL(bl),l=document.createElement('a');l.href=u;l.download='SKILL.md';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
  else if(a==='gclear'){if(!confirm('清空草稿產生器填的內容？'))return;G={};LS.set('gen',G);render()}
@@ -536,9 +543,13 @@ document.addEventListener('input',e=>{const el=e.target;
 document.addEventListener('change',e=>{const el=e.target;if(el.dataset.g!=null&&el.tagName==='SELECT'){G[el.dataset.g]=el.value;LS.set('gen',G);render()}});
 document.addEventListener('toggle',e=>{if(e.target.id==='cfgbox')cfgOpen=e.target.open},true);
 window.addEventListener('hashchange',route);
-window.addEventListener('auth:change',()=>{if(AUTH.signedIn()&&!R)load();else render();if(tab==='notion'&&AUTH.signedIn()&&!DOC[docId])loadDoc(docId)});
+window.addEventListener('auth:change',()=>{if(!AUTH.signedIn()){try{localStorage.removeItem('rs:cache');localStorage.removeItem('rs:docs')}catch(e){}R=null;DOC={}}if(AUTH.signedIn()&&!R)load();else render();if(tab==='notion'&&AUTH.signedIn()&&!DOC[docId])loadDoc(docId)});
 route();
-AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){load();if(tab==='notion')loadDoc(docId)}else render()});
+// 已經登入過：先畫本機上次的資料，馬上向伺服器讀，不用先等登入設定（authcfg）回來（省掉一次 1–3 秒的來回）
+{const c=LS.get('cache'),m=AUTH.me();if(AUTH.signedIn()&&c&&c.v&&m&&c.e===m.email){useR(c.v);R._c=1;render()}}
+const early=AUTH.known()&&AUTH.on()&&AUTH.signedIn();
+if(early){load();if(tab==='notion'&&!DOC[docId]&&!docBusy)loadDoc(docId)}
+AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){if(!early){load();if(tab==='notion')loadDoc(docId)}}else render()});
 
 window.SITE=Object.assign(window.SITE||{},{page:'research.html',title:'泌尿科 研究論文',icon:'research-apple-touch-icon.png?v=1'});
 function isStand(){try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}}

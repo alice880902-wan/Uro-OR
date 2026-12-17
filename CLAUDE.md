@@ -19,6 +19,7 @@
 - 泌尿專科讀書系統（Anki、題庫、`study.html`）：規格在 `study/規格.md`，開發讀 `study/開發說明.md`（PR 3 建立）；改完跑 `node test/study-test.js`；考古題匯入工具（`study/import-exams.js`）跑 `node test/study-import-test.js`、`node test/study-bonus-test.js`（加分試算）、`node test/study-bonus-doc-test.js`（貼論文自動算分、產生附件4 Word）、`node test/study-nb-test.js`（讀書室 NotebookLM 連結）、`node test/study-bank-test.js`（個人題庫上傳；新增讀題的地方要走 `studyQs_`，見 `study/開發說明.md`），`node test/study-cards-test.js`（單字卡分頁瀏覽器測試），**考題內容不能 commit**。
 - 外科讀書（外專＋ATLS，`surg.html`、`Surg.gs`）：說明在 `surg/說明.md`；改完跑 `node test/surg-test.js`、`node test/surg-page-test.js`（整頁瀏覽器測試）。題目由使用者自己上傳到私人試算表，**考題與 ATLS 教材內容不能 commit**。
 - 研究論文（`research.html`、`Research.gs`，科內 Notion 教學經過 `notes/WebApp.gs` 的 `research_doc`）：說明在 `開發說明.md`；改完跑 `node test/research-test.js`。只存目錄（題目、階段、IRB 編號、資料集放哪裡），**不存病人資料、不收檔案**。
+- 載入速度（專科讀書、研究論文、外科讀書先畫本機上次資料、不等登入設定）：說明在 `開發說明.md`「載入速度」；改了這三頁的載入或登入流程跑 `node test/load-speed-test.js`（要 jsdom：`npm i --no-save jsdom`，沒有就略過）。本機只能存讀書和論文目錄，**交班、癌症等病人資料不能存在手機**。
 - 離線快取（`sw.js`，所有網站共用）：網頁和程式網路優先，圖片先用快取再背景更新。改完跑 `node test/sw-test.js`。
 - 手機通知（`Push.gs`、`sw.js` 的 push、科務入口「👤 我的帳號 › 🔔 手機通知」）：說明在 `開發說明.md`「🔔 手機通知」。改完跑 `node test/push-test.js` 與 `node test/sw-push-test.js`；通知文字不能含病人資料。
 - 使用教學（每個網站的導覽 `site.js` 的 `TOURS`、科務入口「📖 教學」`hub.html` 的 `GUIDE`）：說明在 `開發說明.md`「使用教學」。改了按鈕或新增網站要同步更新。
