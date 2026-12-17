@@ -5,7 +5,7 @@
 - 版本紀錄（`hub.html` 的 `CHANGELOG`）：版本號用日期 `v:'2026.12.10'`（同一天第二筆 `2026.12.10-2`），不要用流水號；合併前先合併 main，CHANGELOG 衝突時兩筆都保留。
 - 同事協作流程見 `協作說明.md`：不需管理者審核，改好開 PR 後自己合併即可（不要直接推 main，留 PR 紀錄方便還原）；合併前先同步最新 main，一個 PR 只做一件事，PR 說明用白話寫影響哪個網站。改 `.gs` 檔要特別小心：合併後會以管理者帳號自動執行。
 - 癌症討論會追蹤表：讀 `cancer/開發說明.md`。結構與公式在 `cancer/CancerSheet.gs`，刀表解析規則可用 `node cancer/parse.js cancer/sample-or.txt` 測試；自動紀錄（`csAutoGet_`／`csAutoSet_`）改完跑 `node test/cancer-auto-test.js`；A+ 加入病理（`ccPath_`）跑 `node test/cancer-path-test.js`。
-- 登入與「📨 申請存取權」（`auth.js`、`Code.gs` 的登入部分）：說明在 `開發說明.md`「登入與權限」。改完跑 `node test/access-request-test.js` 與 `node test/gas-login-test.js`。
+- 登入與「📨 申請存取權」（`auth.js`、`Code.gs` 的登入部分）：說明在 `開發說明.md`「登入與權限」。改完跑 `node test/access-request-test.js` 與 `node test/gas-login-test.js`。Google 網址版網頁（`Code.gs` 的 `gasPage_`，`?page=study` 等）改完跑 `node test/gas-page-test.js`。
 - 展示版（`demo.html`、`demo.js`，給外院看的假資料版本）：說明在 `開發說明.md`「展示版」。新增網站要在 `<head>` 載入 `demo.js`；程式裡加了真名要同步加進 `demo.js` 的 `NAMES`。改完跑 `node test/demo-test.js`。
 - Apps Script 自動更新（`Updater.gs`，含科務入口「🔄 立即更新」）：改完跑 `node test/gh-update-test.js`。
 - 每日備份（`Code.gs` 的 `dailyBackup`）：說明在 `開發說明.md`「每日備份」。改完跑 `node test/backup-test.js`。

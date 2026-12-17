@@ -657,6 +657,9 @@ function gasPage_(name,p){const def=GAS_PAGES[name],exec=ScriptApp.getService().
   html=html.replace(/<script src="auth\.js[^"]*"><\/script>/,auth?'<script>'+auth.replace(/<\/script/gi,'<\\/script')+'</script>':'');
   // 共用的 site.js（加到主畫面、分享、toast）也嵌進來；抓不到就留著標籤，頁面會改從 jsDelivr 載入
   const site=ghFile_('site.js','__siteJs');if(site)html=html.replace(/<script src="site\.js[^"]*"[^>]*><\/script>/,()=>'<script>'+site.replace(/<\/script/gi,'<\\/script')+'</script>');
+  // 其他同目錄的 .js（讀書的 study-bonus.js、study-bank.js，外科的 surg-bank.js…）也嵌進來：iframe 裡相對路徑載不到，
+  // 頁面一開始就用到它們（例如 BONUS）會整頁停在「載入中」。抓不到就改從 jsDelivr 同步載入（順序不變）
+  html=html.replace(/<script src="([\w-]+\.js)(?:\?[^"]*)?"[^>]*><\/script>/g,(m,f)=>{if(f==='demo.js')return m;const s=ghFile_(f,'');return s?'<script>'+s.replace(/<\/script/gi,'<\\/script')+'</script>':'<script src="'+GH_CDN+f+'"></script>'});
   // 網址參數與 # 傳進 iframe（Google 只把 ?參數 交給伺服器，# 由連結改寫成 h=）
   const q=Object.keys(p||{}).filter(k=>k!=='page'&&k!=='h').map(k=>encodeURIComponent(k)+'='+encodeURIComponent(p[k])).join('&');
   const head='<script>window.OR_HOST="gas";window.OR_PAGE='+JSON.stringify(name)+';window.OR_EXEC='+JSON.stringify(exec)+';'
