@@ -256,7 +256,8 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
- {v:'2026.12.17-10',d:'2026-12-17',t:'Google 網址版的專科讀書打得開了',s:['專科讀書','外科讀書'],i:['醫院電腦用的 Google 網址版（script.google.com …?page=study）原本一直停在「載入中」：讀書網站另外用到的程式檔沒有一起帶進去，現在都會嵌進頁面']},
+ {v:'2026.12.17-11',d:'2026-12-17',t:'Google 網址版的專科讀書打得開了',s:['專科讀書','外科讀書'],i:['醫院電腦用的 Google 網址版（script.google.com …?page=study）原本一直停在「載入中」：讀書網站另外用到的程式檔沒有一起帶進去，現在都會嵌進頁面']},
+ {v:'2026.12.17-10',d:'2026-12-17',t:'新增使用教學：第一次打開會一步一步介紹按鈕',s:['所有網站','科務入口'],i:['每個網站第一次打開時，會一步一步標出重要按鈕並說明用途（可按「略過」）','右下角「❓」隨時可以再看一次導覽','科務入口新增「📖 教學」分頁：每個網站做什麼、最常用的三件事、常見問題，每張卡都能直接「▶ 看導覽」']},
  {v:'2026.12.17-9',d:'2026-12-17',t:'院內小工具頁加上「📝 A+ 病歷」書籤，頁面變簡潔',s:['院內小工具','交班'],i:['院內小工具頁新增「📝 A+ 病歷」：拖到書籤列，在 A+巡房大聯盟用 A+ 寫 Progress note／Discharge note，分段一鍵複製（和交班單選單的書籤一樣）','頁面重新整理：最上面四張卡片直接跳到各工具，每個工具只留一句說明、按鈕和三個步驟，細節收進「▸」展開','交班單「❓ 使用說明」也補上 A+ 病歷書籤']},
  {v:'2026.12.17-8',d:'2026-12-17',t:'科務入口可以立即更新 Apps Script',s:['科務入口'],i:['「💬 回饋・更新」的「🛠️ 想自己動手加功能？」新增「🔄 立即更新」：合併到 main 後按一下，伺服器程式（資料同步、Google 網址版網頁、LINE 機器人）馬上換新版，不用等每小時的自動更新','顯示 Apps Script 目前的版本、GitHub 是否有新版與上次誰更新；要登入核可帳號才能按']},
  {v:'2026.12.17-7',d:'2026-12-17',t:'專科讀書：修正設定 Notion 後網站一直「載入中」',s:['專科讀書'],i:['讀 Notion 章節目錄最多花 8 秒，讀不到或讀不完也先記住 1 小時，不會每次打開都卡在重讀 Notion']},
@@ -557,8 +558,34 @@ document.addEventListener('change',async e=>{const el=e.target;if(el.dataset.ch!
 function setupCard(){return `<section class="card"><h2>尚未連上同步</h2><p>入口網頁和刀房調度板共用同一個 Google 同步網址。若調度板已經設定好，請先在同一支手機／電腦打開一次<a href="./">刀房調度板</a>，再回來重新整理。</p>
  <div class="row"><input id="u" placeholder="https://script.google.com/macros/s/…/exec" style="flex:1;min-width:260px" value="${esc(gs.url)}"><input id="tk" placeholder="密碼（沒有就留空）" value="${esc(gs.token||'')}" style="width:150px"><button class="btn p" data-act="conn">連線</button></div></section>`}
 
+/* ===== 📖 教學（#guide）：每個網站一張卡（做什麼、最常用、打開／看導覽），加上第一次要做的事與常見問題。
+   導覽本身在 site.js 的 TOURS；「▶ 看導覽」＝網站網址加 ?tour=1。新增網站時這裡也加一張。 */
+const GUIDE=[
+ ['index.html','icon-512.png?v=2','🗓️ 刀房調度板','每天的刀序、刀房時間軸、住院醫師人力、急診刀。',['按 ‹ › 換日期，看今天、明天的刀','「急診刀」看等待中的急刀','「術前準備」看明天要準備的東西']],
+ ['calendar.html','calendar-icon-512.png?v=3','📆 行事曆','晨會、癌症討論會、Seminar、學會、科內活動。',['先在右上選「我是」','點某一天看活動，回覆要不要參加','「📅 Google 日曆」把會議放進自己的日曆']],
+ ['roster.html','roster-icon-512.png?v=2','🧮 住院醫師排班','每月的值班、門診、輪訓班表。',['先選「我是」，班表會標出你那一欄','按「✏️ 編輯」填不可值班的日子','班表公告後會自動帶進刀房調度板']],
+ ['meeting.html','meeting-icon-512.png?v=2','🕣 泌尿科科會','下次晨會議程、重要公告與規定、重要會議。',['首頁看下次晨會','「公告／規定」看科內規定','重要會議可以一鍵加進行事曆']],
+ ['handoff.html','handoff-icon-512.png?v=2','📝 交班','住院病人交班、即將入院、出院、特殊個案（要登入）。',['用 Google 帳號登入','沒權限就按「📨 申請存取權」','「📄 交班單」打開原本的 Google 文件']],
+ ['cancer.html','cancer-icon-512.png?v=2','🎗️ 癌症討論會','下次討論會名單、注意事項、統計（要登入）。',['手機上用「📱 手機版」分頁','「下次討論會」看要討論的個案','「注意事項」看討論後要做的事']],
+ ['study.html','study-icon-512.png?v=2','📚 專科讀書','題庫、單字卡、模考、讀書計畫（要登入）。',['「今日」照著做今天的題目','「錯題」複習答錯的','「進度」看自己的準備狀況']],
+ ['surg.html','surg-icon-512.png','🩺 外科讀書','外科專科考與 ATLS 題目練習（要登入，題目自己上傳）。',['先選考試：外專或 ATLS','「練習」一題一題做','「錯題」複習答錯的']]];
+function guidePage(){
+ const card=([u,img,n,d,L])=>`<div class="card" style="display:flex;gap:14px;align-items:flex-start"><img src="${img}" alt="" width="56" height="56" style="border-radius:13px;flex:none"><div style="flex:1"><b style="font-size:16.5px">${n}</b><p class="note" style="margin:2px 0 6px">${d}</p><ul style="margin:0 0 8px;padding-left:20px">${L.map(x=>`<li>${x}</li>`).join('')}</ul><div class="row" style="gap:6px"><a class="btn s" style="text-decoration:none" href="${u}">打開</a><a class="btn s p" style="text-decoration:none" href="${u}?tour=1">▶ 看導覽</a></div></div></div>`;
+ return `<section><h2>📖 使用教學 <small>三分鐘看懂所有網站</small></h2>
+ <div class="card" style="border-left:6px solid var(--scrub)"><b>第一次用，先做這兩件事</b><ol style="margin:6px 0 0;padding-left:22px">
+  <li><b>加到主畫面</b>：每個網站右上角的「📲」，之後點圖示就能打開，像 App 一樣。常用的網站各加一個。</li>
+  <li><b>告訴網站你是誰</b>：行事曆、排班在右上選「我是」；交班、癌症討論會、讀書要按「🔑 登入」用 Google 帳號登入。</li></ol>
+  <p class="note" style="margin:8px 0 0">每個網站右下角都有「❓」，按了會一步一步介紹那個網站的按鈕。<a href="hub.html?tour=1">▶ 看科務入口的導覽</a></p></div></section>
+ <section><h2>各網站</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))">${GUIDE.map(card).join('')}</div></section>
+ <section><h2>常見問題</h2><div class="card"><dl class="dl" style="row-gap:10px">
+  <dt>會不會不小心改壞？</dt><dd>只是看的話，不用按任何按鈕，不會改到資料。要改東西才需要按「✏️ 編輯」或「✏️ 排刀模式」。網站資料每天自動備份。</dd>
+  <dt>手機上分頁在哪？</dt><dd>在畫面最下面，可以左右滑。</dd>
+  <dt>看不到交班、癌症討論會？</dt><dd>先用 Google 帳號登入；登入後還是看不到，按「📨 申請存取權」，管理者會收到通知。</dd>
+  <dt>畫面不是最新的？</dt><dd>右上角會顯示「已同步」或「更新中…」；手機往下拉重新整理就好。</dd>
+  <dt>有問題、想要新功能？</dt><dd>寫在 <a href="#fb">💬 回饋・更新</a>，也看得到每次更新了什麼。</dd>
+ </dl></div></section>`}
 /* 科務入口分頁列：入口自己的頁面；調度板、行事曆、排班、癌症討論會、交班、晨會是獨立網站（分隔線後的連結）。 */
-function hubTabs(pg){return [['home','首頁'],['notes','📝 筆記'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'#'+k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')
+function hubTabs(pg){return [['home','首頁'],['notes','📝 筆記'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新'],['guide','📖 教學']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'#'+k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')
  +'<span class="sep"></span><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="calendar.html">📆 行事曆</a><a class="ext" href="roster.html">🧮 排班</a><a class="ext" href="cancer.html">🎗️ 癌症討論會</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="meeting.html">🕣 泌尿科科會</a><a class="ext" href="'+NOTION_URL+'" target="_blank" rel="noopener">📒 Notion ↗</a>'}
 /* ===== 📝 筆記：直接上傳到雲端硬碟（經課程筆記 Apps Script 分段轉存）、處理狀態、管理員控制台 ===== */
 const NT_CATS=['腫瘤','結石','男性學','排尿障礙與婦女泌尿','微創與達文西手術','感染','小兒泌尿','腎臟移植','其他'];
@@ -749,7 +776,7 @@ function render(){const pg=page();if(pg==='ho'){location.replace('handoff.html')
  $('#inst').innerHTML=(window.AUTH?AUTH.badge('#me')+' ':'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a> '+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  if(S.loading&&!S.people&&S.err!=='nosync'){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
  if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();ntToggle();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntStatus();ntConf().then(w=>{ntFillTypes(w.types);const bb=$('#nt-brbtn');if(bb&&w.browse)bb.style.display='';const e=$('#nt-owner');if(e&&w.owner)e.insertAdjacentHTML('beforeend',` 不是你自己的檔案時，請先共用給 <b>${esc(w.owner)}</b>（檢視者即可），或設成「知道連結的人都能查看」。`)}).catch(()=>{})}return}
- $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='me'?mePage():home()}
+ $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='guide'?guidePage():pg==='me'?mePage():home()}
 
 async function savePeople(mut){saving++;render();try{const fresh=(await get('common/people'))||S.people||{people:[]};fresh.people=fresh.people||[];
   if(S.people&&S.people.seeded&&!fresh.ts)fresh.people=S.people.people;delete fresh.seeded;mut(fresh);fresh.ts=Date.now();await set('common/people',fresh);S.people=fresh}catch(e){alert('儲存失敗，請稍後再試')}saving--;render()}

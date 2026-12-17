@@ -80,4 +80,105 @@ document.addEventListener('click',async e=>{const a=e.target.closest&&e.target.c
  const url=(SITE.shareLink||defLink)(),text=title()+'（點開後可按「📲 加到主畫面」）';
  if(navigator.share&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)){try{await navigator.share({title:title(),text,url});return}catch(x){if(x&&x.name==='AbortError')return}}
  if(await copyText(text+'\n'+url))toast('✓ 已複製連結，貼到 LINE 或訊息就能分享');else prompt('複製這個連結分享給大家：',url)},true);
+/* ===== ❓ 第一次使用的導覽（每個網站各一套）=====
+   第一次打開某個網站：畫面變暗，一次圈出一個按鈕並說明，按「下一步」。看完（或略過）就不再自動出現（本機 or:tour:檔名）。
+   右下角「❓」隨時再看一次；網址加 ?tour=1 也會直接開始（科務入口「📖 教學」頁的按鈕用這個）。
+   步驟寫在下面的 TOURS：s＝要圈的元素（CSS 選擇器，可用逗號列好幾個，取第一個看得到的；沒有 s＝置中說明），t＝標題，d＝說明。
+   畫面上找不到的步驟自動跳過（例如沒登入時的按鈕）。自動測試（navigator.webdriver）不會自動跳出。改了網站的按鈕要記得更新這裡。 */
+const TOURS={
+ 'index.html':[
+  {t:'👋 這是刀房調度板',d:'每天的刀序、刀房時間軸、住院醫師人力、急診刀都在這裡。平常只要「看」就好，不用改任何東西。'},
+  {s:'.dnav',t:'看哪一天',d:'按 ‹ › 換到前一天、後一天；點中間的日期可以直接選。'},
+  {s:'section.kpis',t:'今天的重點',d:'今天開幾間房、最晚預估幾點結束、需不需要加班人力，一眼看完。'},
+  {s:'.tabs',t:'分頁',d:'「今日排程」看刀房時間軸與人力；「急診刀」看等待中的急刀；「術前準備」看明天要準備的東西；「📖 教學」有完整圖文說明。'},
+  {s:'[data-imp]',t:'📥 匯入刀表（總醫師）',d:'在 HIS 手術工作表按 Ctrl+A、Ctrl+C，按這裡貼上，就會自動排好刀序和人力。'},
+  {s:'[data-edmode]',t:'✏️ 排刀模式（總醫師）',d:'要調整刀序、房間、人力時才按；按「✓ 完成排刀」回到看刀表的畫面。'}],
+ 'hub.html':[
+  {t:'👋 這是科務入口',d:'全科共用的首頁：今天的刀房、值班、休假、公告，和所有網站的入口。'},
+  {s:'.kpis',t:'今日總覽',d:'今天和明天的刀房、急診刀、晨會、癌症討論會。點卡片就會打開那個網站。'},
+  {s:'.tabs a.ext',t:'其他網站',d:'分隔線後面是其他網站：刀房調度板、行事曆、排班、癌症討論會、交班、晨會。每個都可以各自加到主畫面。'},
+  {s:'#tabs a[href="#people"]',t:'人員名冊',d:'全科的名字、級別、在職都在這裡改，所有網站會一起更新。'},
+  {s:'#tabs a[href="#fb"]',t:'💬 回饋・更新',d:'有問題、想要新功能就寫在這裡；也看得到每次網站更新了什麼。'},
+  {s:'#tabs a[href="#guide"]',t:'📖 教學',d:'每個網站怎麼用的簡單說明，也可以從這裡重看每個網站的導覽。'},
+  {s:'#inst [data-alogin],#inst a[href="#me"]',t:'🔑 登入',d:'交班、癌症討論會要用 Google 帳號登入才看得到。沒有權限的話，登入後按「📨 申請存取權」。'}],
+ 'meeting.html':[
+  {t:'👋 這是泌尿科科會',d:'每週二的科部晨會：下次報告什麼、誰報告、重要公告與會議。'},
+  {s:'section.hero',t:'下次晨會',d:'下次晨會的日期和議程，按「看議程與建議」看完整內容。'},
+  {s:'.tabs',t:'分頁',d:'公告／規定、未來 12 週的規劃、下次晨會、過去的紀錄、每個人報告的統計。'},
+  {s:'[data-act=ics],[data-act=icsall]',t:'加入自己的行事曆',d:'重要會議可以一鍵加到 Google 日曆或 iPhone 行事曆，前一天會提醒。'},
+  {s:'[data-act=edit]',t:'✏️ 編輯（總醫師）',d:'要排晨會、改公告時才按。'}],
+ 'calendar.html':[
+  {t:'👋 這是科內行事曆',d:'晨會、癌症討論會、Seminar、學會與科內活動，都在同一個月曆。'},
+  {s:'select[data-ch=me]',t:'先選「我是」',d:'選好自己之後，就能回覆要不要參加，也會標出自己的值班。'},
+  {s:'.mgrid',t:'點一天看活動',d:'點月曆上的某一天，下面會列出那天的所有活動。'},
+  {s:'.cats',t:'分類',d:'點分類可以只看某一種活動，例如只看學會。'},
+  {s:'[data-act=gsync]',t:'📅 訂閱到 Google 日曆',d:'把自己要參加的會議自動放進自己的 Google 日曆。'},
+  {s:'[data-act=edit]',t:'✏️ 編輯',d:'要新增或修改活動時才按。'}],
+ 'roster.html':[
+  {t:'👋 這是住院醫師排班',d:'每個月的值班、門診、輪訓班表，排好後會自動帶進刀房調度板。'},
+  {s:'select[data-ch=me]',t:'先選「我是」',d:'選好自己，班表會標出你那一欄。'},
+  {s:'.bar',t:'換月份',d:'按 ◀ ▶ 換月份；旁邊會顯示這個月是「草稿」還是「已公告」。'},
+  {s:'[data-act=edit]',t:'✏️ 編輯',d:'要填不可值班的日子、或排班時按這裡。'},
+  {s:'.tabs',t:'分頁',d:'統計看每個人的班數；人員與規則設定排班規則；匯出・公告把班表貼到 LINE。'}],
+ 'cancer.html':[
+  {t:'👋 這是癌症討論會',d:'每週四的 GU 癌症討論會：下次要討論的個案、討論後的注意事項、統計。需要登入才看得到。'},
+  {s:'.tabs',t:'分頁',d:'手機版看名單最方便；下次討論會、注意事項、達文西術前、統計、個案追蹤（編輯）。'},
+  {s:'[data-act=scan]',t:'🔄 從 Drive 更新',d:'讀雲端硬碟裡最新的討論會名單與紀錄單。'}],
+ 'handoff.html':[
+  {t:'👋 這是交班網站',d:'黃部長住院病人、即將入院、其他主治、出院、特殊個案的交班。需要登入才看得到。'},
+  {s:'.tabs',t:'分頁',d:'依病人類別分開；數字是目前的人數。'},
+  {s:'#tools a.hbtn[href*="docs.google"]',t:'📄 交班單',d:'打開原本的 Google 文件交班單。'}],
+ 'study.html':[
+  {t:'👋 這是專科讀書',d:'專科考試的題庫、單字卡、模考與讀書計畫，每個人有自己的進度。需要登入。'},
+  {s:'.tabs',t:'分頁',d:'「今日」是今天該做的題目；單字卡、模考、口試、影像、錯題、進度都在上面。'}],
+ 'surg.html':[
+  {t:'👋 這是外科讀書',d:'外專與 ATLS 的背題、刷題、模考。需要登入。'},
+  {s:'[data-exam]',t:'選考試',d:'先選要準備外專還是 ATLS。'},
+  {s:'.tabs',t:'分頁',d:'背題、刷題、模考、錯題、重點、進度。'}]};
+const ENDSTEP={s:'#tourBtn',t:'❓ 隨時再看一次',d:'忘記怎麼用，按右下角的問號就會再跑一次導覽。'};
+let TS=null;
+function tourSteps(){const L=TOURS[page()];return L?L.concat([ENDSTEP]):null}
+const tvis=e=>{if(!e)return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'};
+function tfind(s){if(!s)return null;for(const x of s.split(',')){const L=[...document.querySelectorAll(x.trim())];const e=L.find(tvis);if(e)return e}return null}
+function tourEnd(done){if(!TS)return;TS.el.remove();TS=null;try{localStorage.setItem('or:tour:'+page(),'v1')}catch(e){}removeEventListener('resize',tourPos);removeEventListener('keydown',tourKey,true)}
+function tourKey(e){if(!TS)return;if(e.key==='Escape')tourEnd();else if(e.key==='ArrowRight'||e.key==='Enter'){e.preventDefault();tourGo(1)}else if(e.key==='ArrowLeft')tourGo(-1)}
+function tourPos(){if(!TS)return;const st=TS.L[TS.i],hl=TS.el.querySelector('.tr-hl'),bx=TS.el.querySelector('.tr-box'),phone=innerWidth<=700;
+ const e=st.s?tfind(st.s):null;
+ if(e){const r=e.getBoundingClientRect(),p=6;Object.assign(hl.style,{display:'block',left:(r.left-p)+'px',top:(r.top-p)+'px',width:(r.width+2*p)+'px',height:(r.height+2*p)+'px'})}
+ else{Object.assign(hl.style,{display:'block',left:'50%',top:'50%',width:'0px',height:'0px'})}
+ bx.style.left=bx.style.right=bx.style.top=bx.style.bottom='';
+ if(!e){Object.assign(bx.style,{left:'50%',top:'50%',transform:'translate(-50%,-50%)'});return}
+ bx.style.transform='';const r=e.getBoundingClientRect(),bh=bx.offsetHeight,bw=bx.offsetWidth;
+ if(phone){if(r.top+r.height/2>innerHeight/2){bx.style.top='12px'}else{bx.style.bottom='calc(84px + env(safe-area-inset-bottom))'}bx.style.left='12px';bx.style.right='12px';return}
+ let top=r.bottom+14;if(top+bh>innerHeight-10)top=Math.max(10,r.top-bh-14);
+ let left=Math.min(Math.max(10,r.left),innerWidth-bw-10);Object.assign(bx.style,{top:top+'px',left:left+'px'})}
+function tourShow(){if(!TS)return;const st=TS.L[TS.i],e=st.s?tfind(st.s):null;
+ if(st.s&&!e){TS.i+=TS.dir;if(TS.i<0||TS.i>=TS.L.length)return tourEnd(true);return tourShow()}
+ const n=TS.L.length,bx=TS.el.querySelector('.tr-box');
+ bx.innerHTML=`<div class="tr-n">${TS.i+1} / ${n}</div><b class="tr-t">${st.t}</b><p class="tr-d">${st.d}</p><div class="tr-b"><button data-tr="x" class="tr-skip">${TS.i===n-1?'':'略過'}</button><span>${TS.i?'<button data-tr="p">上一步</button>':''}<button data-tr="n" class="tr-go">${TS.i===n-1?'完成 👍':'下一步'}</button></span></div>`;
+ if(e){const r=e.getBoundingClientRect();if(r.top<70||r.bottom>innerHeight-90)e.scrollIntoView({block:'center'})}
+ requestAnimationFrame(()=>requestAnimationFrame(tourPos))}
+function tourGo(d){if(!TS)return;TS.dir=d;TS.i+=d;if(TS.i>=TS.L.length)return tourEnd(true);if(TS.i<0)TS.i=0;tourShow()}
+function tourStart(){const L=tourSteps();if(!L)return;if(TS)tourEnd();
+ const el=document.createElement('div');el.className='tr';el.innerHTML='<div class="tr-bk"></div><div class="tr-hl"></div><div class="tr-box" role="dialog" aria-live="polite"></div>';document.body.appendChild(el);
+ TS={el,L,i:0,dir:1};el.addEventListener('click',ev=>{const b=ev.target.closest('[data-tr]');if(!b)return;const k=b.dataset.tr;if(k==='x')tourEnd();else tourGo(k==='n'?1:-1)});
+ addEventListener('resize',tourPos);addEventListener('keydown',tourKey,true);tourShow()}
+window.SITE.tour=tourStart;
+try{const st=document.createElement('style');st.textContent=`
+.tr{position:fixed;inset:0;z-index:10010}.tr-bk{position:absolute;inset:0}
+.tr-hl{position:fixed;border-radius:12px;box-shadow:0 0 0 9999px rgba(10,20,25,.62);transition:all .25s ease;pointer-events:none;outline:3px solid #ffd27a}
+.tr-box{position:fixed;max-width:360px;background:var(--card,#fff);color:var(--ink,#0f262b);border-radius:16px;padding:14px 16px 12px;box-shadow:0 12px 40px rgba(0,0,0,.35);font:15px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+.tr-n{font-size:12px;color:var(--mut,#587076)}.tr-t{display:block;font-size:17px;margin:2px 0 4px}.tr-d{margin:0 0 10px}
+.tr-b{display:flex;justify-content:space-between;align-items:center;gap:8px}.tr-b span{display:flex;gap:8px}
+.tr-b button{font:inherit;border:1px solid var(--line,#ccc);background:transparent;color:inherit;border-radius:10px;padding:7px 14px;min-height:40px;cursor:pointer}
+.tr-b .tr-go{background:var(--scrub,#0b5563);border-color:var(--scrub,#0b5563);color:#fff;font-weight:700}.tr-b .tr-skip{border:0;color:var(--mut,#587076);padding-left:0}
+#tourBtn{position:fixed;right:18px;bottom:18px;z-index:950;width:44px;height:44px;border-radius:50%;border:0;background:var(--scrub,#0b5563);color:#fff;font:700 20px/1 system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;opacity:.85}
+#tourBtn:hover{opacity:1}
+@media (max-width:700px){.tr-box{max-width:none;width:calc(100% - 24px)}#tourBtn{bottom:calc(78px + env(safe-area-inset-bottom));right:12px;width:40px;height:40px;font-size:18px}}
+@media print{#tourBtn{display:none}}`;(document.head||document.documentElement).appendChild(st)}catch(e){}
+function tourInit(){if(!TOURS[page()])return;
+ if(!document.getElementById('tourBtn')){const b=document.createElement('button');b.id='tourBtn';b.type='button';b.textContent='?';b.title='使用導覽';b.setAttribute('aria-label','使用導覽');b.addEventListener('click',tourStart);document.body.appendChild(b)}
+ let want=false;try{want=new URLSearchParams(location.search).get('tour')==='1'||(!navigator.webdriver&&localStorage.getItem('or:tour:'+page())!=='v1')}catch(e){}
+ if(want)setTimeout(()=>{if(!TS&&!document.querySelector('.imodal,.authm'))tourStart()},1600)}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',tourInit);else tourInit();
 })();
