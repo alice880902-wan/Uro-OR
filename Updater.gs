@@ -147,7 +147,8 @@ function updateFromGitHub(withScopes) {
   const sha = ghMainSha_(), base = sha ? GH_RAW.replace(/main\/$/, sha + '/') : GH_RAW;
 
   // 1) 抓 GitHub 上的新版，任何一個抓不到就整個放棄（避免把專案改壞）
-  const fresh = GH_FILES.map(([path, name, type, sig]) => {
+  //    檔案清單用 GitHub 上新版 Updater.gs 的 GH_FILES（加上本檔的），新增的 .gs 一次就裝好，不用更新兩次
+  const fresh = ghFileList_(base).map(([path, name, type, sig]) => {
     const r = UrlFetchApp.fetch(base + path, { muteHttpExceptions: true });
     if (r.getResponseCode() !== 200) throw new Error('抓不到 GitHub 的 ' + path + '（' + r.getResponseCode() + '），請確認已合併到 main');
     const src = r.getContentText();
@@ -222,6 +223,31 @@ function updateFromGitHub(withScopes) {
     (needAuth ? '；⚠ 權限有變，請重新開啟試算表，按選單「🔄 程式更新 › 授權 Google 日曆同步」並允許授權（或在編輯器執行 cancerSync）' : '');
   ghLog_(msg, sha);
   return msg;
+}
+
+// 要更新的檔案：本檔 GH_FILES，加上 GitHub 新版 Updater.gs 裡多出來的（只收 repo 內的 .gs／.html）
+function ghFileList_(base) {
+  const list = GH_FILES.slice();
+  try {
+    const r = UrlFetchApp.fetch(base + 'Updater.gs', { muteHttpExceptions: true });
+    if (r.getResponseCode() === 200) ghParseFiles_(r.getContentText()).forEach(e => {
+      if (!list.some(x => x[0] === e[0] || x[1] === e[1])) list.splice(list.length - 2, 0, e);
+    });
+  } catch (e) { console.log(e); }
+  return list;
+}
+function ghParseFiles_(src) {
+  const m = /^const GH_FILES = \[\n([\s\S]*?)\n\];/m.exec(src), out = [];
+  if (!m) return out;
+  const re = /^\s*\['([\w./-]+\.(?:gs|html))',\s*'(\w+)',\s*'(SERVER_JS|HTML)',\s*(?:\/(.+)\/([a-z]*)|null)\],?\s*$/;
+  m[1].split('\n').forEach(line => {
+    const x = re.exec(line);
+    if (!x || x[1].indexOf('..') >= 0) return;
+    let sig = null;
+    if (x[4]) { try { sig = new RegExp(x[4], x[5]); } catch (e) { return; } }
+    out.push([x[1], x[2], x[3], sig]);
+  });
+  return out;
 }
 
 function ghApi_(method, path, body) {
