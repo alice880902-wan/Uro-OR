@@ -42,7 +42,7 @@ h2{font-size:18px;margin:0 0 8px}h3{font-size:16px;margin:14px 0 6px}
 .stat b{display:block;font:800 24px/1.2 system-ui,sans-serif;color:var(--acc);font-variant-numeric:tabular-nums}
 .stat span{font-size:12.5px;color:var(--mut)}
 @media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}}
-.muted{color:var(--mut);font-size:14px}.warn{color:var(--bad);font-size:14px}
+.muted{color:var(--mut);font-size:14px}.warnbox{border:2px solid var(--bad)}.warnbox h2{color:var(--bad)}.warn{color:var(--bad);font-size:14px}
 .tag{display:inline-block;background:var(--soft);color:var(--acc);border-radius:99px;padding:1px 10px;font-size:12.5px;font-weight:700;white-space:nowrap}
 .tag.ok{background:var(--okbg);color:var(--ok)}.tag.bad{background:var(--badbg);color:var(--bad)}.tag.wn{background:var(--warnbg);color:var(--warn)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
@@ -118,8 +118,8 @@ const IRB_SITE='https://www.chimei.org.tw/main/cmh_department/59024/indexInterne
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return JSON.parse(localStorage.getItem('rs:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('rs:'+k,JSON.stringify(v))}catch(e){}}};
-const TABS=[['home','🏠 首頁'],['papers','📋 論文進度'],['data','🗂 資料集'],['ideas','💡 構想・截止'],['wins','🏆 成果'],['irb','📝 IRB'],['write','✍️ 寫作'],['tools','🧮 工具'],['notion','📒 科內教學']];
-const PUBLIC=['irb','write','tools'];   // 不用登入也能看
+const TABS=[['home','🏠 首頁'],['papers','📋 論文進度'],['data','🗂 資料集'],['ideas','💡 構想・截止'],['wins','🏆 成果'],['irb','📝 IRB'],['write','✍️ 寫作'],['us','🎯 投稿・加分'],['tools','🧮 工具'],['notion','📒 科內教學']];
+const PUBLIC=['irb','write','us','tools'];   // 不用登入也能看
 const STAGES=['構想','IRB 準備','IRB 送審','IRB 通過','收案中','分析','撰寫','投稿','修稿','接受','發表','暫停'];
 const TYPES=['原著','病例報告','病例系列','回顧','系統性回顧／統合分析','Letter','研討會摘要','其他'];
 const DEID=['已去識別','編碼（對照表另存）','含識別資料','未確認'];
@@ -288,7 +288,7 @@ function irb(){const c=(R&&R.cfg)||{},site=c.irbSite||IRB_SITE;
   <li><b>回覆審查意見</b>：逐條回覆，修改處標示清楚，版本日期往後改。</li>
   <li><b>通過之後</b>：記下 IRB 編號和到期日，填到<a href="#papers">論文進度</a>；到期前送持續審查，做完送結案報告。</li></ol>
  <div class="row"><a class="btn" href="${esc(site)}" target="_blank" rel="noopener">🏥 奇美 IRB 網站（表格下載、PTMS）</a>${c.tpl?`<a class="btn ghost" href="${esc(c.tpl)}" target="_blank" rel="noopener">📂 科內 IRB 範本資料夾</a>`:''}</div>
- <p class="muted">表格請到 IRB 網站「表格下載」拿最新版；規定以 IRB 網站公告為準。</p></div>
+ <p class="muted">IRB 網站的「表格下載」每份表格都附<b>範例檔</b>，照著範例填最快；表格請下載最新版，規定以 IRB 網站公告為準。新案送審流程的教學投影片在<a href="#notion">科內 Notion 教學</a>「IRB申請」。</p></div>
  <div class="card"><h2>📋 新案（學術研究）送審文件</h2><table class="doclist"><tr><th></th><th>文件</th><th>重點</th></tr>${IRB_DOCS.map(([n,d,k])=>`<tr><td>${k}</td><td><b>${esc(n)}</b></td><td>${esc(d)}</td></tr>`).join('')}</table>
  <p class="muted">🤖 AI 可以起草・✍️ 本人簽名或自己確認・🖥️ PTMS 線上填寫・📎 附上現成文件</p></div>
  <div class="card"><h2>🔎 送審前自己檢查</h2><ul>
@@ -377,7 +377,55 @@ function write(){return `<div class="card"><h2>✍️ 寫一篇論文的順序</
   <li>AI 給的文獻一定要自己查 PubMed 確認存在、內容相符。</li>
   <li>多數期刊要求在 Methods 或致謝寫出用了哪個 AI、用在哪裡；AI 不能列為作者。</li>
   <li>投稿前查每本期刊自己的 AI 政策。</li></ul></div>
- <div class="card"><h2>🎓 升等、專科加分</h2><p class="muted">發表的論文、研討會報告怎麼算分，看<a href="study.html">讀書網站</a>的加分試算。</p></div>`}
+ <div class="card"><h2>📊 資料從哪裡來、統計找誰</h2><ul>
+  <li><b>學長姐收過的院內資料</b>：先到<a href="#data">資料集</a>看有沒有人收過同一類病人，問原收集人能不能合作，不要重收一次。</li>
+  <li><b>TriNetX</b>（多國病歷資料庫，適合找大樣本的對照組）：要先申請帳號，申請表、聯絡窗口和操作簡介在<a href="#notion">科內 Notion 教學</a>「資料收集」。登入網址 <a href="https://live.trinetx.com/" target="_blank" rel="noopener">live.trinetx.com</a>。</li>
+  <li><b>奇美醫學統計研究室</b>：可以線上預約統計諮詢。健保資料庫、院內資料協作或投稿意見回覆，要先填「研究專案送審文件清單」。預約方式和高醫生統講義（卡方、t 檢定、無母數、ANOVA、迴歸）在<a href="#notion">科內 Notion 教學</a>「醫學統計」。</li>
+  <li>題目、方法還沒定時先問主治醫師；樣本數可以先用<a href="#tools">工具</a>估。</li></ul></div>
+ <div class="card"><h2>🎓 升等、專科加分</h2><p class="muted">投哪本期刊加分最多、學會報告要附哪些佐證，看<a href="#us">🎯 投稿・加分</a>；自己的分數用<a href="study.html#bonus">讀書網站加分試算</a>算。</p>
+ <p class="warn">⚠️ 學會報告一定要拍照存證，沒有照片等佐證可能不計分。</p></div>`}
+
+/* ===== 投稿・加分（Urological Science） ===== */
+const US_STEPS=[
+ ['照投稿須知排版','分成 title page（作者、機構、通訊作者、致謝）和去識別的 blinded manuscript；keywords 和字數兩份都要放。'],
+ ['附報告指引 checklist','觀察性研究 STROBE、手術病例系列 PROCESS、病例報告 CARE；checklist 上填頁碼。'],
+ ['先跑 Paperpal 預檢','投稿系統要求附預檢報告，免費版就夠。投 Letter 時它會提醒沒有摘要、不是 IMRaD 架構，可以不理。'],
+ ['先收齊共同作者資料','系統要填每位作者的英文姓名、機構和 email，臨時問很花時間，寫稿時就先收好。'],
+ ['寫 cover letter','說明研究重點、為什麼適合這本期刊、沒有一稿多投、IRB 編號。'],
+ ['聲明自己確認','利益衝突、經費、倫理審查、AI 使用聲明由作者本人逐項確認。'],
+ ['Build PDF for Approval','系統把所有檔案組成一份 PDF，從頭看一次（圖表、字型、作者順序）再按送出。'],
+ ['修稿時','審稿回覆在系統裡沒有專門的檔案類型，用 Cover Letter 類別上傳；修改處標顏色、回覆寫頁碼行號。']];
+const US_CHECK=[
+ 'Kaplan-Meier 圖下方的 number at risk 要和分析用的族群一致（例如配對後的族群，不是配對前）。',
+ '有做傾向分數配對就附配對前後的 SMD（標準化差異），可以放補充資料。',
+ '每個 p 值都要寫用哪種檢定（卡方、t 檢定、Mann-Whitney、log-rank…）。',
+ 'Table 1 要列出缺值（missing）的人數。',
+ '每張表、每張圖都要在內文引用到，順序和編號一致。',
+ '名詞要定義清楚：例如「不適合某治療」的判定標準、手術方式有哪幾種要分開說明。',
+ '結論不要說得比資料強：回溯研究避免寫「不劣於」「證明」，改用「相近」「可能」。'];
+function us(){return `<div class="card"><h2>🎯 為什麼先想 Urological Science</h2><ul>
+  <li>泌尿科專科醫師加分裡，<b>Urological Science 和 JCR 前 34% 的期刊同分</b>：原著 3 分、文獻回顧或病例分析 2 分、Letter、病例報告或短評 1 分。</li>
+  <li>投其他 SCI 期刊時，文中每引用一篇 Urological Science 的文章加 0.3 分，最多 1 分。</li>
+  <li>它是台灣泌尿科醫學會的期刊，國內的病例系列、病例報告、Letter 也有機會；科內不少論文都投在這裡。</li>
+  <li>共同作者人數會影響得分，加分總上限 10 分；規則以學會最新公告為準。</li></ul>
+ <div class="row"><a class="btn" href="study.html#bonus">🧮 讀書網站加分試算（可產生附件4 Word）</a></div></div>
+ <div class="card warnbox"><h2>📸 學會報告要拍照，才真的能申請加分</h2>
+ <p>申請時要附<b>會議摘要、會議手冊有你名字的那一頁、會議議程、出席證明、報告現場照片</b>等佐證，並用螢光筆標出你的名字。<b>資料不全不計分，而且不會另外通知。</b></p><ul>
+  <li>上台或站海報前，請同事幫你拍：能看到你、投影片標題或海報、會議名稱背板。</li>
+  <li>當場就把手冊那一頁、議程拍下來，出席證明（或報到紀錄）存好，會後常常找不到。</li>
+  <li>同一篇在不同會議報告，只算一次；同一篇先在會議報告、之後又發表成期刊論文，會議分數減半，要自己註明。</li>
+  <li>每場國外會議（AUA、EAU 以外）和國內會議都有單場上限，算分前先用加分試算看一下。</li></ul></div>
+ <div class="card"><h2>📮 投稿步驟（Urological Science 投稿系統）</h2><ol class="steps">${US_STEPS.map(([a,b])=>`<li><b>${a}</b>：${b}</li>`).join('')}</ol></div>
+ <div class="card"><h2>🔎 送出前自己對一次：編輯初審常被退回的地方</h2><p class="muted">投稿後編輯會先做技術檢查，沒過就退回修改，還沒送外審就多花一個來回。下面是科內實際被要求修改過的地方。</p><ul>${US_CHECK.map(x=>`<li>${x}</li>`).join('')}</ul></div>
+ <div class="card"><h2>💬 科內投稿經驗</h2><ul>
+  <li><b>先投高、再改投</b>：可以先投影響係數較高的期刊，沒上再改投 Urological Science。每換一本都要重排格式、換 checklist 和作者聲明表，一篇稿子這樣換三、四本、花兩個月很常見，所以第一版就照最嚴的格式寫。</li>
+  <li><b>被退稿不一定結束</b>：有一篇病例系列被退稿後，寫信問主編能不能改成 Letter，主編同意後引用原稿編號重新投。</li>
+  <li><b>審稿回覆有期限</b>：收到修稿通知就把截止日記到<a href="#papers">論文進度</a>，回覆可以用<a href="#write">寫作</a>的回覆原則逐條寫。</li>
+  <li><b>作者順序、通訊作者</b>先和主治醫師講好再開始寫。</li></ul></div>
+ <div class="card"><h2>🔗 查期刊</h2><ul>
+  <li><a href="https://jcr.clarivate.com/jcr/browse-journals" target="_blank" rel="noopener">JCR（Journal Citation Reports）</a>：查期刊排名落在前 34% 還是哪一段。</li>
+  <li><a href="https://mjl.clarivate.com/" target="_blank" rel="noopener">Master Journal List</a>：確認期刊有沒有被 SCI（SCIE）收錄。</li>
+  <li><a href="https://jane.biosemantics.org/" target="_blank" rel="noopener">JANE</a>：貼摘要找適合的期刊。</li></ul></div>`}
 
 /* ===== 工具 ===== */
 // 標準常態分布的反函數（Acklam 近似）
@@ -445,7 +493,7 @@ function notion(){const pub=NOTION_SITE+docId;
 /* ===== 畫面 ===== */
 function render(){head();
  if(tab==='notion'){$('#main').innerHTML=notion();return}
- if(PUBLIC.includes(tab)){$('#main').innerHTML=tab==='irb'?irb():tab==='write'?write():tools();return}
+ if(PUBLIC.includes(tab)){$('#main').innerHTML=tab==='irb'?irb():tab==='write'?write():tab==='us'?us():tools();return}
  const g=gate();if(g){$('#main').innerHTML=g;return}
  const c=R.cfg||{},top=c.note?`<div class="notice">📣 ${esc(c.note)}</div>`:'';
  $('#main').innerHTML=top+(tab==='papers'?papers():tab==='data'?data():tab==='ideas'?ideas():tab==='wins'?wins():home())}
