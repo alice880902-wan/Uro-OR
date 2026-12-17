@@ -119,7 +119,7 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.ok(/IRB 草稿產生器/.test(P.main()) && /計畫主持人聲明書/.test(P.main()) && /chimei\.org\.tw/.test(P.main()));
     assert.ok(/範例檔/.test(P.main()));
     P.X.setTab('us'); P.X.render();
-    assert.ok(/Urological Science/.test(P.main()) && /拍照/.test(P.main()) && /資料不全不計分/.test(P.main()) && /study\.html#bonus/.test(P.main()) && /Paperpal/.test(P.main()));
+    assert.ok(/Urological Science/.test(P.main()) && !/拍照/.test(P.main()) && /study\.html#bonus/.test(P.main()) && /Paperpal/.test(P.main()));
     assert.ok(/#us/.test(P.tabs()));
     P.X.setTab('write'); P.X.render();
     assert.ok(/TriNetX/.test(P.main()) && /統計研究室/.test(P.main()) && /#us/.test(P.main()));

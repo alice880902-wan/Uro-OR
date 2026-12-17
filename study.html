@@ -602,7 +602,12 @@ function bonusView(){
   ${s==='journal'?refBox():''}
   ${R.rows.map((r,ix)=>BS.items[ix].sec===s?rowHtml(BS.items[ix],ix):'').join('')}
   <button class="btn ghost small" data-b="add" data-s="${s}">＋ 新增一筆</button>`;
- return `<div class="card"><h2>筆試加分試算</h2>
+ return `<div class="card" style="border:2px solid var(--bad)"><h2 style="color:var(--bad)">📸 學會報告要拍照，才真的能申請加分</h2>
+  <p>會議報告要附<b>會議摘要、會議手冊有你名字的那一頁、會議議程、出席證明、報告現場照片</b>等佐證，並用螢光筆標出你的名字。<b>資料不全不計分，而且不會另外通知。</b></p>
+  <ul><li>上台或站海報前，請同事幫你拍：能看到你、投影片標題或海報、會議名稱背板。</li>
+  <li>當場就把手冊那一頁、議程拍下來，出席證明（或報到紀錄）存好，會後常常找不到。</li>
+  <li>同一篇在不同會議報告只算一次；同一篇會議報告後又發表成期刊論文，會議分數減半，要自己註明（下面每筆可以勾）。</li></ul></div>
+ <div class="card"><h2>筆試加分試算</h2>
   <div class="big center" style="font-size:40px">${R.total} <span class="muted" style="font-size:16px">/ ${BS.caps.total||'無'} 分</span></div>
   <p class="muted">依「論文發表清單及自評分數表」規則計算；分數與上限預設為 115 年簡章（簡章改版請在最下面修改）。論文須是筆試當日前 5 年內、泌尿科主題，且以第 1 作者或通訊作者發表；會議報告須在筆試前發表。最終以資格審核委員認定為準。資料只存在這支手機／電腦的瀏覽器。</p>
   <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><input placeholder="考生姓名" value="${esc(BS.name||'')}" data-b="name" style="width:8em">
