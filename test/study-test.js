@@ -966,6 +966,17 @@ t('Notion：網址轉 ID、目錄頁找「Ch N」子頁、頁面轉文字（表�
   assert.deepStrictEqual(plain(N.studyKb_({}, { ch: 97 })), [], '沒設定密鑰就不抓');
 });
 
+t('Notion 章節目錄：子區塊讀不到也不丟錯、照樣存快取，今日題目不會每次重抓 Notion', () => {
+  const E = kbEnv(); const F = fakeNotion(E); const f0 = E.UrlFetchApp.fetch;
+  E.UrlFetchApp.fetch = (u, o) => (/tog-1/.test(u) ? { getResponseCode: () => 404, getContentText: () => '{}' } : f0(u, o));
+  assert.deepStrictEqual(plain(E.studyNotionChapters_()), {});
+  const n = F.calls.length;
+  E.studyNotionChapters_();
+  assert.strictEqual(F.calls.length, n, '失敗也有快取');
+  const G = kbEnv(); fakeNotion(G); let t = 0; G.Date = { now: () => (t += 5000) };
+  assert.doesNotThrow(() => G.studyNotionChapters_(), '超過時間就停');
+});
+
 t('解析：有知識庫時依據是該章 Notion 頁面＋必背，要求只根據資料', () => {
   const E = kbEnv(); fakeNotion(E);
   E.sheets['題目'].data.push(['k1', 'mcq', 97, '', '結石', '5 mm 遠端輸尿管結石首選哪個藥？', JSON.stringify(['tamsulosin', 'thiazide']), 'A', '', '', '考古題 113', '', '啟用']);

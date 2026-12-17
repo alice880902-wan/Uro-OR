@@ -2204,19 +2204,23 @@ function studyNotionText_(id, max) {
   return text;
 }
 // Campbell 目錄頁底下「Ch N : 章名」的子頁 → { N: 頁面 ID }（12 小時快取）
-function studyNotionChapters_() {
+// 每題都會用到（章節連結），所以這裡絕不能卡住今日題目：最多花 8 秒；讀失敗或沒讀完也存快取，1 小時後再試，不會每次載入都重跑
+function studyNotionChapters_(ms) {
   const C = CacheService.getScriptCache();
   const hit = C.get('study:nch');
   if (hit) return JSON.parse(hit);
   const root = studyNotionId_(studyProp_('STUDY_NOTION_ROOT'));
-  const map = {};
+  const map = {}, t0 = Date.now(), limit = ms || 8000;
+  let full = true;
   if (root && studyProp_('STUDY_NOTION_TOKEN')) {
     let calls = 0;
     const walk = (bid, depth) => {
       let cur = '';
       do {
-        if (calls++ >= 30) return;
-        const j = studyNotion_('get', 'blocks/' + bid + '/children?page_size=100' + (cur ? '&start_cursor=' + encodeURIComponent(cur) : ''));
+        if (calls++ >= 30 || Date.now() - t0 > limit) { full = false; return; }
+        let j;
+        try { j = studyNotion_('get', 'blocks/' + bid + '/children?page_size=100' + (cur ? '&start_cursor=' + encodeURIComponent(cur) : '')); }
+        catch (e) { full = false; console.log('Notion 章節目錄', bid, e); return; }
         (j.results || []).forEach(b => {
           if (b.type === 'child_page') {
             const m = String((b.child_page || {}).title || '').match(/^\s*Ch(?:apter)?\.?\s*(\d+)\b/i);
@@ -2228,7 +2232,7 @@ function studyNotionChapters_() {
     };
     walk(root, 0);
   }
-  C.put('study:nch', JSON.stringify(map), 43200);
+  C.put('study:nch', JSON.stringify(map), full ? 43200 : 3600);
   return map;
 }
 // 一章的知識庫頁 ID：章節分頁「筆記連結」是 Notion 網址就用它，否則用目錄頁找到的
