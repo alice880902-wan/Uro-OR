@@ -256,6 +256,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2026.12.17-4',d:'2026-12-17',t:'同事用 AI 改網站不用再等審核',s:['科務入口'],i:['有 GitHub 權限的同事，用 AI 改好後可以自己合併，幾分鐘後直接上線','協作說明加上合併前自我檢查與改壞時怎麼還原']},
  {v:'2026.12.17-3',d:'2026-12-17',t:'內建病歷系統網址：交班網站、交班單、病歷匯出書籤都能一鍵開病歷',s:['泌尿科交班網站','交班單小幫手','院內小工具'],i:['交班網站病人卡片的病歷號旁多一個「🔗 病歷」；交班單小幫手游標所在那一列也有「🔗 開病歷」','第一次按會問你的人事號（網址裡的 iuser），之後記住；要換人事號按住 Shift 再點','病歷匯出書籤的「🔎 開啟病歷」還沒記住網址時也改用內建網址','只有院內電腦連得到病歷系統；病歷系統的連線碼若換新，要通知改程式']},
  {v:'2026.12.17-2',d:'2026-12-17',t:'A+ 交班小幫手 v0.2.17：Drain 最近一班的量補回來',s:['A+ 交班小幫手'],i:['Foley 以外的管路（PCN、CWV、Pigtail、JP 等）一定在括號寫最近一個班的量，如 P(L) 400->350(80)；只有 Foley 不寫']},
  {v:'2026.12.17',d:'2026-12-17',t:'A+ 交班小幫手 v0.2.16：手術寫 op finding',s:['A+ 交班小幫手','交班'],i:['做完的手術在 Treatment 同一行簡述 op finding：TURP／TUEP 的 specimen 幾 g、Foley 尺寸與 balloon 打多少、blood loss 幾 cc、其他重要發現','交班單原本只寫「12/1 TURP」的，接受建議後 op finding 接在那一行後面，不多一行（交班網站與交班單側邊欄都一樣）']},
@@ -470,8 +471,8 @@ function fbPage(){if(S.err==='nosync')return setupCard();
   <div class="row"><input id="fbName" placeholder="你的名字（可不填）" style="width:160px" value="${esc(LS.get('fbname')||(window.AUTH?AUTH.name():''))}"><select id="fbCat" aria-label="哪個網站">${FBC.map(c=>`<option ${c===pre?'selected':''}>${c}</option>`).join('')}</select></div>
   <textarea id="fbText" rows="3" style="width:100%;margin-top:8px" placeholder="例：希望首頁可以顯示明天的值班…（請勿填病人姓名或病歷號）">${esc(fbDraft)}</textarea>
   <div class="row"><button class="btn p" data-act="fbadd">送出回饋</button><span class="note">${esc(fbMsg)}</span></div></section>
- <section class="card" style="margin-top:14px"><h2>🛠️ 想自己動手加功能？ <small>用 AI 改網站，管理者審核後上線</small></h2>
-  <p class="note" style="margin:4px 0 8px">不會寫程式也可以：用 Claude Code、ChatGPT（Codex）、GitHub Copilot、Google Jules 等 AI 工具，白話描述你想要的功能，AI 會修改程式並送出修改申請（PR），管理者看過、合併後網站就會更新。請先把 GitHub 帳號告訴管理者開權限。這個專案是公開的，<b>不要給 AI 任何病人資料</b>。</p>
+ <section class="card" style="margin-top:14px"><h2>🛠️ 想自己動手加功能？ <small>用 AI 改網站，合併後直接上線</small></h2>
+  <p class="note" style="margin:4px 0 8px">不會寫程式也可以：用 Claude Code、ChatGPT（Codex）、GitHub Copilot、Google Jules 等 AI 工具，白話描述你想要的功能，AI 會修改程式、送出修改申請（PR）並自己合併，不用等審核，幾分鐘後網站就更新。請先把 GitHub 帳號告訴管理者開權限；合併前請先看過截圖，改壞了可以還原。這個專案是公開的，<b>不要給 AI 任何病人資料</b>。</p>
   <div class="row"><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="${GH_GUIDE}" target="_blank" rel="noopener">📖 看教學（協作說明）</a><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="https://github.com/ttimcom-hue/Uro-OR" target="_blank" rel="noopener">GitHub 專案</a></div></section>
  <section class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="seg"><button class="${fbShow==='open'?'on':''}" data-act="fbshow" data-v="open">待處理 ${open.length}</button><button class="${fbShow==='done'?'on':''}" data-act="fbshow" data-v="done">已解決 ${done.length}</button></div><span class="note">處理完把左邊打勾，就會移到「已解決」。</span></div>
   ${L.length?`<ul class="fbl">${L.map(item).join('')}</ul>`:`<p class="note">${fbShow==='done'?'還沒有已解決的回饋。':'沒有待處理的回饋。'}</p>`}</section>
