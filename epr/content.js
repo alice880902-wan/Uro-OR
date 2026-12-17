@@ -63,7 +63,8 @@
     researchAdt: '',       // 單一病人：ADT 開始日（空白＝從用藥自動推估）
     researchArpi: '',      // 單一病人：ARPI 開始日
     researchExport: null,  // 自訂 Excel 輸出的工作表、基本資料欄位與檢驗群組
-    over8Years: false      // 預設只抓 1-7 年；勾選才去撈 8-14 年、15-21 年…的就診紀錄
+    over8Years: false,     // 預設只抓 1-7 年；勾選才去撈 8-14 年、15-21 年…的就診紀錄
+    accessReason: ''       // 調閱理由（空白＝研究用自動選「教學研究」、其他自動選「臨床業務」；'manual'＝手動點）
   };
   const OVERLAY_ID = 'epr-exporter-overlay';
   const state = {
@@ -1651,13 +1652,70 @@
     await expandAll(s);
     return true;
   }
+  // 自動處理奇美 EPR 的「調閱理由」彈窗（選理由後按「查詢」；若設為 manual 則暫停等使用者手動點）
+  function findAccessModal() {
+    for (const d of allDocs()) {
+      const cands = [...d.querySelectorAll('.modal.in, .modal.show, [role=dialog], .ui-dialog, .swal2-popup, div')].filter(el => {
+        if (!visible(el)) return false;
+        const t = textOf(el);
+        return t.includes('調閱理由') && t.includes('查詢') && t.length < 1500;
+      });
+      if (cands.length) return cands[cands.length - 1]; // 最內層的對話框
+    }
+    return null;
+  }
+  async function handleAccessReason(s) {
+    const dlg = findAccessModal();
+    if (!dlg) return false;
+    if (s.accessReason === 'manual') {
+      overlay('⚠ 畫面上出現「調閱理由」視窗：請手動選擇理由並按「查詢」…');
+      for (let i = 0; i < 120 && findAccessModal() && !state.stop; i++) await sleep(500);
+      await waitIdle(s);
+      return true;
+    }
+    const reason = s.accessReason || (s.research ? '教學研究' : '臨床業務');
+    // 找到對應理由的 radio／label 並點擊
+    let radio = null, lbl = null;
+    for (const el of dlg.querySelectorAll('label, span, td, div')) {
+      if (textOf(el) !== reason) continue;
+      lbl = el;
+      const fid = el.getAttribute && el.getAttribute('for');
+      radio = (fid && dlg.ownerDocument.getElementById(fid)) ||
+        (el.querySelector && el.querySelector('input[type=radio]')) ||
+        (el.previousElementSibling && el.previousElementSibling.tagName === 'INPUT' ? el.previousElementSibling : null) ||
+        (el.parentElement && el.parentElement.querySelector('input[type=radio]'));
+      if (radio) break;
+    }
+    if (radio) {
+      try { radio.checked = true; } catch (e) {}
+      clickEl(radio);
+      radio.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (lbl) clickEl(lbl);
+    await sleep(200);
+    const qBtn = [...dlg.querySelectorAll('button, a, input[type=button], input[type=submit]')].find(b => visible(b) && /^查詢$/.test(textOf(b) || b.value || ''));
+    if (qBtn) {
+      clickEl(qBtn);
+      for (let i = 0; i < 20 && findAccessModal() && !state.stop; i++) await sleep(400);
+      await waitIdle(s);
+      await sleep(300);
+      return true;
+    }
+    return false;
+  }
+
   // 確保目前顯示的是就診清單：看不到清單列就點「彙總」分頁（切換年份後也可能被帶回首頁），最多試兩次
   async function ensureList(s, getRows) {
     for (let i = 0; i < 2; i++) {
+      await handleAccessReason(s);
       if (getRows().length) return true;
       if (!(await openSummaryTab(s))) return false;
+      await handleAccessReason(s);
       // 清單常在點了之後才慢慢載入（Loading…）：最多等 12 秒
-      for (let t = 0; t < 24 && !getRows().length && !state.stop; t++) await sleep(500);
+      for (let t = 0; t < 24 && !getRows().length && !state.stop; t++) {
+        if (findAccessModal()) await handleAccessReason(s);
+        await sleep(500);
+      }
     }
     return getRows().length > 0;
   }
@@ -1678,6 +1736,7 @@
     const px = prefix ? prefix + ' ' : '';
     state.curTitle = '彙總'; state.campusDiag = '';
     overlay(`${px}讀取彙總…`);
+    await handleAccessReason(s);
     const menuEls = menuItems(s).map(x => x.el);          // 擷取時把選單列本身排除
     const skipEls = [...menuEls];
     await waitIdle(s);
@@ -1931,8 +1990,9 @@
   async function switchPatient(no, s) {
     if (/[?&]ipatient=/.test(location.href)) {
       const target = buildPatientUrl(no);
-      if (target === location.href) { await waitIdle(s); await expandAll(s); return; } // 已經是這位病人
+      if (target === location.href) { await waitIdle(s); await handleAccessReason(s); await expandAll(s); return; } // 已經是這位病人
       const ok = await navTo(target, s, listSig(s));
+      await handleAccessReason(s);
       await expandAll(s);
       if (ok) return;
     }
@@ -1953,6 +2013,7 @@
     state.lastActivity = Date.now();
     await waitIdle(s);
     await sleep(400);
+    await handleAccessReason(s);
   }
 
   // 批量：多位病人，每位各產生一份
@@ -2318,6 +2379,7 @@
       <div style="${card}">${step(3)}<b>開始</b>
         <span style="margin-left:6px">速度 ${sel('spd', [[5, '慢（最安全）'], [3, '一般'], [1.5, '快']], s.delay)}</span>
         <div style="margin-top:5px"><label style="font-size:12px;cursor:pointer"><input type="checkbox" class="over8" ${s.over8Years ? 'checked' : ''}> 年份超過 8 年（也撈 8–14 年、15–21 年…的舊就診紀錄）</label></div>
+        <div style="margin-top:4px;font-size:12px">調閱理由 ${sel('ar', [['', '自動（研究＝教學研究／其他＝臨床業務）'], ['教學研究', '教學研究'], ['臨床業務', '臨床業務'], ['癌登', '癌登'], ['統計分析', '統計分析'], ['manual', '手動選擇（跳出時等我點）']], s.accessReason || '')}</div>
         <div style="margin-top:6px">
           <button data-b="start" class="goOne" style="background:#3b82f6;color:#fff;font-size:14px;padding:5px 14px">▶ 開始匯出這位病人</button>
           <button data-b="batch" class="goMany" style="background:#3b82f6;color:#fff;font-size:14px;padding:5px 14px;display:none">▶ 開始批量匯出</button>
@@ -2473,7 +2535,7 @@
       b.style.cssText = (primary ? 'padding:4px 8px;' : '') + (b.getAttribute('style') || '') + ';border:0;border-radius:4px;cursor:pointer;' + (primary ? '' : 'padding:4px 8px;background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, over8Years: o.querySelector('.over8').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, handoff: isHo(), handoffPrompt: (() => { const v = o.querySelector('.hprompt').value.trim(); return v === EPR_HANDOFF.DEFAULT_PROMPT.trim() ? '' : v; })(), researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim(), researchExport: readExport() });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, over8Years: o.querySelector('.over8').checked, accessReason: o.querySelector('.ar').value, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, handoff: isHo(), handoffPrompt: (() => { const v = o.querySelector('.hprompt').value.trim(); return v === EPR_HANDOFF.DEFAULT_PROMPT.trim() ? '' : v; })(), researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim(), researchExport: readExport() });
         const mode = curMode();
         if (a === 'close') o.remove();
         else if (a === 'diag') {
