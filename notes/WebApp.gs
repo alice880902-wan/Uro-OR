@@ -42,6 +42,7 @@ function hubApi_(b) {
     return w;
   }
   if (!staff) throw new Error('這個帳號沒有權限，請用科內核可的帳號登入（交班單的共用對象）');
+  if (b.op === 'research_doc') return researchDoc_(b, me);   // 研究論文頁（research.html）的教學：讀科內 Notion 頁面
   if (b.op === 'upInit') return upInit_(b, me);
   if (b.op === 'upCommit') return upCommit_(b, me);
   if (b.op === 'driveCopy') return driveCopy_(b, me);
@@ -669,4 +670,105 @@ function refreshNotionToken_() {
     Logger.log('Notion token 更新失敗：' + e);
     return false;
   }
+}
+
+// ================= 研究論文頁（research.html）：IRB／論文教學從科內 Notion 同步 =================
+// 根頁面：指令碼屬性 RESEARCH_DOC_ID（Notion 頁面連結或 ID），沒設就用下面的預設（Tim 2026-12-17 給的科內 Notion 教學頁）。
+// 只讀根頁面和它底下的子頁面（往上找 parent 確認），其他頁面一律拒絕。讀到的內容轉成簡化 JSON（notionToDoc_，Lib.gs），快取 30 分鐘。
+// 要讓 Notion 連線（integration／OAuth）讀得到：在 Notion 打開那一頁 → ⋯ → 連線（Connections）→ 加入這個程式用的連線。
+const RESEARCH_DOC_ROOT = '208297bd59bd801fa470f96a86fc1da3';
+const RESEARCH_DOC_TTL = 1800;
+const RESEARCH_MAX_BLOCKS = 800, RESEARCH_MAX_CALLS = 80;
+
+function researchRoot_() {
+  const v = secretOrEmpty_('RESEARCH_DOC_ID');
+  return normalizeNotionId_((v && notionIdFromLink_(v)) || v || RESEARCH_DOC_ROOT);
+}
+// 讀得到 Notion 的目標：科內 workspace 優先
+function researchTargets_() {
+  const L = (CONFIG.NOTION_TARGETS || []).filter(t => secretOrEmpty_(t.prefix + '_TOKEN'));
+  return L.filter(t => t.key === 'dept').concat(L.filter(t => t.key !== 'dept'));
+}
+function researchCacheGet_(key) {
+  const C = CacheService.getScriptCache(), head = C.get(key);
+  if (!head) return null;
+  const n = +head;
+  if (!(n > 0)) return null;
+  const keys = []; for (let i = 0; i < n; i++) keys.push(key + ':' + i);
+  const all = C.getAll(keys);
+  let s = '';
+  for (let i = 0; i < n; i++) { const p = all[key + ':' + i]; if (p == null) return null; s += p; }
+  try { return JSON.parse(s); } catch (e) { return null; }
+}
+function researchCachePut_(key, obj) {
+  const s = JSON.stringify(obj), C = CacheService.getScriptCache(), o = {}, size = 90000;
+  const n = Math.ceil(s.length / size);
+  if (n > 20) return;   // 太大就不快取
+  for (let i = 0; i < n; i++) o[key + ':' + i] = s.slice(i * size, (i + 1) * size);
+  o[key] = String(n);
+  try { C.putAll(o, RESEARCH_DOC_TTL); } catch (e) {}
+}
+// 這一頁是不是在根頁面底下（往上最多找 8 層）
+function researchUnder_(page, root) {
+  let p = page && page.parent;
+  for (let i = 0; i < 8 && p; i++) {
+    if (p.type === 'page_id') {
+      const id = normalizeNotionId_(p.page_id);
+      if (id === root) return true;
+      p = notion_('get', '/pages/' + id).parent;
+    } else if (p.type === 'block_id') p = notion_('get', '/blocks/' + p.block_id).parent;
+    else if (p.type === 'database_id') p = notion_('get', '/databases/' + p.database_id).parent;
+    else return false;
+  }
+  return false;
+}
+function researchBlocks_(id, depth, cnt) {
+  const out = [];
+  let cursor = '';
+  do {
+    if (cnt.calls++ >= RESEARCH_MAX_CALLS) { cnt.cut = 1; break; }
+    const j = notion_('get', `/blocks/${id}/children?page_size=100${cursor ? '&start_cursor=' + encodeURIComponent(cursor) : ''}`);
+    (j.results || []).forEach(b => out.push(b));
+    cnt.n += (j.results || []).length;
+    cursor = j.has_more ? j.next_cursor : '';
+  } while (cursor && cnt.n < RESEARCH_MAX_BLOCKS);
+  if (cursor) cnt.cut = 1;
+  out.forEach(b => {
+    if (b.has_children && b.type !== 'child_page' && b.type !== 'child_database' && depth < 3 && cnt.n < RESEARCH_MAX_BLOCKS) b._kids = researchBlocks_(b.id, depth + 1, cnt);
+  });
+  return out;
+}
+function researchTitle_(page) {
+  const props = (page && page.properties) || {};
+  for (const k in props) if (props[k] && props[k].type === 'title') return (props[k].title || []).map(x => x.plain_text || '').join('');
+  return '';
+}
+function researchDoc_(b, me) {
+  const root = researchRoot_();
+  const id = b.id ? normalizeNotionId_(notionIdFromLink_(String(b.id)) || b.id) : root;
+  if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('Notion 頁面 ID 不對');
+  const key = 'rdoc:' + id;
+  if (!(b.fresh && me.admin)) { const hit = researchCacheGet_(key); if (hit) return hit; }
+  const T = researchTargets_();
+  if (!T.length) throw new Error('筆記程式還沒設定 Notion 連線');
+  let last = null;
+  for (const t of T) {
+    useTarget_(t);
+    try {
+      const page = notion_('get', '/pages/' + id);
+      if (id !== root && !researchUnder_(page, root)) throw Object.assign(new Error('這一頁不在研究教學底下'), { stop: 1 });
+      const cnt = { n: 0, calls: 0 };
+      const blocks = researchBlocks_(id, 0, cnt);
+      const out = { id: id, root: root, title: researchTitle_(page) || '研究教學', url: page.url || '', edited: page.last_edited_time || '',
+        icon: (page.icon && page.icon.emoji) || '', parent: normalizeNotionId_((page.parent && page.parent.page_id) || ''),
+        blocks: notionToDoc_(blocks), cut: !!cnt.cut, at: new Date().toISOString() };
+      researchCachePut_(key, out);
+      return out;
+    } catch (e) {
+      if (e.stop) throw e;
+      last = e;
+    }
+  }
+  if (last && (last.code === 404 || last.code === 403 || last.code === 401)) throw new Error('Notion 連線讀不到這一頁：請在 Notion 打開教學頁 → ⋯ → 連線，加入筆記程式用的連線');
+  throw last || new Error('讀不到 Notion');
 }

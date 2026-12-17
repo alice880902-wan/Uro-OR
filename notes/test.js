@@ -621,4 +621,33 @@ t('自動偵測筆記分類：標題底下的頁面、挑資料庫、和手動�
   assert.ok(m[1].auto && m[1].words === '南區月會' && /^a/.test(m[1].key), '自動分類：關鍵字＝頁面名稱');
 });
 
+t('研究論文頁：Notion 區塊轉成網頁用的 JSON', () => {
+  const rt = (s, x) => [Object.assign({ plain_text: s, annotations: {} }, x || {})];
+  const out = L.notionToDoc_([
+    { type: 'heading_2', heading_2: { rich_text: rt('IRB 送審') } },
+    { type: 'paragraph', paragraph: { rich_text: [{ plain_text: '看', annotations: {} }, { plain_text: '官網', annotations: { bold: true }, href: 'https://example.org/irb' }, { plain_text: 'x', annotations: {}, href: 'javascript:alert(1)' }] } },
+    { type: 'bulleted_list_item', bulleted_list_item: { rich_text: rt('計畫書') }, _kids: [{ type: 'bulleted_list_item', bulleted_list_item: { rich_text: rt('背景') } }] },
+    { type: 'to_do', to_do: { rich_text: rt('訓練時數'), checked: true } },
+    { type: 'callout', callout: { rich_text: rt('提醒'), icon: { emoji: '💡' } } },
+    { type: 'child_page', id: 'abcd-ef', child_page: { title: '論文寫作' } },
+    { type: 'column_list', column_list: {}, _kids: [{ type: 'column', column: {}, _kids: [{ type: 'paragraph', paragraph: { rich_text: rt('左欄') } }] }] },
+    { type: 'table', table: { has_column_header: true }, _kids: [{ type: 'table_row', table_row: { cells: [rt('文件'), rt('簽名')] } }, { type: 'table_row', table_row: { cells: [rt('聲明書'), rt('要')] } }] },
+    { type: 'image', image: { type: 'external', external: { url: 'https://example.org/a.png' }, caption: [] } },
+    { type: 'divider', divider: {} },
+    { type: 'unsupported', unsupported: {} },
+    { type: 'paragraph', archived: true, paragraph: { rich_text: rt('刪掉的') } }
+  ]);
+  const types = out.map(x => x.t).join(',');
+  assert.strictEqual(types, 'h2,p,ul,todo,co,page,p,table,img,hr');
+  assert.strictEqual(out[1].r[1].b, 1);
+  assert.strictEqual(out[1].r[1].h, 'https://example.org/irb');
+  assert.ok(!out[1].r[2].h, '只留 http(s) 連結');
+  assert.strictEqual(out[2].k[0].r[0].s, '背景');
+  assert.strictEqual(out[3].ck, 1);
+  assert.strictEqual(out[4].ic, '💡');
+  assert.strictEqual(out[5].id, 'abcdef');
+  assert.strictEqual(out[6].r[0].s, '左欄', '欄位攤平');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(out[7].rows)), [['文件', '簽名'], ['聲明書', '要']]);
+});
+
 console.log(`\n全部通過（${n} 項）`);
