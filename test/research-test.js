@@ -133,6 +133,7 @@ const tick = () => new Promise(r => setImmediate(r));
     for (const k of ['投稿流程：期刊選擇、Submission、Revision', 'JANE', 'Master Journal List', 'Guide for Authors', 'submit revision', 'Major revision', 'proof']) assert.ok(P.main().includes(k), k);
     for (const [, , p] of P.X.SUBMIT_STAGES) assert.ok(/【/.test(p) && !P.X.phi(p) && /不要|查證/.test(p), p.slice(0, 30));
     for (const k of ['病例報告', '病例系列', '回溯世代研究', 'TriNetX', 'CARE', 'PROCESS', 'STROBE', 'RECORD']) assert.ok(P.main().includes(k), k);
+    for (const k of ['Browse Network', 'Query Builder', 'Related Group', 'Number of Instances', 'Compare Outcomes', 'Index Event', 'TriNetX 操作教學']) assert.ok(P.main().includes(k), k);
     for (const [, , p] of P.X.PAPER_TYPES) assert.ok(/【/.test(p) && !P.X.phi(p), p.slice(0, 30));
     assert.ok(/院內研究資源/.test(P.main()) && /病理切片/.test(P.main()) && /癌症登記/.test(P.main()) && /健保資料庫/.test(P.main()) && /衛生福利資料科學中心/.test(P.main()));
     for (const u of ['sub.chimei.org.tw/54000/index.php/download/27-d06', 'sub.chimei.org.tw/54000/index.php/nbct/nbct03', 'sub.chimei.org.tw/54020/index.php/download/10-download', 'sub.chimei.org.tw/54020/index.php/download/17-trinetx']) assert.ok(P.main().includes('href="https://' + u + '"'), u);
