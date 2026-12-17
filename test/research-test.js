@@ -99,14 +99,15 @@ function page(opt) {
     addEventListener() {}, scrollTo() {}, matchMedia: () => ({ matches: false }), navigator: {}, toast() {}, copyText: async () => true, confirm: () => true,
     AUTH: { known: () => true, on: () => true, signedIn: () => !!opt.signed, me: () => me, isAdmin: () => !!opt.admin, badge: () => '', body: o => Object.assign(o, { sess: 'r1' }),
       lockCard: w => 'LOCK:' + w, expired() {}, init: () => new Promise(() => {}) },
-    fetch: async (url, o) => { if (!o) { sent.push({ get: url }); return { json: async () => ({ ok: true, value: opt.shared || {} }) }; }
+    fetch: async (url, o) => { if (/eutils\.ncbi/.test(url)) { sent.push({ pm: url }); return { json: async () => (opt.pubmed ? opt.pubmed(url) : { esearchresult: { idlist: [] } }) }; }
+      if (!o) { sent.push({ get: url }); return { json: async () => ({ ok: true, value: opt.shared || {} }) }; }
       const b = JSON.parse(o.body); sent.push(b);
       if (/AKfycbz8/.test(url)) return { json: async () => ({ ok: true, value: opt.doc }) };
       try { return { json: async () => ({ ok: true, value: plain(ctx.rsApi_(Object.assign(b, { sess: opt.admin ? 'vs' : 'r1' }))) }) }; } catch (e) { return { json: async () => ({ ok: false, err: e.message }) }; } }
   };
   w.window = w;
   vm.createContext(w);
-  vm.runInContext(main + '\nthis.__={render,load,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},setForm:f=>{form=f},R:()=>R};', w, { filename: 'research.html' });
+  vm.runInContext(main + '\nthis.__={render,load,pmAuto,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},setForm:f=>{form=f},R:()=>R};', w, { filename: 'research.html' });
   return { w, els, sent, X: w.__, main: () => els.main.innerHTML, tabs: () => els.tabs.innerHTML };
 }
 const tick = () => new Promise(r => setImmediate(r));
@@ -194,6 +195,35 @@ const tick = () => new Promise(r => setImmediate(r));
       assert.ok(/住院醫師甲/.test(rppl) && /主治乙/.test(rppl) && !/已離開/.test(rppl));
       assert.ok(/主治乙/.test(rvs) && !/住院醫師甲/.test(rvs));
       S.X.setForm(null);
+    });
+  }
+  {
+    api('r1', 'save', { kind: 'papers', items: [{ id: 'pm001', title: 'Fake ureteral stent outcomes after ureteroscopy', st: '投稿', who: '（假）住院醫師甲', journal: 'Urol Sci' },
+      { id: 'pm002', title: 'Fake old listed paper on BCG', st: '發表', cite: 'PMID: 40000003' }] });
+    const SUM = { '40000001': { uid: '40000001', title: 'Fake ureteral stent outcomes after ureteroscopy.', source: 'Urol Sci', pubdate: '2026 Nov', articleids: [{ idtype: 'doi', value: '10.1234/fake.1' }], authors: [{ name: 'Jia A' }] },
+      '40000002': { uid: '40000002', title: 'Fake new department paper on HIFU', source: 'BJU Int', pubdate: '2026', articleids: [], authors: [{ name: 'Yi B' }, { name: 'Jia A' }] },
+      '40000003': { uid: '40000003', title: 'Fake old listed paper on BCG', source: 'J Urol', pubdate: '2025', articleids: [], authors: [] } };
+    const pubmed = url => {
+      const u = new URL(url), term = u.searchParams.get('term') || '';
+      if (/esearch/.test(url)) return { esearchresult: { idlist: /\[Title\]/.test(term) ? ['40000001'] : /Chi Mei\[ad\]/.test(term) ? ['40000001', '40000002', '40000003'] : [] } };
+      const ids = u.searchParams.get('id').split(','); const result = { uids: ids }; ids.forEach(i => result[i] = SUM[i]); return { result };
+    };
+    const Q = page({ hash: '#papers', signed: 1, pubmed });
+    await Q.X.load(); for (let i = 0; i < 20; i++) await tick();
+    t('PubMed：我投稿中的論文被收錄，自動改成「發表」並填 PMID、DOI', () => {
+      const p = Q.X.R().papers.find(x => x.id === 'pm001');
+      assert.strictEqual(p.st, '發表'); assert.ok(/PMID: 40000001/.test(p.cite) && /10\.1234\/fake\.1/.test(p.cite), p.cite);
+      assert.ok(Q.sent.some(x => x.pm && /Chi%20Mei%5Bad%5D|Chi\+Mei%5Bad%5D|Chi Mei/.test(decodeURIComponent(x.pm))));
+    });
+    t('PubMed：本科還沒在目錄的論文列出來，一鍵加入；已在目錄的不列', () => {
+      Q.X.setTab('papers'); Q.X.render();
+      const m = Q.main();
+      assert.ok(/PubMed 上本科的論文/.test(m) && /Fake new department paper on HIFU/.test(m) && /data-act="pmadd" data-id="40000002"/.test(m), m.slice(0, 600));
+      assert.ok(!/data-id="40000003"/.test(m) && !/data-id="40000001"/.test(m), '已在目錄、剛改成發表的不再列');
+    });
+    t('PubMed 一天只查一次', () => {
+      const n0 = Q.sent.filter(x => x.pm).length; Q.X.pmAuto();
+      assert.strictEqual(Q.sent.filter(x => x.pm).length, n0);
     });
   }
   t('編輯模式才有新增按鈕', () => {
