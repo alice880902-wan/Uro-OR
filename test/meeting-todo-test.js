@@ -7,6 +7,7 @@ const ok = m => console.log('✓ ' + m);
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addD = (s, n) => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return iso(d); };
 const today = iso(new Date());
+const md2 = s => `${+s.slice(5, 7)}/${+s.slice(8)}`;
 
 // 假的同步後端：key-value 存在記憶體
 const store = {
@@ -32,7 +33,7 @@ const ctx = {
   document: { querySelector: el, addEventListener: (t, f) => (docH[t] = docH[t] || []).push(f), hidden: false, createElement: () => ({}) },
   localStorage: { getItem: k => ls[k] ?? null, setItem: (k, v) => { ls[k] = String(v); } },
   location, scrollY: 0, scrollTo() {}, addEventListener: (t, f) => (winH[t] = winH[t] || []).push(f),
-  matchMedia: () => ({ matches: false }), navigator: {}, setInterval() {},
+  matchMedia: () => ({ matches: false }), navigator: {}, setInterval(f) { ctx.tick = f; },
   alert: m => alerts.push(m), confirm: () => true, prompt: () => '',
   copyText: async t => { copied = t; return true; }, toast() {},
 };
@@ -51,7 +52,7 @@ const T = () => store['meeting/plan'].todos || [];
   ok('分頁列有「事項追蹤」');
 
   await go('#todo');
-  assert.ok(app().includes('📋 科會事項追蹤') && app().includes('還沒有登記的事項'), '空白狀態');
+  assert.ok(app().includes('📋 科會事項追蹤') && app().includes('也還沒有自己登記的'), '空白狀態');
   assert.ok(!app().includes('data-act="tadd"'), '沒進編輯不能新增');
   ok('空清單：唯讀畫面、沒有新增按鈕');
 
@@ -121,6 +122,40 @@ const T = () => store['meeting/plan'].todos || [];
   assert.ok(T().find(x => x.id === id2).del);
   ok('刪除事項（留 del 標記，和其他項目一樣）');
 
+
+  // ---- 自動抓取：科會簡報公告內文、LINE #公告 ----
+  const wk = addD(today, -6), soon = addD(today, 10), mmdd = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+  store['meeting/drive'] = { weeks: [{ d: wk, outline: ['公告事項'], notes: [{ title: '公告事項', lines: [
+    `請 R2 於 ${mmdd(soon)} 前繳交教學評核表`, '請勿在群組討論病人', '病人 王OO 12345678 請追蹤', '本週刀房照常', `王小明負責整理年會投稿名單`] }] }] };
+  store['line/notices'] = { items: [{ id: 'l1', t: Date.now() - 2 * 864e5, text: '各位好\n麻煩大家週五前填寫滿意度問卷。謝謝' }] };
+  await click('edit'); ctx.tick(); await flush(); await go('#todo'); await click('tf', { v: 'open' });
+  let h2 = app();
+  assert.ok(h2.includes(`請 R2 於 ${mmdd(soon)} 前繳交教學評核表`) && h2.includes('自動・科會簡報'), '從科會簡報抓到事項：' + h2.slice(0, 300));
+  assert.ok(h2.includes('王小明負責整理年會投稿名單') && h2.includes('麻煩大家週五前填寫滿意度問卷') && h2.includes('自動・LINE 公告'), 'LINE 公告也抓');
+  assert.ok(!h2.includes('請勿在群組') && !h2.includes('12345678') && !h2.includes('本週刀房照常'), '禁止句、病人資料、一般敘述不抓');
+  assert.ok(h2.includes(md2(soon)), '認得期限');
+  ok('自動列出科會簡報與 LINE 公告裡要做的事，認得期限；病人資料和「請勿」不抓');
+  const auto = [...h2.matchAll(/data-act="tdel" data-id="(a:[^"]+)"/g)].map(m => m[1]);
+  assert.strictEqual(auto.length, 0, '唯讀畫面沒有按鈕');
+  assert.ok(/教學評核表[\s\S]*?R2/.test(h2) && /年會投稿名單[\s\S]*?王小明/.test(h2) && /滿意度問卷[\s\S]*?未定/.test(h2), '負責人');
+  ok('負責人：名冊姓名、R1～R5；沒寫的顯示未定');
+
+  await click('edit');
+  const ids = [...app().matchAll(/data-act="tdel" data-id="(a:[^"]+)"/g)].map(m => m[1]);
+  assert.strictEqual(ids.length, 3, '編輯模式三個自動事項都有 ✕');
+  const a1 = ids.find(i => app().split(`data-act="tdel" data-id="${i}"`)[0].split('</tr>').pop().includes('教學評核表'));
+  await change('todo', { id: a1, f: 'st' }, 'done');
+  const m1 = T().find(x => x.src === a1);
+  assert.ok(m1 && m1.st === 'done' && m1.fin === today && m1.title.includes('教學評核表'), '改狀態才收進 todos');
+  const a2 = ids.find(i => app().split(`data-act="tdel" data-id="${i}"`)[0].split('</tr>').pop().includes('滿意度問卷'));
+  await click('tdel', { id: a2 });
+  assert.ok(T().find(x => x.src === a2 && x.del));
+  await click('edit');
+  h2 = app();
+  assert.ok(!h2.includes('滿意度問卷') && !h2.includes('教學評核表') && h2.includes('年會投稿名單'), '不顯示、完成的不再列在未完成');
+  await click('tf', { v: 'all' });
+  assert.strictEqual((app().match(/教學評核表/g) || []).length, 1, '收進去的不會重複自動列');
+  ok('自動事項：改狀態才存、按 ✕ 不再顯示、不會重複');
   assert.strictEqual(store['meeting/plan'].items.length, 0, '沒動到議程項目');
   console.log('全部通過');
 })().catch(e => { console.error(e); process.exit(1); });
