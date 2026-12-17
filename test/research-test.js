@@ -105,7 +105,7 @@ function page(opt) {
   };
   w.window = w;
   vm.createContext(w);
-  vm.runInContext(main + '\nthis.__={render,load,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},R:()=>R};', w, { filename: 'research.html' });
+  vm.runInContext(main + '\nthis.__={render,load,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},R:()=>R};', w, { filename: 'research.html' });
   return { w, els, sent, X: w.__, main: () => els.main.innerHTML, tabs: () => els.tabs.innerHTML };
 }
 const tick = () => new Promise(r => setImmediate(r));
@@ -129,6 +129,9 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.strictEqual((P.main().match(/data-act="pcopy"/g) || []).length, 6);
     assert.ok(/AI 輔助：一步步示範/.test(P.main()) && /看示範/.test(P.main()));
     assert.strictEqual((P.main().match(/data-act="tcopy"/g) || []).length, 4);
+    assert.strictEqual((P.main().match(/data-act="scopy"/g) || []).length, 3);
+    for (const k of ['投稿流程：期刊選擇、Submission、Revision', 'JANE', 'Master Journal List', 'Guide for Authors', 'submit revision', 'Major revision', 'proof']) assert.ok(P.main().includes(k), k);
+    for (const [, , p] of P.X.SUBMIT_STAGES) assert.ok(/【/.test(p) && !P.X.phi(p) && /不要|查證/.test(p), p.slice(0, 30));
     for (const k of ['病例報告', '病例系列', '回溯世代研究', 'TriNetX', 'CARE', 'PROCESS', 'STROBE', 'RECORD']) assert.ok(P.main().includes(k), k);
     for (const [, , p] of P.X.PAPER_TYPES) assert.ok(/【/.test(p) && !P.X.phi(p), p.slice(0, 30));
     assert.ok(/院內研究資源/.test(P.main()) && /病理切片/.test(P.main()) && /癌症登記/.test(P.main()) && /健保資料庫/.test(P.main()) && /衛生福利資料科學中心/.test(P.main()));
@@ -141,6 +144,7 @@ const tick = () => new Promise(r => setImmediate(r));
   });
   t('#types、#res 直接開寫作分頁', () => {
     { const Q = page({ hash: '#ptms' }); assert.ok(/PTMS 線上送審/.test(Q.main()) && /IRB 草稿產生器/.test(Q.main())); }
+    { const Q = page({ hash: '#submit' }); assert.ok(/投稿流程/.test(Q.main()) && /依研究類型分類教學/.test(Q.main())); }
     for (const h of ['#types', '#res']) { const Q = page({ hash: h }); assert.ok(/依研究類型分類教學/.test(Q.main()) && /院內研究資源/.test(Q.main()), h); }
   });
   const P = page({ hash: '#home', signed: 1, admin: 1 });
