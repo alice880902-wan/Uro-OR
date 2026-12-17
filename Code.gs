@@ -13,7 +13,9 @@ function dataSetMany_(pairs){const L=LockService.getScriptLock();L.waitLock(2800
   for(const [k,v0] of pairs){const v=String(v0==null?'':v0);let r=idx[k];if(!r){r=++last;idx[k]=r;s.getRange(r,1).setValue(k)}
    const parts=[];for(let i=0;i<v.length||i===0;i+=CHUNK_)parts.push(v.slice(i,i+CHUNK_));
    const vals=[parts[0],now].concat(parts.slice(1).map(x=>'~'+x));const w=Math.max(vals.length,lc-1);while(vals.length<w)vals.push('');
-   const rg=s.getRange(r,2,1,w);if(parts.length>1)rg.setNumberFormat('@');rg.setValues([vals])}}finally{L.releaseLock()}return true}
+   const rg=s.getRange(r,2,1,w);if(parts.length>1)rg.setNumberFormat('@');rg.setValues([vals])}}finally{L.releaseLock()}
+  if(typeof pushHook_==='function')try{pushHook_(pairs)}catch(e){console.log('pushHook',e)}  // 新急診刀／公告 → 手機通知（Push.gs）
+  return true}
 function dataGetMany_(keys){const s=sh(),n=s.getLastRow(),m={};if(n)s.getRange(1,1,n,Math.max(3,s.getLastColumn())).getValues().forEach(r=>{if(r[0])m[r[0]]=joinRow_(r.slice(1))});
   const v={};keys.forEach(k=>{try{const x=k==='meeting/drive'?JSON.stringify(meetingRead()):k==='meeting/rules'?JSON.stringify(meetingRules()):k==='meeting/cal'?JSON.stringify(meetingCalRead()):m[k];v[k]=x?JSON.parse(String(x)):null}catch(e){v[k]=null}});return v}
 function out(o){return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON)}
@@ -528,7 +530,7 @@ function mtgNotes_(slides,dec){const out=[],bad=s=>/\d{6,}|病歷|床號|\d\s*�
 // GOOGLE_CLIENT_ID：Google Cloud「OAuth 用戶端 ID（網頁應用程式）」，已授權的 JavaScript 來源要加 GitHub Pages 網址。
 //   留空＝不啟用登入（資料維持原本開放）。設定步驟見 開發說明.md「登入與權限」。
 const GOOGLE_CLIENT_ID='271644198276-u9n58etp9ie1mu0o6f0i59c3tu763p6f.apps.googleusercontent.com';
-const PRIVATE_KEY=/^(user\/|sess)/;            // 只能經由登入 API 存取
+const PRIVATE_KEY=/^(user\/|sess|push\/)/;    // 只能經由登入 API 存取（push/＝手機通知訂閱清單，見 Push.gs）
 const SESSION_DAYS=30;
 const PAGES_URL='https://ttimcom-hue.github.io/Uro-OR/';
 function authOn(){return !!GOOGLE_CLIENT_ID}
@@ -721,6 +723,9 @@ function doGet(e){const p=(e&&e.parameter)||{};
   if(p.action==='meetingScan'){if(!canPHI_(p.sess))return deny();return run(meetingScan)}
   if(p.action==='meetingCal'){if(!canPHI_(p.sess))return deny();return run(meetingCal)}
   if(p.action==='confRefresh'){if(authOn()&&!sessEmail_(p.sess))return deny();return run(()=>{if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');const log=confRefresh_(true);return{log,cal:meetingCalRead()}})}
+  // 🔔 手機通知（Push.gs）：公鑰公開；pushmsg 要帶訂閱代號，只回這台裝置最近一則一般文字通知
+  if(p.action==='vapid')return run(()=>pushPub_());
+  if(p.action==='pushmsg')return run(()=>pushMsg_(p.id));
   if(p.action==='cancerStatus')return run(cancerStatus);
   if(p.action==='gcal')return run(()=>gcalApi_(p));
   if(p.action==='ics')return ContentService.createTextOutput(icsFeed_(String(p.me||''),p.r==='1',p.all==='1')).setMimeType(ContentService.MimeType.ICAL);
@@ -747,7 +752,8 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='editors')return run(()=>authEditors_(b.sess,b.list));
   if(b.action==='ho')return run(()=>hoApi_(b));
   if(/^study\./.test(String(b.action||'')))return run(()=>studyApi_(b));  // 專科讀書（Study.gs）
-  if(/^surg\./.test(String(b.action||'')))return run(()=>surgApi_(b));  // 外科讀書：外專＋ATLS（Surg.gs）
+  if(/^surg\./.test(String(b.action||'')))return run(()=>surgApi_(b));
+  if(/^push\./.test(String(b.action||''))&&typeof pushApi_==='function')return run(()=>pushApi_(b));  // 🔔 手機通知（Push.gs）  // 外科讀書：外專＋ATLS（Surg.gs）
   if(b.action==='cc')return run(()=>ccApi_(b));  // 癌症討論會手機版（cancer/CancerSheet.gs，內部檢查 canPHI_）
   if(b.action==='cancerImport'){return run(()=>cancerImport_(b.text))}
   if(b.action==='meetingUpload')return run(()=>meetingUpload_(b));
