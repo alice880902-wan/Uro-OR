@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.17 21:29#52ddff1f（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.17 21:46#517951bd（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -1425,7 +1425,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.17 21:29";
+  const EPR_BUILD = "2026.12.17 21:46";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -1482,7 +1482,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     researchRules: '',     // 空白＝預設規則（EPR_RESEARCH.DEFAULT_RULES）
     researchAdt: '',       // 單一病人：ADT 開始日（空白＝從用藥自動推估）
     researchArpi: '',      // 單一病人：ARPI 開始日
-    researchExport: null   // 自訂 Excel 輸出的工作表、基本資料欄位與檢驗群組
+    researchExport: null,  // 自訂 Excel 輸出的工作表、基本資料欄位與檢驗群組
+    over8Years: false      // 預設只抓 1-7 年；勾選才去撈 8-14 年、15-21 年…的就診紀錄
   };
   const OVERLAY_ID = 'epr-exporter-overlay';
   const state = {
@@ -3116,7 +3117,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       ranges = ranges.concat(all);
     }
     ranges[0].label = (ranges[0].label || '').trim();
-    // 交班單：只抓「1-7 年」這個範圍（找不到就用目前選的）
+    if (!s.over8Years && !s.handoff) {
+      const lt8 = r => { const m = r.label.match(/(\d+)\s*[-~～–]\s*(\d+)/); return !m || +m[1] < 8; };
+      const kept = ranges.filter(lt8);
+      if (kept.length) ranges = kept;
+    }
     // 交班單：先抓「1-7 年」；1-7 年一筆都沒抓到時才往其他範圍找（避免整份空白）
     if (s.handoff) { const r17 = ranges.find(r => /^\s*1\s*[-~～–]\s*7/.test(r.label)) || ranges[0]; ranges = [r17, ...ranges.filter(r => r !== r17)]; }
 
@@ -3188,7 +3193,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // ---------- 研究擷取 ----------
   // 抓取時要完整（不精簡重複、不略過就診、每類就診都點明細），才能每份文件獨立成一列
   function researchSettings(s) {
-    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: false, detailCats: s.detailCats || '住院,急診', allYears: true, yearStopEmpty: false, sampleOther: s.sampleOther !== false };   // 門診不點明細按鈕（每筆門診都點會慢很多）   // 研究要完整病程：所有年份範圍都抓，不在空範圍停
+    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: false, detailCats: s.detailCats || '住院,急診', allYears: true, yearStopEmpty: false, over8Years: !!s.over8Years, sampleOther: s.sampleOther !== false };   // 門診不點明細按鈕（每筆門診都點會慢很多）
   }
   // 有輸入 ADT／ARPI 開始日時：比最早那個再早 6 個月以前的門診不點進去（診斷期的切片、影像通常在這之內）
   function researchFrom(anchors) {
@@ -3729,6 +3734,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       </div>
       <div style="${card}">${step(3)}<b>開始</b>
         <span style="margin-left:6px">速度 ${sel('spd', [[5, '慢（最安全）'], [3, '一般'], [1.5, '快']], s.delay)}</span>
+        <div style="margin-top:5px"><label style="font-size:12px;cursor:pointer"><input type="checkbox" class="over8" ${s.over8Years ? 'checked' : ''}> 年份超過 8 年（也撈 8–14 年、15–21 年…的舊就診紀錄）</label></div>
         <div style="margin-top:6px">
           <button data-b="start" class="goOne" style="background:#3b82f6;color:#fff;font-size:14px;padding:5px 14px">▶ 開始匯出這位病人</button>
           <button data-b="batch" class="goMany" style="background:#3b82f6;color:#fff;font-size:14px;padding:5px 14px;display:none">▶ 開始批量匯出</button>
@@ -3884,7 +3890,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       b.style.cssText = (primary ? 'padding:4px 8px;' : '') + (b.getAttribute('style') || '') + ';border:0;border-radius:4px;cursor:pointer;' + (primary ? '' : 'padding:4px 8px;background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, handoff: isHo(), handoffPrompt: (() => { const v = o.querySelector('.hprompt').value.trim(); return v === EPR_HANDOFF.DEFAULT_PROMPT.trim() ? '' : v; })(), researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim(), researchExport: readExport() });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, over8Years: o.querySelector('.over8').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, handoff: isHo(), handoffPrompt: (() => { const v = o.querySelector('.hprompt').value.trim(); return v === EPR_HANDOFF.DEFAULT_PROMPT.trim() ? '' : v; })(), researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim(), researchExport: readExport() });
         const mode = curMode();
         if (a === 'close') o.remove();
         else if (a === 'diag') {
