@@ -7,7 +7,7 @@
   const base = window.__hoxNoteBase || 'https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/aplus-ext/';
   const get = async f => { const r = await fetch(base + f + '?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error(f + ' ' + r.status); return r.text(); };
   const [core, page, note] = await Promise.all(['core.js', 'page.js', 'note.js'].map(get));
-  if (!window.HOX) new Function(core + '\n;window.HOX = HOX;')();
+  if (!window.HOX || !window.HOX.parseNote) new Function(core + '\n;window.HOX = HOX;')();
   if (!window.__hoxPage) new Function('chrome', page)(undefined);
   new Function(note)();
   for (let i = 0; i < 40; i++) {

@@ -6,12 +6,13 @@
   const H = window.HOX;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const LK = 'hoxnote:prompts';
+  const defPrompts = () => Object.assign({}, (H && H.NOTE_PROMPTS) || {});
   const loadPrompts = () => {
-    try { const v = JSON.parse(localStorage.getItem(LK) || 'null'); return Object.assign({}, H.NOTE_PROMPTS, v || {}); }
-    catch (e) { return Object.assign({}, H.NOTE_PROMPTS); }
+    try { const v = JSON.parse(localStorage.getItem(LK) || 'null'); return Object.assign(defPrompts(), v || {}); }
+    catch (e) { return defPrompts(); }
   };
   const savePrompts = p => { try { localStorage.setItem(LK, JSON.stringify(p)); } catch (e) {} };
-  const resetPrompts = () => { try { localStorage.removeItem(LK); } catch (e) {} return Object.assign({}, H.NOTE_PROMPTS); };
+  const resetPrompts = () => { try { localStorage.removeItem(LK); } catch (e) {} return defPrompts(); };
 
   const S = {
     open: false, mrn: '', running: false, step: '', msg: '',
@@ -68,16 +69,17 @@
 
   async function runNote(kind) {
     if (S.running) return;
-    let mrn = String(S.mrn || '').replace(/\D/g, '');
-    if (!mrn) { mrn = (await pingPage()).replace(/\D/g, ''); if (mrn) S.mrn = mrn; }
-    if (!/^\d{7,9}$/.test(mrn)) { S.msg = '請輸入病歷號（或先在 A+ 畫面打開一位病人）'; render(); return; }
-    const q = S.prompts[kind] || H.NOTE_PROMPTS[kind];
-    S.running = true; S.step = '準備中'; S.msg = ''; S.res = null; render();
     try {
+      let mrn = String(S.mrn || '').replace(/\D/g, '');
+      if (!mrn) { mrn = (await pingPage()).replace(/\D/g, ''); if (mrn) S.mrn = mrn; }
+      if (!/^\d{7,9}$/.test(mrn)) { S.msg = '請輸入病歷號（或先在 A+ 畫面打開一位病人）'; render(); return; }
+      const q = (S.prompts && S.prompts[kind]) || (H && H.NOTE_PROMPTS && H.NOTE_PROMPTS[kind]) || '';
+      if (!q) { S.msg = '找不到 Prompt，請重新整理頁面再點一次書籤'; render(); return; }
+      S.running = true; S.step = '準備中'; S.msg = ''; S.res = null; render();
       const text = await runPage(mrn, q, s => { S.step = s; render(); });
       S.res = { kind, mrn, raw: text, secs: H.parseNote(kind, text) };
     } catch (e) {
-      S.msg = (kind === 'progress' ? 'Progress note' : 'Discharge note') + ' 產生失敗：' + e.message;
+      S.msg = (kind === 'progress' ? 'Progress note' : 'Discharge note') + ' 產生失敗：' + (e && e.message || e);
     }
     S.running = false; S.step = ''; render();
   }
