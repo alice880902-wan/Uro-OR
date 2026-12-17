@@ -472,6 +472,10 @@ function executeAction_(action, p) {
   if (action === 'reconcile_all_recent') { reconcileAllRecentDates(); return '已統整最近 14 個上課日期。'; }
   if (action === 'reset_pause') { resetErrorPause(); return '已解除自動暫停。'; }
   if (action === 'update_now') return notesUpdateNow();
+  // 以前要進 Apps Script 編輯器手動執行的三個工具（控制台按鈕，只有管理員）
+  if (action === 'reset_models') { resetModelState(); return '已清除模型額度紀錄：下次處理會重新試每個模型（被記成用完或找不到的也會再試一次）。'; }
+  if (action === 'clear_job') { withLock_(() => clearJobAndResume()); return '已解除暫停並清除卡住的進度：那個檔案還在待整理資料夾，下次排程會從頭做。'; }
+  if (action === 'check_setup') return setupReport_();
   if (action === 'check_notion') {
     const lines = notionTargets_().map(t => {
       useTarget_(t);
@@ -481,6 +485,19 @@ function executeAction_(action, p) {
     return lines.concat(routeReport_()).join('\n');
   }
   throw new Error('未知的指令：' + action);
+}
+
+// 控制台「🩺 檢查設定與授權」：checkSetup 原本只寫進執行紀錄，這裡收集起來回傳文字，再附上授權診斷
+function setupReport_() {
+  Logger.clear();
+  try { checkSetup(); } catch (e) { Logger.log('✗ 檢查到一半出錯：' + ((e && e.message) || e)); }
+  let auth = '';
+  try { auth = nuAuthHint_(); } catch (e) { auth = '【授權診斷】無法檢查：' + ((e && e.message) || e); }
+  return logLines_(Logger.getLog()).concat(['', auth]).join('\n');
+}
+// Logger.getLog() 每行前面有時間與等級（例如「[25-12-17 21:00:00:000 CST] 」或「INFO: 」），拿掉只留內容
+function logLines_(log) {
+  return String(log || '').split('\n').map(l => l.replace(/^\[[^\]]*\]\s*/, '').replace(/^(INFO|WARNING|SEVERE|DEBUG|ERROR):\s*/, '')).filter(l => l.trim());
 }
 
 // ================= Google 表單上傳 =================
