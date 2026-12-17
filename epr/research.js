@@ -7,7 +7,7 @@ const EPR_RESEARCH = (() => {
   // 找哪裡：「類別:門診」＝整筆門診就診（可加「科別:泌尿」只收該科）；「內文:a/b」＝內文提到的句子；其他字＝比對區塊標題（■ …）、明細按鈕名稱、就診科別
   // 時間範圍：全部｜ARPI-6m~2026-09-30｜ADT-1m~2026-09-30｜2020-01-01~2026-09-30（m 月、d 天、y 年）
   // 必抓：ARPI前後（ARPI 開始日最接近的前、後各一次）、最後一次
-  const OPD_WORDS = 'ECOG,KPS,IMDC,MSKCC,progress,PD,rising PSA,CRPC,stop,hold,off,restart,resume,switch,docetaxel,radiotherapy,RT,bicalutamide,orchiectomy,hospice,cystoscopy,膀胱鏡,hematuria,血尿,nephrectomy,TURBT,cystectomy,RNU,BCG,intravesical,灌注,PD-L1,CPS,FGFR,自費,健保,停藥,復發,轉移';
+  const OPD_WORDS = 'ECOG,KPS,IMDC,MSKCC,progress,PD,rising PSA,CRPC,switch,docetaxel,radiotherapy,RT,bicalutamide,orchiectomy,hospice,cystoscopy,膀胱鏡,hematuria,血尿,nephrectomy,TURBT,cystectomy,RNU,BCG,intravesical,灌注,PD-L1,CPS,FGFR,停藥,復發,轉移';
   const DEFAULT_RULES = [
     '病理報告 | 病理,pathology,切片,biopsy,TURP,TURBT,nephrectomy,cystectomy,RNU,surgical patho,內文:Gleason/adenocarcinoma/urothelial/RCC/clear cell/papillary/chromophobe/TCC/CIS/pathology/病理/biopsy/切片/TURP/TURBT | 全部 |  | ',
     '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone scintigraphy/bone met/bony met/osteoblastic | ARPI-6m~2026-09-30 |  | ',
@@ -397,6 +397,8 @@ const EPR_RESEARCH = (() => {
           def.re.lastIndex = 0;
           let m;
           while ((m = def.re.exec(s)) !== null) {
+            const after = s.slice(def.re.lastIndex);
+            if (/^\s*(?:[/\-]|years?|yrs?|months?|mos?|weeks?|wks?|days?|次|年|月|週|日)\b/i.test(after)) continue;
             const val = String(m[1] || '').replace(/\s+/g, '');
             if (!val || !def.ok(val)) continue;
             const k = `${u.date}|${def.item}|${val}`;
@@ -659,7 +661,8 @@ const EPR_RESEARCH = (() => {
   const DEFAULT_EXPORT = {
     sheets: { docs: true, meds: true, basics: true, info: true, labs: true },
     basicCols: { stage: true, admin: true, comorb: true, bmi: true, followUp: true, psa: true },
-    labGroups: { psa: true, renal: true, cbc: true, liver: true }
+    labGroups: { psa: true, renal: true, cbc: true, liver: true },
+    onlyTaggedMeds: true
   };
   // 整份活頁簿：可依 cfg 調整要輸出的工作表、基本資料欄位與檢驗項目群組
   function workbook(rows, summaries, cfg) {
@@ -667,6 +670,7 @@ const EPR_RESEARCH = (() => {
     const sh = Object.assign({}, DEFAULT_EXPORT.sheets, c.sheets || {});
     const bc = Object.assign({}, DEFAULT_EXPORT.basicCols, c.basicCols || {});
     const lg = Object.assign({}, DEFAULT_EXPORT.labGroups, c.labGroups || {});
+    const onlyTagged = c.onlyTaggedMeds !== undefined ? !!c.onlyTaggedMeds : DEFAULT_EXPORT.onlyTaggedMeds;
 
     const info = [['病歷號', 'ADT 開始', 'ARPI 開始', '日期來源', '各類文件份數與注意事項']];
     for (const s of summaries) info.push([s.no, s.anchors.ADT || '', s.anchors.ARPI || '', Object.entries(s.anchorSrc || {}).map(([k, v]) => `${k}：${v}`).join('；'), (s.notes || []).join('\n')]);
@@ -691,7 +695,11 @@ const EPR_RESEARCH = (() => {
     }
 
     const med = [['病歷號', '藥品', '每次量', '頻次', '途徑', '開始', '最後開立', '推估用到（最後開立＋天數）', '開立次數', '累計天數', '變化', '類別']];
-    for (const s of summaries) for (const m of s.medRows || []) med.push([m.no || s.no, m.name, m.dose, m.freq, m.route, m.start, m.last, m.end, m.n, m.days || '', m.change, medCategory(m.name)]);
+    for (const s of summaries) for (const m of s.medRows || []) {
+      const cat = medCategory(m.name);
+      if (onlyTagged && !cat) continue;
+      med.push([m.no || s.no, m.name, m.dose, m.freq, m.route, m.start, m.last, m.end, m.n, m.days || '', m.change, cat]);
+    }
 
     const labs = [['病歷號', '日期', '項目', '數值', '來源']];
     for (const s of summaries) for (const l of s.labRows || []) {
