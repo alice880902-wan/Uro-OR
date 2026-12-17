@@ -7,11 +7,11 @@ const EPR_RESEARCH = (() => {
   // 找哪裡：「類別:門診」＝整筆門診就診（可加「科別:泌尿」只收該科）；「內文:a/b」＝內文提到的句子；其他字＝比對區塊標題（■ …）、明細按鈕名稱、就診科別
   // 時間範圍：全部｜ARPI-6m~2026-09-30｜ADT-1m~2026-09-30｜2020-01-01~2026-09-30（m 月、d 天、y 年）
   // 必抓：ARPI前後（ARPI 開始日最接近的前、後各一次）、最後一次
-  const OPD_WORDS = 'ECOG,progress,PD,rising PSA,CRPC,stop,hold,off,restart,resume,switch,docetaxel,radiotherapy,RT,bicalutamide,orchiectomy,hospice,自費,健保,停藥,復發,轉移';
+  const OPD_WORDS = 'ECOG,KPS,IMDC,MSKCC,progress,PD,rising PSA,CRPC,stop,hold,off,restart,resume,switch,docetaxel,radiotherapy,RT,bicalutamide,orchiectomy,hospice,cystoscopy,膀胱鏡,hematuria,血尿,nephrectomy,TURBT,cystectomy,RNU,BCG,intravesical,灌注,PD-L1,CPS,FGFR,自費,健保,停藥,復發,轉移';
   const DEFAULT_RULES = [
-    '病理報告 | 病理,pathology,切片,biopsy,TURP,surgical patho,內文:Gleason/adenocarcinoma/pathology/病理/biopsy/切片/TURP | 全部 |  | ',
+    '病理報告 | 病理,pathology,切片,biopsy,TURP,TURBT,nephrectomy,cystectomy,RNU,surgical patho,內文:Gleason/adenocarcinoma/urothelial/RCC/clear cell/papillary/chromophobe/TCC/CIS/pathology/病理/biopsy/切片/TURP/TURBT | 全部 |  | ',
     '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone scintigraphy/bone met/bony met/osteoblastic | ARPI-6m~2026-09-30 |  | ',
-    'CT/MRI/PET報告 | CT,MRI,PET,電腦斷層,磁振,正子,內文:CT/MRI/MRCP/PET/PSMA/電腦斷層/磁振/正子/LAP/liver met/lung met/visceral | ARPI-6m~2026-09-30 |  | ',
+    'CT/MRI/PET報告 | CT,MRI,PET,KUB,IVP,IVU,RP,renogram,電腦斷層,磁振,正子,超音波,sono,ultrasound,內文:CT/MRI/MRCP/PET/PSMA/KUB/IVP/超音波/腎臟超音波/電腦斷層/磁振/正子/LAP/liver met/lung met/visceral/renal mass/hydronephrosis/filling defect/IVC thrombus | ARPI-6m~2026-09-30 |  | ',
     '出院病摘 | 類別:住院 | 全部 |  | ',
     '急診紀錄 | 類別:急診 | ADT-1m~2026-09-30 |  | ',
     '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
@@ -19,6 +19,42 @@ const EPR_RESEARCH = (() => {
     '泌尿科門診 | 類別:門診,科別:泌尿 | ADT-1m~2026-09-30 |  | ARPI前後,最後一次',
     `其他科門診 | 類別:門診 | ADT-1m~2026-09-30 | ${OPD_WORDS} | `
   ].join('\n');
+  const PRESETS = {
+    pca: { label: '攝護腺癌 (PCa)', rules: DEFAULT_RULES },
+    rcc: {
+      label: '腎細胞癌 (RCC)',
+      rules: [
+        '病理報告 | 病理,pathology,切片,biopsy,nephrectomy,surgical patho,內文:RCC/clear cell/papillary/chromophobe/sarcomatoid/rhabdoid/Fuhrman/ISUP/margin/IVC/pathology/病理/biopsy/nephrectomy | 全部 |  | ',
+        'CT/MRI/PET報告 | CT,MRI,PET,renogram,電腦斷層,磁振,正子,超音波,sono,ultrasound,內文:CT/MRI/PET/renal mass/IVC thrombus/lung met/liver met/bone met/LAP/電腦斷層/磁振/正子/超音波 | 全部 |  | ',
+        '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone met/bony met | 全部 |  | ',
+        '出院病摘 | 類別:住院 | 全部 |  | ',
+        '手術紀錄 | 類別:手術,手術紀錄,手術記錄,operation | 全部 |  | ',
+        '急診紀錄 | 類別:急診 | 全部 |  | ',
+        '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
+        '泌尿科門診 | 類別:門診,科別:泌尿 | 全部 |  | 最後一次',
+        `其他科門診 | 類別:門診 | 全部 | ${OPD_WORDS} | `
+      ].join('\n')
+    },
+    uc: {
+      label: '泌尿上皮癌 (UC)',
+      rules: [
+        '病理報告 | 病理,pathology,切片,biopsy,TURBT,cystectomy,RNU,nephroureterectomy,surgical patho,內文:urothelial/UC/TCC/CIS/lamina propria/muscularis/variant/pathology/病理/TURBT/cystectomy/RNU | 全部 |  | ',
+        '膀胱鏡/細胞學 | 膀胱鏡,cystoscopy,cytology,尿液細胞學,內文:cystoscopy/膀胱鏡/cytology/尿液細胞學/papillary tumor/CIS/BCG/intravesical | 全部 |  | ',
+        'CT/MRI/PET報告 | CT,MRI,PET,IVP,IVU,RP,KUB,電腦斷層,磁振,正子,超音波,內文:CT/MRI/PET/IVP/IVU/RP/hydronephrosis/filling defect/LAP/lung met/liver met/電腦斷層/磁振/正子 | 全部 |  | ',
+        '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone met | 全部 |  | ',
+        '出院病摘 | 類別:住院 | 全部 |  | ',
+        '手術紀錄 | 類別:手術,手術紀錄,手術記錄,operation | 全部 |  | ',
+        '急診紀錄 | 類別:急診 | 全部 |  | ',
+        '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
+        '泌尿科門診 | 類別:門診,科別:泌尿 | 全部 |  | 最後一次',
+        `其他科門診 | 類別:門診 | 全部 | ${OPD_WORDS} | `
+      ].join('\n')
+    },
+    all: {
+      label: '一般泌尿科通用（不限年份）',
+      rules: DEFAULT_RULES.replace(/ARPI-6m~2026-09-30|ADT-1m~2026-09-30/g, '全部').replace(/ARPI前後,最後一次/g, '最後一次')
+    }
+  };
 
   const ARPI_RE = /abiraterone|zytiga|澤珂|enzalutamide|xtandi|安可坦|apalutamide|erleada|安列康|darolutamide|nubeqa|諾倍戈/i;
   const ADT_RE = /leuprorelin|leuprolide|leuplin|lucrin|eligard|lupron|camcevi|柳菩林|goserelin|zoladex|諾雷德|triptorelin|diphereline|trelstar|degarelix|firmagon|relugolix|orgovyx/i;
@@ -309,11 +345,12 @@ const EPR_RESEARCH = (() => {
   }
 
   // 擴充用藥分類（供「用藥」工作表篩選）
-  const CHEMO_RE = /docetaxel|taxotere|cabazitaxel|jevtana|cisplatin|carboplatin|gemcitabine|mitomycin|epirubicin|doxorubicin|paclitaxel|\bBCG\b/i;
-  const IO_RE = /pembrolizumab|keytruda|nivolumab|opdivo|avelumab|bavencio|atezolizumab|tecentriq|ipilimumab|sunitinib|pazopanib|axitinib|cabozantinib|lenvatinib|everolimus|olaparib|talazoparib|enfortumab|erdafitinib|sacituzumab/i;
+  const CHEMO_RE = /docetaxel|taxotere|cabazitaxel|jevtana|cisplatin|carboplatin|gemcitabine|mitomycin|epirubicin|doxorubicin|paclitaxel|methotrexate|vinblastine|valrubicin|thiotepa|\bBCG\b/i;
+  const IO_RE = /pembrolizumab|keytruda|nivolumab|opdivo|avelumab|bavencio|atezolizumab|tecentriq|ipilimumab|durvalumab|tremelimumab|sunitinib|pazopanib|axitinib|cabozantinib|lenvatinib|tivozanib|belzutifan|sorafenib|temsirolimus|everolimus|bevacizumab|olaparib|talazoparib|enfortumab|erdafitinib|sacituzumab/i;
   const BONE_RE = /denosumab|xgeva|prolia|zoledronic|zometa/i;
   const BPH_RE = /tamsulosin|harnal|silodosin|urie|doxazosin|terazosin|alfuzosin|finasteride|proscar|dutasteride|avodart|mirabegron|betmiga|solifenacin|vesicare|tolterodine|oxybutynin|fesoterodine|bethanechol/i;
   const AC_RE = /aspirin|clopidogrel|plavix|ticagrelor|brilinta|prasugrel|cilostazol|warfarin|rivaroxaban|xarelto|apixaban|eliquis|edoxaban|lixiana|dabigatran|pradaxa/i;
+  const STONE_RE = /potassium\s*citrate|urocit|allopurinol|febuxostat|hydrochlorothiazide/i;
   function medCategory(name) {
     if (ARPI_RE.test(name)) return 'ARPI';
     if (ADT_RE.test(name)) return 'ADT';
@@ -322,24 +359,31 @@ const EPR_RESEARCH = (() => {
     if (BONE_RE.test(name)) return 'Bone';
     if (BPH_RE.test(name)) return 'BPH/OAB';
     if (AC_RE.test(name)) return 'Anticoagulant';
+    if (STONE_RE.test(name)) return 'Stone/Metabolic';
     return '';
   }
 
-  // 檢驗數值時間軸：從門診／急診／住院紀錄自動擷取泌尿科常用檢驗值
+  // 檢驗數值時間軸：從門診／急診／住院紀錄自動擷取泌尿科常用檢驗值（依群組分類，供使用者篩選輸出）
   const LAB_DEFS = [
-    { item: 'PSA', re: /(?<![A-Za-z0-9])(?:t-?PSA|total\s+PSA|(?<!free\s+)PSA)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*([<>]?\s*\d+(?:\.\d+)?)/gi, ok: v => +v.replace(/[<>]/g, '') <= 50000 },
-    { item: 'fPSA', re: /(?<![A-Za-z])(?:f-?PSA|free\s+PSA)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*([<>]?\s*\d+(?:\.\d+)?)/gi, ok: v => +v.replace(/[<>]/g, '') <= 5000 },
-    { item: 'Testosterone', re: /(?<![A-Za-z])(?:Testosterone|Total\s*Testosterone)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*([<>]?\s*\d+(?:\.\d+)?)/gi, ok: v => +v.replace(/[<>]/g, '') <= 5000 },
-    { item: 'Cr', re: /(?<![A-Za-z])(?:Creatinine|CREA|Cr)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 0.1 && +v <= 30 },
-    { item: 'eGFR', re: /(?<![A-Za-z])e?GFR(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*([<>]?\s*\d+(?:\.\d+)?)/gi, ok: v => +v.replace(/[<>]/g, '') <= 300 },
-    { item: 'Hb', re: /(?<![A-Za-z])(?:Hemoglobin|Hgb|Hb)(?![A-Za-z0-9])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 2 && +v <= 25 },
-    { item: 'WBC', re: /(?<![A-Za-z])(?:WBC|Leukocyte)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?|\d+(?:,\d{3})+)/gi, ok: v => +v.replace(/,/g, '') > 0 && +v.replace(/,/g, '') <= 500000 },
-    { item: 'PLT', re: /(?<![A-Za-z])(?:PLT|Platelets?)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?[kK]?|\d+(?:,\d{3})+)/gi, ok: () => true },
-    { item: 'ALP', re: /(?<![A-Za-z])(?:Alk-?P|ALP|Alkaline\s+phosphatase)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 10 && +v <= 10000 },
-    { item: 'LDH', re: /(?<![A-Za-z])LDH(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 20 && +v <= 20000 },
-    { item: 'Ca', re: /(?<![A-Za-z])(?:Calcium|Ca2?\+?)(?![A-Za-z])\s*[=:：|]\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 1 && +v <= 20 },
-    { item: 'Albumin', re: /(?<![A-Za-z])(?:Albumin|Alb)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 0.5 && +v <= 8 },
-    { item: 'HbA1c', re: /(?<![A-Za-z])(?:HbA1c|A1C)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?%?)/gi, ok: v => { const n = parseFloat(v); return n >= 3 && n <= 25; } }
+    { item: 'PSA', grp: 'psa', re: /(?<![A-Za-z0-9])(?:t-?PSA|total\s+PSA|(?<!free\s+)PSA)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*([<>]?\s*\d+(?:\.\d+)?)/gi, ok: v => +v.replace(/[<>]/g, '') <= 50000 },
+    { item: 'fPSA', grp: 'psa', re: /(?<![A-Za-z])(?:f-?PSA|free\s+PSA)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*([<>]?\s*\d+(?:\.\d+)?)/gi, ok: v => +v.replace(/[<>]/g, '') <= 5000 },
+    { item: 'Testosterone', grp: 'psa', re: /(?<![A-Za-z])(?:Testosterone|Total\s*Testosterone)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*([<>]?\s*\d+(?:\.\d+)?)/gi, ok: v => +v.replace(/[<>]/g, '') <= 5000 },
+    { item: 'Cr', grp: 'renal', re: /(?<![A-Za-z])(?:Creatinine|CREA|Cr)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 0.1 && +v <= 30 },
+    { item: 'eGFR', grp: 'renal', re: /(?<![A-Za-z])e?GFR(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*([<>]?\s*\d+(?:\.\d+)?)/gi, ok: v => +v.replace(/[<>]/g, '') <= 300 },
+    { item: 'Na', grp: 'renal', re: /(?<![A-Za-z])Na(?![A-Za-z])\s*[=:：|]\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 100 && +v <= 180 },
+    { item: 'K', grp: 'renal', re: /(?<![A-Za-z])K(?![A-Za-z])\s*[=:：|]\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 1.5 && +v <= 10 },
+    { item: 'Hb', grp: 'cbc', re: /(?<![A-Za-z])(?:Hemoglobin|Hgb|Hb)(?![A-Za-z0-9])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 2 && +v <= 25 },
+    { item: 'WBC', grp: 'cbc', re: /(?<![A-Za-z])(?:WBC|Leukocyte)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?|\d+(?:,\d{3})+)/gi, ok: v => +v.replace(/,/g, '') > 0 && +v.replace(/,/g, '') <= 500000 },
+    { item: 'ANC', grp: 'cbc', re: /(?<![A-Za-z])ANC(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?|\d+(?:,\d{3})+)/gi, ok: v => +v.replace(/,/g, '') > 0 && +v.replace(/,/g, '') <= 200000 },
+    { item: 'PLT', grp: 'cbc', re: /(?<![A-Za-z])(?:PLT|Platelets?)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?[kK]?|\d+(?:,\d{3})+)/gi, ok: () => true },
+    { item: 'ALP', grp: 'liver', re: /(?<![A-Za-z])(?:Alk-?P|ALP|Alkaline\s+phosphatase)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 10 && +v <= 10000 },
+    { item: 'LDH', grp: 'liver', re: /(?<![A-Za-z])LDH(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 20 && +v <= 20000 },
+    { item: 'Ca', grp: 'liver', re: /(?<![A-Za-z])(?:Calcium|Ca2?\+?)(?![A-Za-z])\s*[=:：|]\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 1 && +v <= 20 },
+    { item: 'Albumin', grp: 'liver', re: /(?<![A-Za-z])(?:Albumin|Alb)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 0.5 && +v <= 8 },
+    { item: 'AST', grp: 'liver', re: /(?<![A-Za-z])(?:AST|GOT)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 1 && +v <= 10000 },
+    { item: 'ALT', grp: 'liver', re: /(?<![A-Za-z])(?:ALT|GPT)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 1 && +v <= 10000 },
+    { item: 'T-Bil', grp: 'liver', re: /(?<![A-Za-z])(?:T-?Bil|Total\s+Bilirubin|Bilirubin)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?)/gi, ok: v => +v >= 0.1 && +v <= 60 },
+    { item: 'HbA1c', grp: 'liver', re: /(?<![A-Za-z])(?:HbA1c|A1C)(?![A-Za-z])\s*(?:[=:：|]|\b(?:is|was)\b)?\s*(\d+(?:\.\d+)?%?)/gi, ok: v => { const n = parseFloat(v); return n >= 3 && n <= 25; } }
   ];
   function extractLabs(us, no) {
     const out = [], seen = new Set();
@@ -358,7 +402,7 @@ const EPR_RESEARCH = (() => {
             const k = `${u.date}|${def.item}|${val}`;
             if (seen.has(k)) continue;
             seen.add(k);
-            out.push({ no: no || '', date: u.date, item: def.item, val, src });
+            out.push({ no: no || '', date: u.date, item: def.item, grp: def.grp, val, src });
           }
         }
       }
@@ -612,28 +656,59 @@ const EPR_RESEARCH = (() => {
       ...sheets.map((s, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, text: sheetXml(s.table, s.widths) }))
     ];
   }
-  // 整份活頁簿：「文件」一份一列＋「用藥」＋「基本資料」＋「說明」＋「檢驗」
-  function workbook(rows, summaries) {
+  const DEFAULT_EXPORT = {
+    sheets: { docs: true, meds: true, basics: true, info: true, labs: true },
+    basicCols: { stage: true, admin: true, comorb: true, bmi: true, followUp: true, psa: true },
+    labGroups: { psa: true, renal: true, cbc: true, liver: true }
+  };
+  // 整份活頁簿：可依 cfg 調整要輸出的工作表、基本資料欄位與檢驗項目群組
+  function workbook(rows, summaries, cfg) {
+    const c = cfg || {};
+    const sh = Object.assign({}, DEFAULT_EXPORT.sheets, c.sheets || {});
+    const bc = Object.assign({}, DEFAULT_EXPORT.basicCols, c.basicCols || {});
+    const lg = Object.assign({}, DEFAULT_EXPORT.labGroups, c.labGroups || {});
+
     const info = [['病歷號', 'ADT 開始', 'ARPI 開始', '日期來源', '各類文件份數與注意事項']];
     for (const s of summaries) info.push([s.no, s.anchors.ADT || '', s.anchors.ARPI || '', Object.entries(s.anchorSrc || {}).map(([k, v]) => `${k}：${v}`).join('；'), (s.notes || []).join('\n')]);
-    const basic = [['病歷號', '生日', '性別', '身高', '體重', '癌登分期', '過敏史', 'DNR／預立醫療', '重大傷病', '死亡/病危註記', 'Problem list（最近一次門診）', '過去病史（最近一次住院）', 'BMI', '追蹤起迄', 'PSA 趨勢（初／最低／近）', 'ADT 開始', 'ARPI 開始']];
+
+    const bDefs = [
+      ['病歷號', 12, s => s.no],
+      ['生日', 18, (s, b) => b.birth || ''],
+      ['性別', 6, (s, b) => b.sex || ''],
+      ['身高', 22, (s, b) => b.height || ''],
+      ['體重', 22, (s, b) => b.weight || ''],
+      ...(bc.stage ? [['癌登分期', 80, (s, b) => b.stage || '']] : []),
+      ...(bc.admin ? [['過敏史', 40, (s, b) => b.allergy || ''], ['DNR／預立醫療', 40, (s, b) => b.dnr || ''], ['重大傷病', 30, (s, b) => b.major || ''], ['死亡/病危註記', 20, (s, b) => b.death || '']] : []),
+      ...(bc.comorb ? [['Problem list（最近一次門診）', 80, (s, b) => b.problems || ''], ['過去病史（最近一次住院）', 80, (s, b) => b.pmh || '']] : []),
+      ...(bc.bmi ? [['BMI', 8, (s, b) => b.bmi || '']] : []),
+      ...(bc.followUp ? [['追蹤起迄', 24, (s, b) => b.followUp || '']] : []),
+      ...(bc.psa ? [['PSA 趨勢（初／最低／近）', 48, (s, b) => b.psaSummary || ''], ['ADT 開始', 12, (s, b, a) => a.ADT || ''], ['ARPI 開始', 12, (s, b, a) => a.ARPI || '']] : [])
+    ];
+    const basic = [bDefs.map(d => d[0])];
     for (const s of summaries) {
       const b = s.basics || {}, a = s.anchors || {};
-      basic.push([s.no, b.birth || '', b.sex || '', b.height || '', b.weight || '', b.stage || '', b.allergy || '', b.dnr || '', b.major || '', b.death || '', b.problems || '', b.pmh || '', b.bmi || '', b.followUp || '', b.psaSummary || '', a.ADT || '', a.ARPI || '']);
+      basic.push(bDefs.map(d => d[2](s, b, a)));
     }
+
     const med = [['病歷號', '藥品', '每次量', '頻次', '途徑', '開始', '最後開立', '推估用到（最後開立＋天數）', '開立次數', '累計天數', '變化', '類別']];
     for (const s of summaries) for (const m of s.medRows || []) med.push([m.no || s.no, m.name, m.dose, m.freq, m.route, m.start, m.last, m.end, m.n, m.days || '', m.change, medCategory(m.name)]);
+
     const labs = [['病歷號', '日期', '項目', '數值', '來源']];
-    for (const s of summaries) for (const l of s.labRows || []) labs.push([l.no || s.no, l.date, l.item, l.val, l.src]);
-    return xlsxFiles([
-      { name: '文件', table: toTable(rows), widths: [12, 12, 16, 100, 40, 30] },
-      { name: '用藥', table: med, widths: [12, 36, 10, 12, 8, 12, 12, 14, 8, 8, 28, 14] },
-      { name: '基本資料', table: basic, widths: [12, 18, 6, 22, 22, 80, 40, 40, 30, 20, 80, 80, 8, 24, 48, 12, 12] },
-      { name: '說明', table: info, widths: [12, 12, 12, 30, 80] },
-      { name: '檢驗', table: labs, widths: [12, 12, 14, 12, 42] }
-    ]);
+    for (const s of summaries) for (const l of s.labRows || []) {
+      const g = l.grp || (LAB_DEFS.find(d => d.item === l.item) || {}).grp;
+      if (!g || lg[g] !== false) labs.push([l.no || s.no, l.date, l.item, l.val, l.src]);
+    }
+
+    const out = [];
+    if (sh.docs) out.push({ name: '文件', table: toTable(rows), widths: [12, 12, 16, 100, 40, 30] });
+    if (sh.meds) out.push({ name: '用藥', table: med, widths: [12, 36, 10, 12, 8, 12, 12, 14, 8, 8, 28, 14] });
+    if (sh.basics) out.push({ name: '基本資料', table: basic, widths: bDefs.map(d => d[1]) });
+    if (sh.info) out.push({ name: '說明', table: info, widths: [12, 12, 12, 30, 80] });
+    if (sh.labs) out.push({ name: '檢驗', table: labs, widths: [12, 12, 14, 12, 42] });
+    if (!out.length) out.push({ name: '文件', table: toTable(rows), widths: [12, 12, 16, 100, 40, 30] });
+    return xlsxFiles(out);
   }
 
-  return { medTimeline, medCategory, extractLabs, calcBmi, psaSummary, briefIpd, DEFAULT_RULES, OPD_WORDS, deptOf, diffText, basicsOf, parseRules, parseRange, buildRows, parsePatients, detectAnchors, scrub, workbook, toTable, xlsxFiles, normDate, shift };
+  return { medTimeline, medCategory, extractLabs, calcBmi, psaSummary, briefIpd, DEFAULT_RULES, PRESETS, DEFAULT_EXPORT, OPD_WORDS, deptOf, diffText, basicsOf, parseRules, parseRange, buildRows, parsePatients, detectAnchors, scrub, workbook, toTable, xlsxFiles, normDate, shift };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEARCH;

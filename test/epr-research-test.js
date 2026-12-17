@@ -186,5 +186,24 @@ ok(big.length === 4 && big[3][5] === '續 3/3', '長文切多列');
   ok(R.medCategory('Docetaxel 75mg') === 'Chemo' && R.medCategory('Pembrolizumab') === 'IO/Targeted' && R.medCategory('Denosumab 120mg') === 'Bone' && R.medCategory('Tamsulosin 0.2mg') === 'BPH/OAB' && R.medCategory('Apixaban 5mg') === 'Anticoagulant', '用藥自動分類');
   const wb = R.workbook(rr.rows, [{ no: '7', basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes, medRows: [], labRows: rr.labRows }]);
   ok(wb.find(f => f.name === 'xl/workbook.xml').text.includes('檢驗') && wb.some(f => /25\.4/.test(f.text || '')), 'Excel 有「檢驗」工作表');
+  // RCC / UC 模板、新增檢驗與自訂輸出項目
+  ok(R.PRESETS.rcc && R.PRESETS.uc && R.PRESETS.uc.rules.includes('膀胱鏡/細胞學'), '疾病預設模板');
+  ok(R.medCategory('Tivozanib') === 'IO/Targeted' && R.medCategory('Durvalumab') === 'IO/Targeted' && R.medCategory('Potassium citrate') === 'Stone/Metabolic', 'RCC/UC/結石用藥分類');
+  const rccSec = [
+    { title: '就診1：2025-04-01 門診 泌尿科', body: ['■ 門診病歷', 'ANC: 3200, Na: 138, K: 4.2, AST: 28, ALT: 31, T-Bil: 0.9, PSA: 1.2'] }
+  ];
+  const rcc = R.buildRows(rccSec, { no: '8', rules: R.PRESETS.rcc.rules });
+  ok(rcc.labRows.some(l => l.item === 'ANC' && l.val === '3200') && rcc.labRows.some(l => l.item === 'AST' && l.val === '28') && rcc.labRows.some(l => l.item === 'K' && l.val === '4.2'), 'RCC/UC 檢驗項目擷取');
+  const wbCustom = R.workbook(rcc.rows, [{ no: '8', basics: rcc.basics, anchors: rcc.anchors, anchorSrc: rcc.anchorSrc, notes: rcc.notes, medRows: [], labRows: rcc.labRows }], {
+    sheets: { docs: true, meds: false, basics: true, info: false, labs: true },
+    basicCols: { psa: false, admin: false, comorb: false, stage: true, bmi: true, followUp: true },
+    labGroups: { psa: false, renal: true, cbc: true, liver: true }
+  });
+  const wbXml = wbCustom.find(f => f.name === 'xl/workbook.xml').text;
+  ok(!wbXml.includes('用藥') && !wbXml.includes('說明') && wbXml.includes('檢驗'), '自訂工作表開關');
+  const basicSheet = wbCustom.find(f => f.name === 'xl/worksheets/sheet2.xml').text;
+  ok(!basicSheet.includes('PSA 趨勢') && !basicSheet.includes('ADT 開始') && basicSheet.includes('BMI'), '自訂基本資料欄位');
+  const labSheet = wbCustom.find(f => f.name === 'xl/worksheets/sheet3.xml').text;
+  ok(!labSheet.includes('>PSA<') && labSheet.includes('>ANC<'), '自訂檢驗項目群組');
 }
 console.log(`研究擷取測試通過 ${n} 項`);
