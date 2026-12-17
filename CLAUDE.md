@@ -9,6 +9,7 @@
 - 展示版（`demo.html`、`demo.js`，給外院看的假資料版本）：說明在 `開發說明.md`「展示版」。新增網站要在 `<head>` 載入 `demo.js`；程式裡加了真名要同步加進 `demo.js` 的 `NAMES`。改完跑 `node test/demo-test.js`。
 - Apps Script 自動更新（`Updater.gs`，含科務入口「🔄 立即更新」）：改完跑 `node test/gh-update-test.js`。
 - 每日備份（`Code.gs` 的 `dailyBackup`）：說明在 `開發說明.md`「每日備份」。改完跑 `node test/backup-test.js`。
+- 泌尿科科會網站（`meeting.html`）的事項追蹤：改完跑 `node test/meeting-todo-test.js`。
 - 交班單小幫手（Google 文件側邊欄）：`HandoffDoc.gs`，改完跑 `node test/handoff-doc.js`；交班網站伺服器程式改完跑 `node test/handoff-server.js`；交班網站頁面（`handoff.html`）的貼上流程跑 `node test/handoff-split-test.js` 與 `node test/handoff-paste-test.js`。
 - 住院醫師排班：`roster.html`（說明在 `開發說明.md`「住院醫師排班」）。改完跑 `node test/roster-test.js`。
 - A+ 交班小幫手（Chrome 外掛，`aplus-ext/`）：說明在 `開發說明.md`「A+ 交班小幫手」。改完跑 `node test/aplus-ext-test.js`、`node test/aplus-bg-test.js` 與 `node test/aplus-flow-test.js`（面板整套流程），並把 `aplus-ext/manifest.json` 的 version 加一（院內電腦靠版本號自動更新）。
