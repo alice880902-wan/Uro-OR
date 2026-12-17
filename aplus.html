@@ -152,7 +152,9 @@ details>:not(summary){font-size:14px}
 
  <details id="hoxbm">
   <summary>⚡ 臨時在別台電腦用（不安裝，書籤版）</summary>
-  <p><b>最省事</b>：打開黃部長交班單 → 選單「🩺 交班工具 › ⚡ A+ 交班書籤（不用登入）」，拖那裡的按鈕，已經登入好（12 小時有效）。下面這個不含登入，要輸入登入碼：</p>
+  <p><b>最省事</b>：在這裡產生<b>已經登入好</b>的書籤（12 小時有效），拖到書籤列就能用（黃部長交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」拿到的是同一個）。</p>
+  <div id="hoxTok"></div>
+  <p class="mut" style="margin-top:10px">下面這個不含登入，要輸入登入碼：</p>
   <div class="row"><a class="btn" id="hoxLoader" href="hub.html" draggable="true" onclick="return eprDrag()">⚡ A+ 交班</a><button class="btn o s" id="hoxCopy">複製書籤網址</button><span class="mut" id="hoxMsg"></span></div>
   <p class="mut">和外掛的差別：重新整理 A+ 頁面要再點一次書籤；登入只到關掉分頁；沒有定時整理與手機遙控。點了沒反應或「載入失敗」＝那台電腦擋外部程式，只能用外掛。</p>
  </details>
@@ -200,6 +202,24 @@ const hoxLoaderSrc='(function(){var S='+JSON.stringify(HOX_SRC)+";function next(
 const hoxHref='javascript:'+encodeURIComponent(hoxLoaderSrc);
 (function(){const a=$('#hoxLoader');if(a)a.setAttribute('href',hoxHref);})();
 document.addEventListener('click',e=>{if(e.target.id!=='hoxCopy')return;e.preventDefault();(navigator.clipboard?navigator.clipboard.writeText(hoxHref):Promise.reject()).then(()=>$('#hoxMsg').textContent='✔ 已複製：在書籤列按右鍵「新增網頁」，網址欄貼上',()=>prompt('請全選複製書籤網址：',hoxHref))});
+/* ==已登入的 A+ 交班書籤== 已登入的核可帳號向 Apps Script 換 12 小時的登入憑證（Code.gs authBmTok_，action=bmtok），放進書籤（同交班單選單 hdBmHref_）。
+   書籤裡的憑證能讀交班資料：公用電腦用完在 A+ 面板按「登出」，書籤就立刻失效 */
+let hoxTok=null,hoxTokMsg='';
+const hoxTokHref=v=>'javascript:'+encodeURIComponent('(function(){window.__hoxTok='+JSON.stringify({token:v.token,exp:v.exp,me:{name:(v.me&&v.me.name)||''}})+';'+hoxLoaderSrc.slice('(function(){'.length));
+function rt(){const el=$('#hoxTok');if(!el)return;if(!window.AUTH){el.innerHTML='';return}
+ if(!AUTH.signedIn()){el.innerHTML='<div class="row"><button class="btn" data-alogin>🔑 用 Google 帳號登入</button><span class="mut">登入後才能產生已登入的書籤</span></div>';return}
+ const me=AUTH.me()||{};if(me.ok===false&&AUTH.on()){el.innerHTML='<p class="mut">⚠ 這個帳號沒有交班單權限，不能產生已登入的書籤。</p>';return}
+ if(!hoxTok){el.innerHTML='<div class="row"><button class="btn" id="hoxTokMk">⚡ 產生已登入的書籤</button><span class="mut">'+esc(hoxTokMsg)+'</span></div>';$('#hoxTokMk').onclick=hoxTokMake;return}
+ const d=new Date(hoxTok.exp),t=(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+ el.innerHTML='<div class="row"><a class="btn" id="hoxTokBm" draggable="true">⚡ A+ 交班（已登入）</a><button class="btn o s" id="hoxTokCp">複製書籤網址</button><button class="btn o s" id="hoxTokRe">重新產生</button><span class="mut" id="hoxTokCm"></span></div>'
+  +'<p class="mut">把按鈕<b>拖到書籤列</b>，到院內 A+巡房大聯盟 按它，面板直接是登入好的'+(hoxTok.me&&hoxTok.me.name?'（'+esc(hoxTok.me.name)+'）':'')+'。到 <b>'+esc(t)+'</b> 失效，之後回來重新產生、取代舊的。公用電腦用完在面板按「登出」，這個書籤就立刻失效。</p>';
+ const a=$('#hoxTokBm'),h=hoxTokHref(hoxTok);a.setAttribute('href',h);a.onclick=eprDrag;
+ $('#hoxTokRe').onclick=hoxTokMake;
+ $('#hoxTokCp').onclick=()=>{(navigator.clipboard?navigator.clipboard.writeText(h):Promise.reject()).then(()=>$('#hoxTokCm').textContent='✔ 已複製：在書籤列按右鍵「新增網頁」，網址欄貼上',()=>prompt('請全選複製書籤網址：',h))}}
+async function hoxTokMake(){hoxTokMsg='產生中…';hoxTok=null;rt();
+ try{const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({token:'',action:'bmtok'}))});const j=await r.json();
+  if(!j.ok){if(j.err==='auth'){hoxTokMsg='登入過期或沒有交班單權限，請重新登入';AUTH.expired()}else hoxTokMsg='產生失敗：'+j.err}else{hoxTok=j.value;hoxTokMsg=''}}
+ catch(e){hoxTokMsg='連不到科務入口，請稍後再試'}rt()}
 /* ==A+ 病歷書籤== 和交班單選單 hdNoteHref_ 同一個載入程式：從 HOX_SRC 依序抓 aplus-ext/note-bookmarklet.js，開出「📝 A+ 病歷」面板（不含登入）*/
 const noteLoaderSrc='(function(){var S='+JSON.stringify(HOX_SRC)+";function next(i){if(i>=S.length){alert('A+ \\u75c5\\u6b77\\u9762\\u677f\\uff1a\\u9023\\u4e0d\\u5230\\u7a0b\\u5f0f\\u4f86\\u6e90\\u3002');return}var x=new XMLHttpRequest();x.open('GET',S[i]+'note-bookmarklet.js?t='+Date.now(),true);x.timeout=10000;x.onload=function(){if(x.status===200&&x.responseText.indexOf('hox-note-root')>0){window.__hoxNoteBase=S[i];try{(0,eval)(x.responseText)}catch(e){alert('A+ \\u75c5\\u6b77\\u9762\\u677f\\uff1a\\u9019\\u500b\\u7db2\\u9801\\u4e0d\\u5141\\u8a31\\u8f09\\u5165\\u5916\\u90e8\\u7a0b\\u5f0f\\u3002')}}else next(i+1)};x.onerror=x.ontimeout=function(){next(i+1)};x.send()}next(0)})();";
 const noteHref='javascript:'+encodeURIComponent(noteLoaderSrc);
@@ -271,8 +291,8 @@ function rq(){if(!HOXQ)return;let el=$('#hoxq');if(!el){el=document.createElemen
  if(no)no.onclick=()=>{sessionStorage.removeItem('hoxq');window.close()};
  if(ok)ok.onclick=async()=>{ok.disabled=true;try{const c=await AUTH.code();HOXQ_ORIGINS.forEach(o=>{try{window.opener.postMessage({hoxCode:c},o)}catch(e){}});
    sessionStorage.removeItem('hoxq');qmsg='✔ 已送出，A+ 面板會自動登入。這個視窗馬上關閉。';rq();setTimeout(()=>window.close(),1500)}catch(x){qmsg='產生失敗，請重新登入科務入口再試，或改用登入碼。';rq()}}}
-window.addEventListener('auth:change',()=>{rc();rq()});
-if(window.AUTH)AUTH.init(SYNC_URL,'').then(()=>{rc();rq()},()=>{rc();rq()});rc();rq();
+window.addEventListener('auth:change',()=>{if(!window.AUTH||!AUTH.signedIn())hoxTok=null;rc();rq();rt()});
+if(window.AUTH)AUTH.init(SYNC_URL,'').then(()=>{rc();rq();rt()},()=>{rc();rq();rt()});rc();rq();rt();
 </script>
 </body>
 </html>

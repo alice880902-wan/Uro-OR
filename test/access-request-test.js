@@ -71,4 +71,11 @@ assert.deepStrictEqual(L.map(x => x.e), ['third@example.com', 'new.resident@exam
 
 // 申請紀錄不經一般讀取外流
 assert.strictEqual(get({ key: 'user/new.resident@example.com' }).err, 'auth');
+// 院內小工具頁「⚡ 已登入的 A+ 交班書籤」（action=bmtok）：沒登入、沒交班單權限都不給；核可帳號拿到 12 小時、可用的新憑證
+assert.strictEqual(post({ action: 'bmtok' }).err, 'auth');
+assert.strictEqual(post({ action: 'bmtok', sess: sess('new.resident@example.com') }).err, 'auth');
+const bm = post({ action: 'bmtok', sess: sess('ok.doctor@example.com') });
+assert.ok(bm.ok && bm.value.token, JSON.stringify(bm));
+assert.ok(bm.value.exp - Date.now() <= 12 * 3600e3 + 1000 && bm.value.exp - Date.now() > 11 * 3600e3, '書籤憑證應為 12 小時');
+assert.strictEqual(get({ action: 'me', sess: bm.value.token }).value.email, 'ok.doctor@example.com');
 console.log('申請存取權測試通過');

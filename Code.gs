@@ -621,6 +621,9 @@ function authHdTok_(b){const k=PropertiesService.getScriptProperties().getProper
   if(!t.email||String(t.email_verified)!=='true'||+t.exp*1000<Date.now()||!/accounts\.google\.com$/.test(String(t.iss)))throw new Error('token');
   const e=String(t.email).toLowerCase();if(authOn()&&!approved_(e))throw new Error('auth');
   const s=sessNew_(e,HD_BM_HOURS*3600e3);return{token:s.token,exp:s.exp,me:{name:(s.me&&s.me.name)||''}}}
+// 院內小工具頁「⚡ 已登入的 A+ 交班書籤」：已登入科務入口的核可帳號，換一個 HD_BM_HOURS 小時的登入憑證放進書籤（和交班單選單那顆一樣，只是不用打開交班單）
+function authBmTok_(sess){const e=sessEmail_(sess);if(!e)throw new Error('auth');if(authOn()&&!approved_(e))throw new Error('auth');
+  const s=sessNew_(e,HD_BM_HOURS*3600e3);return{token:s.token,exp:s.exp,me:{name:(s.me&&s.me.name)||''}}}
 function authLogin_(idToken){return sessNew_(authVerify_(idToken))}
 function authLogout_(sess){if(!sess)return;const h=sessHash_(sess);PropertiesService.getScriptProperties().deleteProperty('sess:'+h);CacheService.getScriptCache().remove('s:'+h)}
 // 登入碼：已登入的瀏覽器產生 8 碼（10 分鐘、一次有效），在主畫面 App 等無法跳出 Google 登入的地方輸入
@@ -734,6 +737,7 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='login')return run(()=>authLogin_(b.id_token));
   if(b.action==='claim')return run(()=>authClaim_(b.code));
   if(b.action==='hdtok')return run(()=>authHdTok_(b));
+  if(b.action==='bmtok')return run(()=>authBmTok_(b.sess));
   if(b.action==='logout')return run(()=>{authLogout_(b.sess);return true});
   if(b.action==='code')return run(()=>authCode_(b.sess));
   if(b.action==='prefs')return run(()=>authPrefs_(b.sess,b));
