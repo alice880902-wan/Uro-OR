@@ -270,14 +270,24 @@ const IRB_DOCS=[
  ['計畫書（含參考文獻）','背景與目的、研究方法與步驟、預期效益；頁尾寫版本和日期','🤖'],
  ['中文計畫摘要（表四）','研究設計、對象、收案期間、納入排除、變項、統計、資料保護','🤖'],
  ['英文計畫摘要','對應中文摘要','🤖'],
- ['病歷資料收集說明書','資料來源、數量、存放與運算地點、去識別方式、收集的項目、安全措施','🤖'],
+ ['病歷資料收集說明書','資料來源（電子病歷、醫療整合資料庫、影像醫學部、健保資料庫串連）、數量、存放與運算地點、是否攜出院外、去識別方式、收集的項目','🤖'],
  ['計畫主持人聲明書','主持人親筆簽名','✍️'],
  ['顯著財務利益申報','主持人、協同主持人在 PTMS 申報；研究人員簽署','🖥️'],
  ['研究人力配置表','列出主持人、協同主持人、研究人員和分工','🤖'],
  ['研究團隊成員保密同意書','每位成員親筆簽名','✍️'],
  ['最新履歷、訓練紀錄','訓練時數見下方','📎'],
  ['新案自我評估表','送出前自己檢查一次','✍️'],
- ['繳費證明','依 IRB 公告的審查費','📎']];
+ ['繳費證明','依 IRB 公告的審查費','📎'],
+ ['人體生物資料庫收案證明','用 Biobank 檢體做研究才要附','📎'],
+ ['生物安全會核准函','研究要採集生物檢體才要附','📎']];
+/* 依研究類型：IRB 要送什麼 */
+const IRB_TYPES=[
+ ['病例報告','簡易審查','簡易審查範圍核對表勾「使用臨床常規治療或診斷之病歷，含個案報告之研究」。期刊通常另外要病人同意發表，先看期刊規定。'],
+ ['病例系列、回溯世代研究','簡易審查','同一條。病歷資料收集說明書寫清楚回溯期間、人數、資料來源；通常一起申請免除知情同意。'],
+ ['TriNetX','免審','科內經驗：在 PTMS 申請後，IRB 判定免審，會寄一份 TriNetX 專用的送審文件清單，照清單送。'],
+ ['用病理玻片、蠟塊或 Biobank 檢體','依核對表判斷','只看病理報告文字算病歷研究；要重看玻片、加做染色或分子檢測就是用到檢體，要在計畫書寫清楚。Biobank 檢體要附人體生物資料庫收案證明。'],
+ ['收集新的檢體或介入','一般審查','要另外送生物安全會；涉及非常規輻射要送輻射防護委員會。'],
+ ['健保資料庫串連病歷','依核對表判斷','病歷資料收集說明書勾「健保資料庫串連病歷資料」；健保資料本身還要向衛福部申請，見寫作分頁的院內研究資源。']];
 function irb(){const c=(R&&R.cfg)||{},site=c.irbSite||IRB_SITE;
  return `<div class="card"><h2>📝 奇美 IRB 申請：先看這張</h2>
  <ol class="steps">
@@ -289,6 +299,8 @@ function irb(){const c=(R&&R.cfg)||{},site=c.irbSite||IRB_SITE;
   <li><b>通過之後</b>：記下 IRB 編號和到期日，填到<a href="#papers">論文進度</a>；到期前送持續審查，做完送結案報告。</li></ol>
  <div class="row"><a class="btn" href="${esc(site)}" target="_blank" rel="noopener">🏥 奇美 IRB 網站（表格下載、PTMS）</a>${c.tpl?`<a class="btn ghost" href="${esc(c.tpl)}" target="_blank" rel="noopener">📂 科內 IRB 範本資料夾</a>`:''}</div>
  <p class="muted">IRB 網站的「表格下載」每份表格都附<b>範例檔</b>，照著範例填最快；表格請下載最新版，規定以 IRB 網站公告為準。新案送審流程的教學投影片在<a href="#notion">科內 Notion 教學</a>「IRB申請」。</p></div>
+ <div class="card"><h2>🧭 依研究類型：IRB 怎麼送</h2><table class="doclist"><tr><th>研究類型</th><th>通常的審查類別</th><th>要注意</th></tr>${IRB_TYPES.map(([a,b,c])=>`<tr><td><b>${a}</b></td><td>${b}</td><td>${c}</td></tr>`).join('')}</table>
+ <p class="muted">審查類別最後由 IRB 決定。各類研究怎麼寫，看<a href="#types">寫作分頁的分類教學</a>。</p></div>
  <div class="card"><h2>📋 新案（學術研究）送審文件</h2><table class="doclist"><tr><th></th><th>文件</th><th>重點</th></tr>${IRB_DOCS.map(([n,d,k])=>`<tr><td>${k}</td><td><b>${esc(n)}</b></td><td>${esc(d)}</td></tr>`).join('')}</table>
  <p class="muted">🤖 AI 可以起草・✍️ 本人簽名或自己確認・🖥️ PTMS 線上填寫・📎 附上現成文件</p></div>
  <div class="card"><h2>🔎 送審前自己檢查</h2><ul>
@@ -355,6 +367,84 @@ function genCard(){const fld=([k,lab,ty,o,ph])=>{const v=G[k]||'';
  <div class="row"><button class="btn" data-act="gcopy" ${bad?'disabled':''}>📋 複製提示詞</button><button class="btn ghost" data-act="gskill">⬇️ 下載 AI skill（SKILL.md）</button><button class="btn ghost small" data-act="gclear">清空</button></div>
  <p class="muted">SKILL.md 可以上傳到 Claude 的「技能」（Skills），之後說「幫我寫奇美 IRB 計畫書」就會照這個格式起草。</p></div>`}
 
+/* ===== 依研究類型分類教學 ===== */
+const PAPER_TYPES=[
+ ['🩺 病例報告 Case report',[
+  ['適合','罕見疾病、少見的表現或併發症、新術式或新用藥的早期經驗，要有一個讀者學得到的重點。'],
+  ['IRB','簡易審查（病歷研究含個案報告）。期刊多半要病人書面同意發表，拿不到時看期刊和 IRB 的規定。'],
+  ['資料','時間軸（症狀、檢查、處置、追蹤）、關鍵影像和病理圖；圖上的姓名、病歷號、日期都要去掉。'],
+  ['統計','不需要。把過去報告過的病例整理成一張文獻表，比較你的病例哪裡不同。'],
+  ['指引','CARE（手術病例用 SCARE）。'],
+  ['常被退','只是「又一例」沒有學習重點、文獻回顧不完整、圖片沒去識別。病例報告字數和圖數限制很緊，先看投稿須知。']],
+`請幫我寫一篇病例報告（照 CARE 指引）。
+1. 先告訴我這個病例的學習重點是什麼、有沒有發表價值。
+2. 依 CARE 寫：Title、Abstract、Introduction、Case presentation（時間軸）、Discussion（和文獻比較）、Conclusion、Patient perspective、Informed consent 聲明。
+3. 列一張「過去報告的類似病例」文獻表的欄位，文獻我會自己貼，不要自己編。
+4. 寫完列出 CARE checklist 每一項在哪一段。
+
+病例重點（去識別）：【年齡、性別、主訴、檢查、處置、結果、追蹤多久】
+我找到的文獻：【貼上】`],
+ ['📑 病例系列 Case series',[
+  ['適合','同一種病或同一種手術累積幾例到幾十例，沒有對照組，想描述做法和結果。'],
+  ['IRB','簡易審查（回溯病歷）。病歷資料收集說明書寫回溯期間、人數、資料來源；通常申請免除知情同意。'],
+  ['資料','寫明是不是連續收案、納入排除條件、追蹤多久；變項表先做好再收。'],
+  ['統計','描述性為主：中位數和四分位距、比例。人少就不要硬做組間比較。'],
+  ['指引','手術病例系列用 PROCESS；非手術的可以參考 STROBE 的相關項目。'],
+  ['常被退','挑案例（不是連續收案）、沒寫追蹤時間、結論說得太滿。例數少時可以改投 Letter。']],
+`請幫我寫一篇病例系列（手術類照 PROCESS 指引）。
+1. Methods：研究設計（回溯、連續收案）、期間、納入排除、手術或處置方式、收集的變項、結果定義、統計（描述性）。
+2. Results：病人特徵、處置、結果、併發症，幫我設計 Table 1 和 Table 2 的欄位。
+3. Discussion：主要發現、和文獻比較、限制（樣本小、沒有對照組、回溯）、結論。
+4. 例數少的話，另外給我一版 Letter 的寫法（約 800 字）。
+
+研究資訊（去識別）：【題目、期間、人數、處置、主要結果】
+統計結果：【貼上】`],
+ ['📊 回溯世代研究 Retrospective cohort',[
+  ['適合','比較兩種治療的結果，或找預後因子。科內最常做的類型。'],
+  ['IRB','簡易審查（回溯病歷）。資料多時可以從醫療整合資料庫調資料，在病歷資料收集說明書勾資料來源；資料不能攜出院外。'],
+  ['資料','先定好起始日（index date）、暴露、結果和追蹤終點，再做變項表；缺值怎麼處理先想好。'],
+  ['統計','Table 1 比較兩組；多變項迴歸（logistic 或 Cox），每個變項約 10 個事件；存活用 Kaplan-Meier 和 log-rank；組間差太多時考慮傾向分數配對。先約統計諮詢。'],
+  ['指引','STROBE。'],
+  ['常被退','干擾因子沒調整、缺值沒交代、number at risk 和分析族群不一致、用了因果字眼。']],
+`我在做一個回溯世代研究（照 STROBE 指引），請幫我：
+1. 確認研究問題、起始日、暴露組和對照組、主要和次要結果、追蹤終點的定義有沒有漏洞。
+2. 列出要收的變項表（變項名、定義、類型、編碼方式）和可能的干擾因子。
+3. 建議統計方法：Table 1、迴歸模型（依事件數建議最多幾個變項）、存活分析、需不需要傾向分數配對，並給 R 程式碼。
+4. 寫 Methods 的統計段落。
+
+研究資訊（去識別）：【題目、期間、人數、暴露、結果】
+事件數：【例如 復發 45 例】`],
+ ['🌐 TriNetX',[
+  ['適合','需要大樣本、結果很少見、或院內找不到夠多對照組的題目。資料來自多國多家醫院的去識別病歷。'],
+  ['IRB','科內經驗是免審：在 PTMS 申請後，IRB 會寄 TriNetX 專用的送審文件清單。帳號要另外申請，見下方院內研究資源。'],
+  ['資料','平台上看不到個別病人，只能匯出統計結果。族群用 ICD-10、藥物、處置代碼定義；記下查詢日期和用的網路（幾家醫院）。'],
+  ['統計','平台內建傾向分數配對、Kaplan-Meier、風險比和勝算比；匯出結果後自己做表和森林圖。'],
+  ['指引','STROBE，加上給例行收集健康資料用的 RECORD。'],
+  ['常被退','代碼定義和時間窗沒寫清楚、起始事件不明確、沒寫查詢日期（資料更新後數字會變）、配對前後的平衡沒附。']],
+`我要用 TriNetX 做一個研究，請幫我：
+1. 把研究問題轉成 TriNetX 的設定：兩組的納入和排除條件（給 ICD-10、藥物 ATC 或 RxNorm、處置代碼建議）、起始事件、時間窗、結果和追蹤期間。
+2. 列出傾向分數配對要放的變項。
+3. 寫 Methods（資料來源、查詢日期、使用的網路、配對方法、統計），照 STROBE 和 RECORD。
+4. 提醒我代碼定義可能的漏洞。
+
+研究問題：【例如 某藥物使用者和非使用者，5 年內某結果的風險】
+查詢日期和網路：【例如 2026/12/01，Global Collaborative Network】`]];
+function typesCard(){return `<div class="card" id="types"><h2>📚 依研究類型分類教學</h2>
+ <p class="muted">科內最常做的四種。點開看 IRB、資料、統計、指引和常被退的地方；每種都有一段可以直接複製給 AI 的提示詞。</p>
+ ${PAPER_TYPES.map(([n,rows],i)=>`<details class="sec"><summary><b>${n}</b></summary><table class="doclist">${rows.map(([a,b])=>`<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join('')}</table>
+  <div class="row"><button class="btn small" data-act="tcopy" data-i="${i}">📋 複製這類的 AI 提示詞</button></div></details>`).join('')}</div>`}
+
+/* ===== 院內研究資源 ===== */
+const RESOURCES=[
+ ['📈 統計諮詢（奇美醫學統計研究室）','可以線上預約諮詢。健保資料庫協作、院內資料協作、投稿意見回覆，要先填「研究專案送審文件清單」。去之前準備好研究問題、變項表和去識別資料。','預約方式和講義在科內 Notion「醫學統計」。'],
+ ['🌐 TriNetX 帳號','先申請帳號，再上平台操作。IRB 是免審（見 IRB 分頁）。','申請表、窗口和操作簡介在科內 Notion「資料收集」。'],
+ ['🗃️ 院內病歷、醫療整合資料庫、影像','自己查病歷收資料，或從醫療整合資料庫、影像醫學部調資料，都在病歷資料收集說明書勾資料來源。資料只能在院內不連外網的電腦處理，不能攜出院外。','先看<a href="#data">資料集</a>有沒有學長姐收過。'],
+ ['🔬 病理切片、檢體','只用病理報告文字是病歷研究。要重看玻片、從蠟塊重切、加做免疫染色或分子檢測，就是用到檢體：計畫書要寫清楚，審查類別依簡易審查核對表重新判斷。用 Biobank 檢體要附人體生物資料庫收案證明；收集新檢體要送生物安全會。','院內調閱玻片、蠟塊的流程和費用還沒整理進來，先問病理部。'],
+ ['🎗️ 癌症登記','院內癌症登記由癌症中心管理，分期、治療和追蹤欄位比較完整，研究使用一樣要先過 IRB。全國癌症登記資料要向衛福部衛生福利資料科學中心申請，可以和健保資料串連。','院內癌登資料的申請方式還沒整理進來，先問癌症中心。'],
+ ['🏛️ 健保資料庫','向衛福部衛生福利資料科學中心申請，要先通過 IRB；資料只能在指定的場所分析，帶出來的只有統計結果；要付費，從申請到拿到資料通常要幾個月。要串連院內病歷時，病歷資料收集說明書勾「健保資料庫串連病歷資料」。','院內協作先找醫學統計研究室。']];
+function resCard(){return `<div class="card" id="res"><h2>🏥 院內研究資源：怎麼申請</h2>
+ <table class="doclist"><tr><th>資源</th><th>怎麼用</th><th>細節在哪</th></tr>${RESOURCES.map(([a,b,c])=>`<tr><td><b>${a}</b></td><td>${b}</td><td>${c}</td></tr>`).join('')}</table>
+ <p class="muted">窗口和分機以各單位最新公告為準，整理在<a href="#notion">科內 Notion 教學</a>。有申請過病理切片、院內癌登的同事，歡迎把流程補進 Notion。題目、方法還沒定時先問主治醫師；樣本數可以先用<a href="#tools">工具</a>估。</p></div>`}
 /* ===== 寫作 ===== */
 const GUIDES=[['隨機分派試驗','CONSORT'],['觀察性研究（世代、病例對照、橫斷面）','STROBE'],['病例報告','CARE'],['手術病例系列','PROCESS'],['手術病例報告','SCARE'],['品質改善','SQUIRE 2.0'],['系統性回顧、統合分析','PRISMA 2020'],['診斷準確性','STARD'],['預測模型（含 AI）','TRIPOD+AI'],['醫療影像 AI','CLAIM'],['成本效益分析','CHEERS'],['質性研究','SRQR／COREQ'],['試驗計畫書','SPIRIT']];
 function write(){return `<div class="card"><h2>✍️ 寫一篇論文的順序</h2><ol class="steps">
@@ -364,7 +454,8 @@ function write(){return `<div class="card"><h2>✍️ 寫一篇論文的順序</
   <li><b>Discussion 四段</b>：主要發現、和文獻比較、限制、結論與臨床意義。</li>
   <li><b>投稿前</b>：選期刊、照投稿須知排版、作者貢獻（CRediT）、利益衝突、IRB 編號、AI 使用聲明、cover letter。</li>
   <li><b>回覆審稿</b>：逐條回覆、感謝、說明改了哪裡（頁碼行號），不同意要有根據。</li></ol>
- <p class="muted">每一步都可以交給 AI 先做，看下面的 AI 輔助示範。</p></div>
+ <p class="muted">每一步都可以交給 AI 先做，看下面的分類教學和 AI 輔助示範。</p></div>
+ ${typesCard()}
  ${aiDemo()}
  <div class="card"><h2>📏 報告指引怎麼選</h2><table class="doclist"><tr><th>研究設計</th><th>指引</th></tr>${GUIDES.map(([a,b])=>`<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</table>
  <div class="row"><a class="btn ghost small" href="https://www.equator-network.org/" target="_blank" rel="noopener">EQUATOR Network（所有指引和 checklist）</a></div></div>
@@ -379,11 +470,7 @@ function write(){return `<div class="card"><h2>✍️ 寫一篇論文的順序</
   <li>AI 給的文獻一定要自己查 PubMed 確認存在、內容相符。</li>
   <li>多數期刊要求在 Methods 或致謝寫出用了哪個 AI、用在哪裡；AI 不能列為作者。</li>
   <li>投稿前查每本期刊自己的 AI 政策。</li></ul></div>
- <div class="card"><h2>📊 資料從哪裡來、統計找誰</h2><ul>
-  <li><b>學長姐收過的院內資料</b>：先到<a href="#data">資料集</a>看有沒有人收過同一類病人，問原收集人能不能合作，不要重收一次。</li>
-  <li><b>TriNetX</b>（多國病歷資料庫，適合找大樣本的對照組）：要先申請帳號，申請表、聯絡窗口和操作簡介在<a href="#notion">科內 Notion 教學</a>「資料收集」。登入網址 <a href="https://live.trinetx.com/" target="_blank" rel="noopener">live.trinetx.com</a>。</li>
-  <li><b>奇美醫學統計研究室</b>：可以線上預約統計諮詢。健保資料庫、院內資料協作或投稿意見回覆，要先填「研究專案送審文件清單」。預約方式和高醫生統講義（卡方、t 檢定、無母數、ANOVA、迴歸）在<a href="#notion">科內 Notion 教學</a>「醫學統計」。</li>
-  <li>題目、方法還沒定時先問主治醫師；樣本數可以先用<a href="#tools">工具</a>估。</li></ul></div>
+ ${resCard()}
  <div class="card"><h2>🎓 升等、專科加分</h2><p class="muted">投稿怎麼選、怎麼投 Urological Science，看<a href="#us">🎯 投 Urological Science</a>；論文和學會報告的專科加分（含要附哪些佐證）看<a href="study.html#bonus">讀書網站的加分頁</a>。</p></div>`}
 
 /* ===== 投 Urological Science ===== */
@@ -589,8 +676,8 @@ function render(){head();
 const rsCache=v=>{const m=AUTH.me();if(m&&v)LS.set('cache',{e:m.email,v})};
 function useR(v){R=v;if(R.stages)STAGES.splice(0,STAGES.length,...R.stages);if(R.types)TYPES.splice(0,TYPES.length,...R.types)}
 async function load(){err='';try{useR(await api('rs.load'));rsCache(R)}catch(e){err=e.message;if(R&&R._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render()}
-function route(){const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)?h:h==='gen'?'irb':'home';form=null;fMsg='';render();
- if(h==='gen')setTimeout(()=>{const e=$('#gen');e&&e.scrollIntoView()},50);
+function route(){const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)?h:h==='gen'?'irb':h==='types'||h==='res'?'write':'home';form=null;fMsg='';render();
+ if(h==='gen'||h==='types'||h==='res')setTimeout(()=>{const e=$('#'+h);e&&e.scrollIntoView()},50);
  if(tab==='notion'&&AUTH.signedIn()&&!DOC[docId]&&!docBusy)loadDoc(docId)}
 
 document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-act],[data-new],[data-ed],[data-pf],[data-gdoc],[data-cm],[data-doc]');if(!t)return;
@@ -615,6 +702,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  else if(a==='cfgsave'){const c={tpl:$('#c-tpl').value.trim(),irbSite:$('#c-irbSite').value.trim(),note:$('#c-note').value.trim()};cfgOpen=true;
   try{R.cfg=await api('rs.cfg',{cfg:c});rsCache(R);toast('設定已儲存');render()}catch(x){toast('沒有存成功：'+x.message)}}
  else if(a==='gcopy'){const w=GEN_F.map(([k])=>phi(G[k])).find(Boolean);if(w){toast('研究資訊裡有'+w+'，請拿掉再複製');render();return}const ok=await copyText(genPrompt());toast(ok?'已複製，貼到你的 AI 就可以':'複製失敗，請手動選取')}
+ else if(a==='tcopy'){const ok=await copyText(PAPER_TYPES[+t.dataset.i][2]);toast(ok?'已複製，貼到你的 AI，把【】換成你的內容':'複製失敗，請手動選取')}
  else if(a==='pcopy'){const ok=await copyText(AI_STEPS[+t.dataset.i][2]);toast(ok?'已複製，貼到你的 AI，把【】換成你的內容':'複製失敗，請手動選取')}
  else if(a==='gskill'){const bl=new Blob([genSkill()],{type:'text/markdown'}),u=URL.createObjectURL(bl),l=document.createElement('a');l.href=u;l.download='SKILL.md';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
  else if(a==='gclear'){if(!confirm('清空草稿產生器填的內容？'))return;G={};LS.set('gen',G);render()}

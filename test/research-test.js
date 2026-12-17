@@ -105,7 +105,7 @@ function page(opt) {
   };
   w.window = w;
   vm.createContext(w);
-  vm.runInContext(main + '\nthis.__={render,load,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},R:()=>R};', w, { filename: 'research.html' });
+  vm.runInContext(main + '\nthis.__={render,load,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},R:()=>R};', w, { filename: 'research.html' });
   return { w, els, sent, X: w.__, main: () => els.main.innerHTML, tabs: () => els.tabs.innerHTML };
 }
 const tick = () => new Promise(r => setImmediate(r));
@@ -118,6 +118,7 @@ const tick = () => new Promise(r => setImmediate(r));
     P.X.setTab('irb'); P.X.render();
     assert.ok(/IRB 草稿產生器/.test(P.main()) && /計畫主持人聲明書/.test(P.main()) && /chimei\.org\.tw/.test(P.main()));
     assert.ok(/範例檔/.test(P.main()));
+    assert.ok(/依研究類型：IRB 怎麼送/.test(P.main()) && /免審/.test(P.main()) && /人體生物資料庫收案證明/.test(P.main()) && /href="#types"/.test(P.main()));
     P.X.setTab('us'); P.X.render();
     assert.ok(/Urological Science/.test(P.main()) && !/拍照/.test(P.main()) && /study\.html#bonus/.test(P.main()) && /Paperpal/.test(P.main()));
     assert.ok(/#us/.test(P.tabs()));
@@ -125,10 +126,17 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.ok(/TriNetX/.test(P.main()) && /統計研究室/.test(P.main()) && /#us/.test(P.main()));
     assert.strictEqual((P.main().match(/data-act="pcopy"/g) || []).length, 6);
     assert.ok(/AI 輔助：一步步示範/.test(P.main()) && /看示範/.test(P.main()));
+    assert.strictEqual((P.main().match(/data-act="tcopy"/g) || []).length, 4);
+    for (const k of ['病例報告', '病例系列', '回溯世代研究', 'TriNetX', 'CARE', 'PROCESS', 'STROBE', 'RECORD']) assert.ok(P.main().includes(k), k);
+    for (const [, , p] of P.X.PAPER_TYPES) assert.ok(/【/.test(p) && !P.X.phi(p), p.slice(0, 30));
+    assert.ok(/院內研究資源/.test(P.main()) && /病理切片/.test(P.main()) && /癌症登記/.test(P.main()) && /健保資料庫/.test(P.main()) && /衛生福利資料科學中心/.test(P.main()));
     for (const [, , p, ex] of P.X.AI_STEPS) assert.ok(/【/.test(p) && !P.X.phi(p) && !P.X.phi(ex) && /範例/.test(ex), p.slice(0, 30));
     P.X.setTab('notion'); P.X.render();
     assert.ok(/shengmin\.notion\.site\/208297bd59bd801fa470f96a86fc1da3/.test(P.main()));
     assert.ok(/科務入口/.test(P.tabs()));
+  });
+  t('#types、#res 直接開寫作分頁', () => {
+    for (const h of ['#types', '#res']) { const Q = page({ hash: h }); assert.ok(/依研究類型分類教學/.test(Q.main()) && /院內研究資源/.test(Q.main()), h); }
   });
   const P = page({ hash: '#home', signed: 1, admin: 1 });
   await P.X.load(); await tick();
