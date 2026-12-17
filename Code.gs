@@ -708,6 +708,9 @@ function doGet(e){const p=(e&&e.parameter)||{};
   if(p.action==='backup')return run(()=>backupInfo_(p.sess));
   if(p.action==='me')return run(()=>{const em=sessEmail_(p.sess);return em?meFor_(em):null});
   if(p.action==='cancerScan'){if(!canPHI_(p.sess))return deny();return run(cancerDriveScan)}
+  // 癌症討論會網站：「🔁 同步交班單」（有交班單權限）、「🎨 重新套用表格式」（管理員）；原本要在試算表選單或編輯器執行。回傳只有人數
+  if(p.action==='cancerSync'){if(!canPHI_(p.sess))return deny();return run(cancerSync)}
+  if(p.action==='cancerSetup'){if(!admin_(sessEmail_(p.sess)))return deny();return run(()=>{ghRunCancerSetup();return '已重新套用癌症討論會表格式（分頁、標題、公式、格式）'})}
   // 科務入口「🔄 立即更新 Apps Script」（Updater.gs）：狀態公開；更新要登入核可帳號
   if(p.action==='ghStatus')return run(()=>ghStatus_());
   if(p.action==='ghUpdate'){const em=sessEmail_(p.sess);if(authOn()&&!approved_(em))return deny();return run(()=>ghWebUpdate_(em))}

@@ -196,11 +196,14 @@ function render(){const pg=page();
  $('#sub').textContent=`黃部長・每週四 07:30　今天 ${md(today)}`;
  $('#sync').textContent=loading?'讀取中…':err==='conn'?'無法連上同步':C?'已同步':'';
  $('#tabs').innerHTML=VIEWS.map(([k,v])=>`<a href="#${k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')+'<span class="sep"></span><a class="ext" href="hub.html">🏠 科務入口</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="hub.html?from=cc#fb">💬 意見回饋</a>';
- $('#tools').innerHTML=`${window.AUTH?AUTH.badge():''}${NEED()?'':'<button class="hbtn" data-act="scan" title="讀 Drive 討論會資料夾的新名單與紀錄單">🔄 從 Drive 更新</button><button class="hbtn" data-act="re">重新整理</button>'}<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>${isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>'}`;
+ $('#tools').innerHTML=`${window.AUTH?AUTH.badge():''}${NEED()?'':'<button class="hbtn" data-act="scan" title="讀 Drive 討論會資料夾的新名單與紀錄單">🔄 從 Drive 更新</button><button class="hbtn" data-act="sync" title="馬上把追蹤表同步到黃部長交班單（平常每小時、編輯後會自動同步）">🔁 同步交班單</button>'+(window.AUTH&&AUTH.isAdmin()?'<button class="hbtn" data-act="setup" title="重建分頁、標題列、公式與格式（管理員；個案追蹤、刀表匯入和設定都保留）">🎨 重新套用表格式</button>':'')+'<button class="hbtn" data-act="re">重新整理</button>'}<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>${isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>'}`;
  {const a=document.activeElement;if(pg==='m'&&a&&a.closest&&a.closest('#app')&&/^(TEXTAREA|SELECT|INPUT)$/.test(a.tagName))return}   // 手機版正在輸入：不重畫，避免打到一半被清掉
  $('#app').innerHTML=body()}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act;
  if(k==='re'){msg='';load()}
+ if(k==='sync'||k==='setup'){if(k==='setup'&&!confirm('重新套用癌症討論會表格式？會重建分頁、標題列、公式與格式；個案追蹤、刀表匯入和設定都保留，跟每次程式更新後自動做的一樣。約需 1 分鐘。'))return;
+  msg=k==='sync'?'同步交班單中…':'重新套用表格式中…（約 1 分鐘）';render();
+  fetch(q_('action='+(k==='sync'?'cancerSync':'cancerSetup'))).then(r=>r.json()).then(j=>{msg=j.ok?String(j.value):j.err==='auth'?(k==='sync'?'沒有權限：請用交班單有共用的帳號登入':'只有管理員可以重新套用表格式'):'失敗：'+(j.err||'');load()},()=>{msg='失敗，請稍後再試';render()})}
  if(k==='scan'){msg='讀取 Drive 討論會資料夾中…（約半分鐘）';render();fetch(q_('action=cancerScan')).then(r=>r.json()).then(j=>{msg=j.ok?String(j.value):j.err==='auth'?'沒有權限：請用交班單有共用的帳號登入':'更新失敗：'+(j.err||'');load()},()=>{msg='更新失敗，請稍後再試';render()})}});
 addEventListener('hashchange',()=>{render();if(page()==='m'&&!M.list&&!M.busy)mLoad()});
 if(window.AUTH){AUTH.init(gs.url,gs.token);addEventListener('auth:change',render)}
