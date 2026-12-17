@@ -42,7 +42,7 @@ h2{font-size:18px;margin:0 0 8px}h3{font-size:16px;margin:14px 0 6px}
 .stat b{display:block;font:800 24px/1.2 system-ui,sans-serif;color:var(--acc);font-variant-numeric:tabular-nums}
 .stat span{font-size:12.5px;color:var(--mut)}
 @media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}}
-.muted{color:var(--mut);font-size:14px}.warnbox{border:2px solid var(--bad)}.warnbox h2{color:var(--bad)}.warn{color:var(--bad);font-size:14px}
+.muted{color:var(--mut);font-size:14px}.warn{color:var(--bad);font-size:14px}
 .tag{display:inline-block;background:var(--soft);color:var(--acc);border-radius:99px;padding:1px 10px;font-size:12.5px;font-weight:700;white-space:nowrap}
 .tag.ok{background:var(--okbg);color:var(--ok)}.tag.bad{background:var(--badbg);color:var(--bad)}.tag.wn{background:var(--warnbg);color:var(--warn)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
@@ -118,7 +118,7 @@ const IRB_SITE='https://www.chimei.org.tw/main/cmh_department/59024/indexInterne
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return JSON.parse(localStorage.getItem('rs:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('rs:'+k,JSON.stringify(v))}catch(e){}}};
-const TABS=[['home','🏠 首頁'],['papers','📋 論文進度'],['data','🗂 資料集'],['ideas','💡 構想・截止'],['wins','🏆 成果'],['irb','📝 IRB'],['write','✍️ 寫作'],['us','🎯 投稿・加分'],['tools','🧮 工具'],['notion','📒 科內教學']];
+const TABS=[['home','🏠 首頁'],['papers','📋 論文進度'],['data','🗂 資料集'],['ideas','💡 構想・截止'],['wins','🏆 成果'],['irb','📝 IRB'],['write','✍️ 寫作'],['us','🎯 投 Urological Science'],['tools','🧮 工具'],['notion','📒 科內教學']];
 const PUBLIC=['irb','write','us','tools'];   // 不用登入也能看
 const STAGES=['構想','IRB 準備','IRB 送審','IRB 通過','收案中','分析','撰寫','投稿','修稿','接受','發表','暫停'];
 const TYPES=['原著','病例報告','病例系列','回顧','系統性回顧／統合分析','Letter','研討會摘要','其他'];
@@ -382,10 +382,9 @@ function write(){return `<div class="card"><h2>✍️ 寫一篇論文的順序</
   <li><b>TriNetX</b>（多國病歷資料庫，適合找大樣本的對照組）：要先申請帳號，申請表、聯絡窗口和操作簡介在<a href="#notion">科內 Notion 教學</a>「資料收集」。登入網址 <a href="https://live.trinetx.com/" target="_blank" rel="noopener">live.trinetx.com</a>。</li>
   <li><b>奇美醫學統計研究室</b>：可以線上預約統計諮詢。健保資料庫、院內資料協作或投稿意見回覆，要先填「研究專案送審文件清單」。預約方式和高醫生統講義（卡方、t 檢定、無母數、ANOVA、迴歸）在<a href="#notion">科內 Notion 教學</a>「醫學統計」。</li>
   <li>題目、方法還沒定時先問主治醫師；樣本數可以先用<a href="#tools">工具</a>估。</li></ul></div>
- <div class="card"><h2>🎓 升等、專科加分</h2><p class="muted">投哪本期刊加分最多、學會報告要附哪些佐證，看<a href="#us">🎯 投稿・加分</a>；自己的分數用<a href="study.html#bonus">讀書網站加分試算</a>算。</p>
- <p class="warn">⚠️ 學會報告一定要拍照存證，沒有照片等佐證可能不計分。</p></div>`}
+ <div class="card"><h2>🎓 升等、專科加分</h2><p class="muted">投稿怎麼選、怎麼投 Urological Science，看<a href="#us">🎯 投 Urological Science</a>；論文和學會報告的專科加分（含要附哪些佐證）看<a href="study.html#bonus">讀書網站的加分頁</a>。</p></div>`}
 
-/* ===== 投稿・加分（Urological Science） ===== */
+/* ===== 投 Urological Science ===== */
 const US_STEPS=[
  ['照投稿須知排版','分成 title page（作者、機構、通訊作者、致謝）和去識別的 blinded manuscript；keywords 和字數兩份都要放。'],
  ['附報告指引 checklist','觀察性研究 STROBE、手術病例系列 PROCESS、病例報告 CARE；checklist 上填頁碼。'],
@@ -407,14 +406,8 @@ function us(){return `<div class="card"><h2>🎯 為什麼先想 Urological Scie
   <li>泌尿科專科醫師加分裡，<b>Urological Science 和 JCR 前 34% 的期刊同分</b>：原著 3 分、文獻回顧或病例分析 2 分、Letter、病例報告或短評 1 分。</li>
   <li>投其他 SCI 期刊時，文中每引用一篇 Urological Science 的文章加 0.3 分，最多 1 分。</li>
   <li>它是台灣泌尿科醫學會的期刊，國內的病例系列、病例報告、Letter 也有機會；科內不少論文都投在這裡。</li>
-  <li>共同作者人數會影響得分，加分總上限 10 分；規則以學會最新公告為準。</li></ul>
- <div class="row"><a class="btn" href="study.html#bonus">🧮 讀書網站加分試算（可產生附件4 Word）</a></div></div>
- <div class="card warnbox"><h2>📸 學會報告要拍照，才真的能申請加分</h2>
- <p>申請時要附<b>會議摘要、會議手冊有你名字的那一頁、會議議程、出席證明、報告現場照片</b>等佐證，並用螢光筆標出你的名字。<b>資料不全不計分，而且不會另外通知。</b></p><ul>
-  <li>上台或站海報前，請同事幫你拍：能看到你、投影片標題或海報、會議名稱背板。</li>
-  <li>當場就把手冊那一頁、議程拍下來，出席證明（或報到紀錄）存好，會後常常找不到。</li>
-  <li>同一篇在不同會議報告，只算一次；同一篇先在會議報告、之後又發表成期刊論文，會議分數減半，要自己註明。</li>
-  <li>每場國外會議（AUA、EAU 以外）和國內會議都有單場上限，算分前先用加分試算看一下。</li></ul></div>
+  <li>共同作者人數會影響得分；規則以學會最新公告為準。</li></ul>
+ <div class="row"><a class="btn" href="study.html#bonus">🧮 讀書網站加分試算</a></div></div>
  <div class="card"><h2>📮 投稿步驟（Urological Science 投稿系統）</h2><ol class="steps">${US_STEPS.map(([a,b])=>`<li><b>${a}</b>：${b}</li>`).join('')}</ol></div>
  <div class="card"><h2>🔎 送出前自己對一次：編輯初審常被退回的地方</h2><p class="muted">投稿後編輯會先做技術檢查，沒過就退回修改，還沒送外審就多花一個來回。下面是科內實際被要求修改過的地方。</p><ul>${US_CHECK.map(x=>`<li>${x}</li>`).join('')}</ul></div>
  <div class="card"><h2>💬 科內投稿經驗</h2><ul>

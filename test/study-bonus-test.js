@@ -26,4 +26,5 @@ st.items=[M('other',0,'X','2026'),M('other',1,'X','2026'),M('other',0,'Y','2026'
 eq(R().total,1,'同一次會議 0.5');
 st.items=[M('local',0,'L','1'),M('local',3,'L','1')];eq(R().total,0.4,'國內同一次會議 0.4');
 eq(B.calc(B.defaults()).total,0,'空表');
+{const h=require('fs').readFileSync(require('path').join(__dirname,'..','study.html'),'utf8');eq(/學會報告要拍照/.test(h)&&/資料不全不計分/.test(h),true,'加分頁有學會報告拍照提醒')}
 console.log('study-bonus-test: '+n+' 項通過');
