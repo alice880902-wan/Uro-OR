@@ -152,6 +152,25 @@ const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const L=k=>(R&&R[k])||[];
 const DONE=['接受','發表'];
 const act=p=>!DONE.includes(p.st)&&p.st!=='暫停';
+/* ===== 科內共用資料（不用在這裡再登錄一次）=====
+   人員名冊 common/people（負責人、指導主治的選項）、行事曆的醫學會投稿截止 meeting/cal（Code.gs MTG_CONF＋AI 查到的）、
+   泌尿科科會的投稿狀況 meeting/plan.subs（誰投了哪個醫學會、錄取了沒）。都是公開鍵、沒有病人資料，只放記憶體不存本機；讀不到就照舊。
+   改這些資料請到原本的網站：名冊在科務入口、醫學會在行事曆、投稿狀況在泌尿科科會。 */
+let SH={people:[],mc:[],subs:[]},shBusy=false;
+async function loadShared(){if(shBusy)return;shBusy=true;
+ try{const r=await fetch(SYNC_URL+'?keys='+encodeURIComponent('common/people,meeting/cal,meeting/plan'));const j=await r.json();
+  if(j&&j.ok&&j.value){const v=j.value;
+   SH={people:(((v['common/people']||{}).people)||[]).filter(p=>p&&p.on!==false&&(p.full||p.n)),
+    mc:(((v['meeting/cal']||{}).items)||[]).filter(x=>x&&x.d&&x.title),
+    subs:(((v['meeting/plan']||{}).subs)||[]).filter(x=>x&&!x.del&&(x.title||x.who))};render()}}
+ catch(e){}finally{shBusy=false}}
+const pName=p=>p.full||p.n;
+const pplList=()=>`<datalist id="rppl">${SH.people.map(p=>`<option value="${esc(pName(p))}">`).join('')}</datalist><datalist id="rvs">${SH.people.filter(p=>p.role==='VS').map(p=>`<option value="${esc(pName(p))}">`).join('')}</datalist>`;
+const LIST_F={who:'rppl',vs:'rvs'};
+/* 行事曆的醫學會投稿截止（自動）：同名的自己登錄的截止日就不重複列 */
+const shDl=()=>SH.mc.filter(x=>x.kind==='投稿截止'&&!L('dl').some(y=>(y.title||'').trim()===x.title.trim())).map(x=>({title:x.title,date:x.d,url:x.url||'',ck:x.ck||'',auto:1}));
+const subsOf=ck=>ck?SH.subs.filter(s=>s.ck===ck):[];
+const SUB_OK=s=>/^接受/.test(s||'');
 const mine=x=>{const m=AUTH.me&&AUTH.me()||{},n=(m.name||'').trim();return String(x.by||'').toLowerCase()===String(m.email||'').toLowerCase()||(n&&((x.who||'').includes(n)||(x.vs||'').includes(n)))};
 
 function head(){
@@ -175,10 +194,10 @@ function formCard(){const k=form.kind,x=form.x,F=FORMS[k];
   if(ty==='ds')return `<label>${lab}<select data-f="${f}"><option value="">（沒有登錄的資料集）</option>${L('data').map(d=>`<option value="${esc(d.id)}" ${v===d.id?'selected':''}>${esc(d.title)}</option>`).join('')}</select></label>`;
   if(ty==='date')return `<label>${lab}<input type="date" data-f="${f}" value="${esc(v)}"></label>`;
   if(ty==='area')return `<label class="w">${lab}<textarea data-f="${f}" maxlength="${o}" placeholder="${esc(ph||'')}">${esc(v)}</textarea></label>`;
-  return `<label class="${f==='title'||f==='loc'||f==='cite'?'w':''}">${lab}<input data-f="${f}" maxlength="${o}" value="${esc(v)}" placeholder="${esc(ph||'')}"></label>`};
+  return `<label class="${f==='title'||f==='loc'||f==='cite'?'w':''}">${lab}<input data-f="${f}" maxlength="${o}" value="${esc(v)}" placeholder="${esc(ph||'')}"${LIST_F[f]?` list="${LIST_F[f]}" autocomplete="off"`:''}></label>`};
  return `<div class="card" id="form"><h2>${x.id?'修改':'新增'}${KNAME[k]}</h2>
   ${k==='data'?'<div class="notice wn">🔒 這裡只登錄「目錄」，不要上傳或貼上 Excel 內容、病歷號、姓名。檔案留在原本有權限控管的地方，要用的人找負責人申請。</div>':''}
-  <div class="form">${F.map(inp).join('')}</div>
+  <div class="form">${F.map(inp).join('')}</div>${pplList()}${SH.people.length&&F.some(([f])=>LIST_F[f])?'<p class="muted">負責人、指導主治可以從科務入口的人員名冊選，也可以直接打（例如外院合作者）。</p>':''}
   ${fMsg?`<p class="warn">${esc(fMsg)}</p>`:''}
   <div class="row"><button class="btn" data-act="fsave" ${busy?'disabled':''}>${busy?'儲存中…':'儲存'}</button><button class="btn ghost" data-act="fcancel">取消</button>${x.id?`<span style="flex:1"></span><button class="btn danger small" data-act="fdel">刪除</button>`:''}</div></div>`}
 function readForm(){const x=Object.assign({},form.x);document.querySelectorAll('#form [data-f]').forEach(e=>{x[e.dataset.f]=e.value.trim()});return x}
@@ -191,7 +210,7 @@ const editHint=()=>edit?'':'<span class="muted">要新增或修改，按右上�
 
 /* ===== 首頁 ===== */
 function home(){const P=L('papers'),A=P.filter(act),D=L('data'),I=L('ideas').filter(x=>x.st!=='已成案'&&x.st!=='暫緩');
- const up=[].concat(L('dl').filter(x=>x.date).map(x=>({d:x.date,t:'📅 '+x.title,s:x.kind||''})),A.filter(x=>x.due).map(x=>({d:x.due,t:'📋 '+x.title,s:(x.who||'')+'・'+(x.st||'')}))).filter(x=>{const n=days(x.d);return n>=-7&&n<=60}).sort((a,b)=>a.d<b.d?-1:1);
+ const up=[].concat(L('dl').filter(x=>x.date).map(x=>({d:x.date,t:'📅 '+x.title,s:x.kind||''})),shDl().map(x=>({d:x.date,t:'📅 '+x.title,s:'行事曆自動'+(subsOf(x.ck).length?`・科會登記 ${subsOf(x.ck).length} 篇`:'')})),A.filter(x=>x.due).map(x=>({d:x.due,t:'📋 '+x.title,s:(x.who||'')+'・'+(x.st||'')}))).filter(x=>{const n=days(x.d);return n>=-7&&n<=60}).sort((a,b)=>a.d<b.d?-1:1);
  const exp=[].concat(P.filter(act),D).filter(x=>x.irbExp&&days(x.irbExp)<=90).sort((a,b)=>a.irbExp<b.irbExp?-1:1);
  const won=P.filter(x=>DONE.includes(x.st)).sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,5);
  return `<div class="stats"><a class="stat" href="#papers"><b>${A.length}</b><span>進行中的論文</span></a><a class="stat" href="#data"><b>${D.length}</b><span>資料集</span></a><a class="stat" href="#ideas"><b>${I.length}</b><span>研究構想</span></a><a class="stat" href="#wins"><b>${P.filter(x=>DONE.includes(x.st)).length}</b><span>已接受／發表</span></a></div>
@@ -245,14 +264,17 @@ function data(){const q=dq.toLowerCase(),D=L('data').filter(x=>!q||[x.title,x.pu
  <div class="row">${editHint()}</div></div>`}
 
 /* ===== 構想・截止 ===== */
-function ideas(){const I=L('ideas').slice().sort((a,b)=>IDEA_ST.indexOf(a.st)-IDEA_ST.indexOf(b.st)||(b.ts||0)-(a.ts||0));
+function ideas(){const SD=shDl().filter(x=>days(x.date)>=-3).sort((a,b)=>a.date<b.date?-1:1);
+ const sdi=x=>{const n=subsOf(x.ck).length;return `<div class="item"><div class="t">${x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>`:esc(x.title)} ${dTag(x.date,21)}</div><div class="m"><span>📅 ${esc(x.date)}</span><span class="tag">行事曆自動</span>${n?`<a href="meeting.html#subs">📝 科會已登記 ${n} 篇投稿</a>`:''}</div></div>`};
+ const I=L('ideas').slice().sort((a,b)=>IDEA_ST.indexOf(a.st)-IDEA_ST.indexOf(b.st)||(b.ts||0)-(a.ts||0));
  const D=L('dl').slice().sort((a,b)=>(a.date||'9')<(b.date||'9')?-1:1),fut=D.filter(x=>!x.date||days(x.date)>=-3),past=D.filter(x=>x.date&&days(x.date)<-3);
  const dli=x=>`<div class="item"><div class="t">${x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>`:esc(x.title)} ${x.date?dTag(x.date,21):''}${editBtn('dl',x)}</div><div class="m">${x.date?`<span>📅 ${esc(x.date)}</span>`:''}${x.kind?`<span>${esc(x.kind)}</span>`:''}</div>${x.note?`<div class="x">${esc(x.note)}</div>`:''}</div>`;
  return `${form&&(form.kind==='ideas'||form.kind==='dl')?formCard():''}
  <div class="card"><div class="filters"><h2 style="margin:0;flex:1">💡 研究構想・找合作</h2>${addBtn('ideas')}</div>
  ${I.length?I.map(x=>`<div class="item"><div class="t">${esc(x.title)}${editBtn('ideas',x)}</div><div class="m"><span class="tag ${x.st==='找人中'?'wn':x.st==='已成案'?'ok':''}">${esc(x.st||'構想')}</span>${x.who?`<span>💬 ${esc(x.who)}</span>`:''}</div>${x.need?`<div class="x">🤝 ${esc(x.need)}</div>`:''}${x.note?`<div class="x">${esc(x.note)}</div>`:''}</div>`).join(''):'<p class="muted">有想做但還沒開始的題目、需要人幫忙收案或統計，都可以貼在這裡。</p>'}</div>
  <div class="card"><div class="filters"><h2 style="margin:0;flex:1">📅 投稿與摘要截止日</h2>${addBtn('dl')}</div>
- ${fut.length?fut.map(dli).join(''):'<p class="muted">還沒有截止日。例如 TUA 年會、AUA、EAU 摘要投稿，期刊特刊徵稿，研究獎項。</p>'}
+ ${SD.length?`<h3>醫學會投稿截止 <small class="muted">從行事曆自動帶入，不用再登錄；要投稿請到<a href="meeting.html#subs">泌尿科科會「投稿狀況」</a>登記</small></h3>${SD.map(sdi).join('')}${fut.length?'<h3>自己登錄的</h3>':''}`:''}
+ ${fut.length?fut.map(dli).join(''):SD.length?'':'<p class="muted">還沒有截止日。例如 TUA 年會、AUA、EAU 摘要投稿，期刊特刊徵稿，研究獎項。</p>'}
  ${past.length?`<details class="sec"><summary>已過的截止日（${past.length}）</summary>${past.reverse().map(dli).join('')}</details>`:''}
  <p class="muted">截止日請以學會或期刊網站公告為準。</p><div class="row">${editHint()}</div></div>`}
 
@@ -260,7 +282,9 @@ function ideas(){const I=L('ideas').slice().sort((a,b)=>IDEA_ST.indexOf(a.st)-ID
 function wins(){const P=L('papers').filter(x=>DONE.includes(x.st));const by={};
  P.forEach(x=>{const y=(String(x.cite||'').match(/\b(20\d\d)\b/)||[])[1]||String(new Date(x.ts||Date.now()).getFullYear());(by[y]=by[y]||[]).push(x)});
  const ys=Object.keys(by).sort().reverse();
- return `<div class="card"><h2>🏆 科內發表成果</h2>${ys.length?ys.map(y=>`<h3>${y}（${by[y].length}）</h3>${by[y].map(x=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span class="tag ok">${esc(x.st)}</span>${x.type?`<span>${esc(x.type)}</span>`:''}${x.who?`<span>${esc(x.who)}</span>`:''}${x.journal?`<span>${esc(x.journal)}</span>`:''}</div>${x.cite?`<div class="x">📄 ${esc(x.cite)}</div>`:''}</div>`).join('')}`).join(''):'<p class="muted">論文進度改成「接受」或「發表」就會出現在這裡；在「發表資訊」填期刊、年份、DOI，會依年份分組。</p>'}</div>`}
+ const SA=SH.subs.filter(s=>SUB_OK(s.st)),bc={};SA.forEach(s=>{const c=s.conf||'其他醫學會';(bc[c]=bc[c]||[]).push(s)});
+ const conf=Object.keys(bc).length?`<div class="card"><h2>🎤 醫學會報告 <small class="muted">從泌尿科科會「投稿狀況」自動帶入（狀態是接受的）；要改請到 <a href="meeting.html#subs">泌尿科科會</a></small></h2>${Object.keys(bc).map(c=>`<h3>${esc(c)}（${bc[c].length}）</h3>${bc[c].map(s=>`<div class="item"><div class="t">${esc(s.title||'（沒填題目）')}</div><div class="m"><span class="tag ok">${esc(s.st)}</span>${s.who?`<span>${esc(s.who)}</span>`:''}${s.sup?`<span>指導 ${esc(s.sup)}</span>`:''}</div></div>`).join('')}`).join('')}</div>`:'';
+ return `<div class="card"><h2>🏆 科內發表成果</h2>${ys.length?ys.map(y=>`<h3>${y}（${by[y].length}）</h3>${by[y].map(x=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span class="tag ok">${esc(x.st)}</span>${x.type?`<span>${esc(x.type)}</span>`:''}${x.who?`<span>${esc(x.who)}</span>`:''}${x.journal?`<span>${esc(x.journal)}</span>`:''}</div>${x.cite?`<div class="x">📄 ${esc(x.cite)}</div>`:''}</div>`).join('')}`).join(''):'<p class="muted">論文進度改成「接受」或「發表」就會出現在這裡；在「發表資訊」填期刊、年份、DOI，會依年份分組。</p>'}</div>${conf}`}
 
 /* ===== IRB 申請 ===== */
 const IRB_DOCS=[
@@ -733,7 +757,7 @@ function render(){head();
    Apps Script 每次要 1–3 秒；換帳號就不用別人的，登出時清掉。 */
 const rsCache=v=>{const m=AUTH.me();if(m&&v)LS.set('cache',{e:m.email,v})};
 function useR(v){R=v;if(R.stages)STAGES.splice(0,STAGES.length,...R.stages);if(R.types)TYPES.splice(0,TYPES.length,...R.types)}
-async function load(){err='';try{useR(await api('rs.load'));rsCache(R)}catch(e){err=e.message;if(R&&R._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render()}
+async function load(){err='';loadShared();try{useR(await api('rs.load'));rsCache(R)}catch(e){err=e.message;if(R&&R._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render()}
 function route(){const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)?h:h==='gen'||h==='ptms'?'irb':h==='types'||h==='res'||h==='submit'?'write':'home';form=null;fMsg='';render();
  if(h==='gen'||h==='ptms'||h==='types'||h==='res'||h==='submit')setTimeout(()=>{const e=$('#'+h);e&&e.scrollIntoView()},50);
  if(tab==='notion'&&AUTH.signedIn()&&!DOC[docId]&&!docBusy)loadDoc(docId)}
