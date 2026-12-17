@@ -1,9 +1,11 @@
 // ===== 🔔 手機推播通知（Web Push）=====
-// 新增急診刀（er/list）或科務公告（line/notices）時，推一則通知給「科務入口 › 👤 我的帳號 › 🔔 手機通知」有開啟的手機／電腦。
+// 科務公告（line/notices）有新的一則時，推一則通知給「科務入口 › 👤 我的帳號 › 🔔 手機通知」有開啟的手機／電腦。
 // 不用第三方帳號：Apps Script 自己產生 VAPID 金鑰、自己簽章（ES256），直接送到瀏覽器內建的推播伺服器（Google／Apple／Mozilla／Microsoft）。
 // 隱私：
 //  - 推播本身不帶內容（空白推播），手機收到後由 sw.js 用自己的訂閱代號來問這裡「我的通知寫什麼」，
-//    通知只有一般文字（例如「新增 2 台急診刀」），沒有病人、床號、術式或醫師名字。
+//    通知只有一般文字（例如「科務入口有 1 則新公告」），沒有病人資料，也不放公告內容。
+// 急診刀（er/list）通知先關閉（off: true，2026-12-17 Tim：刀表還是手動匯入、不是即時，先不要通知）；
+//   程式保留、仍記下已看過的項目，之後要開只要拿掉 off，不會把舊的急診刀一次推出去。
 //  - 訂閱清單存在 push/subs，Code.gs 的 PRIVATE_KEY 已把 push/ 列為私密鍵：網頁讀不到、也不能經由 set／setMany 改寫。
 //  - 私鑰只存在指令碼屬性 VAPID_D，不經任何網址讀得到。
 //  - 只會送到上面幾家瀏覽器推播伺服器的網址（PUSH_HOSTS），避免有人登記奇怪的網址讓伺服器去連。
@@ -17,7 +19,7 @@ const PUSH_MAX = 500;
 const PUSH_HOSTS = /^https:\/\/([\w-]+\.)*(fcm\.googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)\//;
 // 哪些資料鍵有新項目時要推播：通知文字、點開去哪一頁（相對 GitHub Pages 網址）
 const PUSH_TOPICS = {
-  'er/list': { seen: 'PUSH_SEEN_ER', text: n => '🚑 新增 ' + n + ' 台急診刀', body: '點開刀房調度板查看', url: 'index.html' },
+  'er/list': { off: true, seen: 'PUSH_SEEN_ER', text: n => '🚑 新增 ' + n + ' 台急診刀', body: '點開刀房調度板查看', url: 'index.html' },
   'line/notices': { seen: 'PUSH_SEEN_NOTICE', text: n => '📢 科務入口有 ' + n + ' 則新公告', body: '點開科務入口查看', url: 'hub.html' },
 };
 
@@ -132,7 +134,7 @@ function pushHook_(pairs) { if (!P256_) return; const hits = pairs.filter(([k]) 
       const fresh = seen ? ids.filter(id => seen.indexOf(id) < 0) : [];
       const keep = (seen || []).concat(fresh.length || !seen ? ids : []).filter((x, i, a) => a.indexOf(x) === i).slice(-400);
       if (!seen || fresh.length) P.setProperty(T.seen, JSON.stringify(keep));
-      if (fresh.length && fresh.length <= 10) msgs.push({ t: T.text(fresh.length), b: T.body, u: T.url }) });
+      if (!T.off && fresh.length && fresh.length <= 10) msgs.push({ t: T.text(fresh.length), b: T.body, u: T.url }) });
   } finally { L.releaseLock() }
   if (!msgs.length) return; const subs = pushList_().items; if (!subs.length) return;
   msgs.forEach(m => { try { pushSend_(subs, m) } catch (e) { console.log('push', e) } }) }

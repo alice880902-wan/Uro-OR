@@ -9,7 +9,7 @@ self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL
  if(isImg(r)){e.respondWith(caches.match(r).then(m=>{const n=net();if(m){e.waitUntil(n.catch(()=>{}));return m}return n}));return}
  e.respondWith(net().catch(()=>caches.match(r).then(m=>m||caches.match('./'))))});
 // 🔔 手機通知（Push.gs）：推播本身沒有內容。收到後用這台裝置的訂閱代號（推播網址的 SHA-256）去問伺服器這則寫什麼，
-// 伺服器只回一般文字（例如「新增 1 台急診刀」），沒有病人資料；問不到就顯示通用文字。伺服器網址由科務入口開通知時存進 uro-push 快取。
+// 伺服器只回一般文字（例如「科務入口有 1 則新公告」），沒有病人資料；問不到就顯示通用文字。伺服器網址由科務入口開通知時存進 uro-push 快取。
 const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 self.addEventListener('push',e=>e.waitUntil((async()=>{let m=null;
  try{const r0=await (await caches.open('uro-push')).match('cfg'),cfg=r0&&await r0.json(),sub=await self.registration.pushManager.getSubscription();
