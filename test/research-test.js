@@ -99,13 +99,14 @@ function page(opt) {
     addEventListener() {}, scrollTo() {}, matchMedia: () => ({ matches: false }), navigator: {}, toast() {}, copyText: async () => true, confirm: () => true,
     AUTH: { known: () => true, on: () => true, signedIn: () => !!opt.signed, me: () => me, isAdmin: () => !!opt.admin, badge: () => '', body: o => Object.assign(o, { sess: 'r1' }),
       lockCard: w => 'LOCK:' + w, expired() {}, init: () => new Promise(() => {}) },
-    fetch: async (url, o) => { const b = JSON.parse(o.body); sent.push(b);
+    fetch: async (url, o) => { if (!o) { sent.push({ get: url }); return { json: async () => ({ ok: true, value: opt.shared || {} }) }; }
+      const b = JSON.parse(o.body); sent.push(b);
       if (/AKfycbz8/.test(url)) return { json: async () => ({ ok: true, value: opt.doc }) };
       try { return { json: async () => ({ ok: true, value: plain(ctx.rsApi_(Object.assign(b, { sess: opt.admin ? 'vs' : 'r1' }))) }) }; } catch (e) { return { json: async () => ({ ok: false, err: e.message }) }; } }
   };
   w.window = w;
   vm.createContext(w);
-  vm.runInContext(main + '\nthis.__={render,load,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},R:()=>R};', w, { filename: 'research.html' });
+  vm.runInContext(main + '\nthis.__={render,load,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},setForm:f=>{form=f},R:()=>R};', w, { filename: 'research.html' });
   return { w, els, sent, X: w.__, main: () => els.main.innerHTML, tabs: () => els.tabs.innerHTML };
 }
 const tick = () => new Promise(r => setImmediate(r));
@@ -163,6 +164,38 @@ const tick = () => new Promise(r => setImmediate(r));
     P.X.setTab('wins'); P.X.render();
     assert.ok(/科內發表成果/.test(P.main()));
   });
+  {
+    const soon = new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10);
+    const shared = {
+      'common/people': { people: [{ id: 'r1', n: '甲', full: '（假）住院醫師甲', role: 'R', on: true }, { id: 'v1', n: '乙', full: '（假）主治乙', role: 'VS', on: true }, { id: 'x', n: '丙', full: '（假）已離開丙', role: 'R', on: false }] },
+      'meeting/cal': { items: [{ kind: '醫學會', title: '（假）AUA 年會', d: '2099-05-01', ck: 'aua' }, { kind: '投稿截止', title: '（假）AUA 年會 投稿截止', d: soon, ck: 'aua', url: 'https://example.com/aua' }, { kind: '投稿截止', title: '（假）年會摘要', d: '2099-01-15' }] },
+      'meeting/plan': { subs: [{ id: 's1', ck: 'aua', conf: '（假）AUA 年會', who: '（假）住院醫師甲', sup: '（假）主治乙', title: '（假）TURBT 摘要', st: '接受－壁報' }, { id: 's2', ck: 'aua', conf: '（假）AUA 年會', who: '（假）住院醫師甲', title: '（假）沒上', st: '未錄取' }, { id: 's3', ck: 'aua', title: '（假）刪掉的', del: 1 }] }
+    };
+    const S = page({ hash: '#ideas', signed: 1, shared });
+    await S.X.load(); await tick(); await tick();
+    t('科內共用資料：讀名冊、行事曆醫學會截止、科會投稿狀況（公開鍵），不用再登錄一次', () => {
+      const g = S.sent.find(b => b.get);
+      assert.ok(g && /keys=common%2Fpeople%2Cmeeting%2Fcal%2Cmeeting%2Fplan/.test(g.get), JSON.stringify(S.sent));
+      S.X.setTab('ideas'); S.X.render();
+      assert.ok(/（假）AUA 年會 投稿截止/.test(S.main()) && /行事曆自動/.test(S.main()) && /科會已登記 2 篇投稿/.test(S.main()) && /meeting\.html#subs/.test(S.main()), S.main());
+      assert.strictEqual((S.main().match(/（假）年會摘要/g) || []).length, 1, '自己登錄過同名的截止日就不重複');
+      S.X.setTab('home'); S.X.render();
+      assert.ok(/（假）AUA 年會 投稿截止/.test(S.main()) && /科會登記 2 篇/.test(S.main()));
+      S.X.setTab('wins'); S.X.render();
+      assert.ok(/醫學會報告/.test(S.main()) && /（假）TURBT 摘要/.test(S.main()) && !/（假）沒上/.test(S.main()) && !/刪掉的/.test(S.main()));
+      S.X.setTab('papers'); S.X.setEdit(true); S.X.render();
+      assert.ok(!/datalist/.test(S.main()));
+    });
+    t('表單：負責人從名冊選（只列在職）、指導主治只列主治', () => {
+      S.X.setForm({ kind: 'papers', x: { id: '', st: '構想' } }); S.X.render();
+      const m = S.main();
+      assert.ok(/data-f="who"[^>]*list="rppl"/.test(m) && /data-f="vs"[^>]*list="rvs"/.test(m), m);
+      const rppl = m.match(/<datalist id="rppl">([\s\S]*?)<\/datalist>/)[1], rvs = m.match(/<datalist id="rvs">([\s\S]*?)<\/datalist>/)[1];
+      assert.ok(/住院醫師甲/.test(rppl) && /主治乙/.test(rppl) && !/已離開/.test(rppl));
+      assert.ok(/主治乙/.test(rvs) && !/住院醫師甲/.test(rvs));
+      S.X.setForm(null);
+    });
+  }
   t('編輯模式才有新增按鈕', () => {
     P.X.setTab('papers'); P.X.setEdit(false); P.X.render();
     assert.ok(!/data-new/.test(P.main()));
