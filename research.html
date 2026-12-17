@@ -439,6 +439,7 @@ const PAPER_TYPES=[
   ['適合','需要大樣本、結果很少見、或院內找不到夠多對照組的題目。資料來自多國多家醫院的去識別病歷。'],
   ['IRB','科內經驗是免審：在 PTMS 申請後，IRB 會寄 TriNetX 專用的送審文件清單。帳號要另外申請，見下方院內研究資源。'],
   ['資料','平台上看不到個別病人，只能匯出統計結果。族群用 ICD-10、藥物、處置代碼定義；記下查詢日期和用的網路（幾家醫院）。'],
+  ['怎麼操作','登入後先在 Browse Network 選資料來源（選 Research 是全球資料）。流程：建研究 → Query Builder 定族群（收案放 MUST HAVE、排除放 CANNOT HAVE，「之前已經有某病」用 Related Group 設時間關係，就診次數用 Number of Instances）→ Explore Cohort 看分布 → Analyses 選分析（兩組比較選 Compare Outcomes）→ 設起始事件（Index Event）和時間窗 → 設結果和指標 → Run。詳細步驟和兩個範例在<a href="#notion">科內 Notion 教學</a>的 TriNetX 操作教學。'],
   ['統計','平台內建傾向分數配對、Kaplan-Meier、風險比和勝算比；匯出結果後自己做表和森林圖。'],
   ['指引','STROBE，加上給例行收集健康資料用的 RECORD。'],
   ['常被退','代碼定義和時間窗沒寫清楚、起始事件不明確、沒寫查詢日期（資料更新後數字會變）、配對前後的平衡沒附。']],
@@ -458,7 +459,7 @@ function typesCard(){return `<div class="card" id="types"><h2>📚 依研究類�
 /* ===== 院內研究資源 ===== */
 const RESOURCES=[
  ['📈 統計諮詢（醫學研究部醫學統計研究室）','線上預約諮詢，第一次用先看「統計諮詢系統申請說明」。健保資料庫協作、院內資料協作、投稿意見回覆，要先填「研究專案送審文件清單」。去之前準備好研究問題、變項表和去識別資料。','<a href="https://sub.chimei.org.tw/54000/index.php/download/27-d06" target="_blank" rel="noopener">醫學研究部：統計諮詢申請辦法與表單</a>，裡面有申請說明和預約表單；講義在科內 Notion「醫學統計」。'],
- ['🌐 TriNetX 帳號','填<a href="https://docs.google.com/forms/d/e/1FAIpQLSeCMRUP6hy4CuQ67h9CYDdVFJZhY7BpUiA-4Qi_ZkI_1lwvfQ/viewform" target="_blank" rel="noopener">TriNetX 帳號申請表單</a>向智慧醫療中心申請，要填人事號和院內 Outlook 信箱，這個信箱就是之後登入 TriNetX 的帳號。開通後上平台操作。IRB 是免審（見 IRB 分頁）。','<a href="https://sub.chimei.org.tw/54020/index.php/download/17-trinetx" target="_blank" rel="noopener">智慧醫療中心：TriNetX 申請與基礎操作簡介</a>，有帳號申請表單和操作簡介 PDF；科內經驗在 Notion「資料收集」。'],
+ ['🌐 TriNetX 帳號','填<a href="https://docs.google.com/forms/d/e/1FAIpQLSeCMRUP6hy4CuQ67h9CYDdVFJZhY7BpUiA-4Qi_ZkI_1lwvfQ/viewform" target="_blank" rel="noopener">TriNetX 帳號申請表單</a>向智慧醫療中心申請，要填人事號和院內 Outlook 信箱，這個信箱就是之後登入 TriNetX 的帳號。開通後上平台操作。IRB 是免審（見 IRB 分頁）。','<a href="https://sub.chimei.org.tw/54020/index.php/download/17-trinetx" target="_blank" rel="noopener">智慧醫療中心：TriNetX 申請與基礎操作簡介</a>，有帳號申請表單和操作簡介 PDF；一步步的操作教學在科內 Notion，網站上的重點在<a href="#types">分類教學</a>的 TriNetX。'],
  ['🗃️ 院內病歷、醫療大數據、影像','人少可以自己查病歷收資料。人多要從醫療整合資料庫撈，就向智慧醫療中心（原醫療大數據庫暨人工智慧運算中心）申請：照申請流程圖填「醫療大數據申請表」和「專案規格書」（要哪些病人、哪段期間、哪些欄位），送件前先讀申請注意事項及使用規範。不管哪種，都在病歷資料收集說明書勾資料來源；資料只能在院內不連外網的電腦處理，不能攜出院外。','<a href="https://sub.chimei.org.tw/54020/index.php/download/10-download" target="_blank" rel="noopener">智慧醫療中心：醫療大數據申請辦法與表單</a>；先看<a href="#data">資料集</a>有沒有學長姐收過。'],
  ['🔬 病理切片、檢體','只用病理報告文字是病歷研究。要重看玻片、從蠟塊重切、加做免疫染色或分子檢測，就是用到檢體：計畫書要寫清楚，審查類別依簡易審查核對表重新判斷。收集新檢體要送生物安全會。<br>要用人體生物資料庫（Biobank）的檢體或資料：先在網頁查檢體庫存，寫「人體生物資料庫運用計畫」申請，拿到收案證明再送 IRB；通過後填「檢體暨資訊提領表」提領；計畫內容改了要送變更申請書。','<a href="https://sub.chimei.org.tw/54000/index.php/nbct/nbct03" target="_blank" rel="noopener">醫學研究部：人體生物資料庫檢體暨資訊申請與提領</a>。不經 Biobank、直接調閱自己病人玻片、蠟塊的流程和費用還沒整理進來，先問病理部。'],
  ['🎗️ 癌症登記','院內癌症登記由癌症中心管理，分期、治療和追蹤欄位比較完整，研究使用一樣要先過 IRB。全國癌症登記資料要向衛福部衛生福利資料科學中心申請，可以和健保資料串連。','院內癌登資料的申請方式還沒整理進來，先問癌症中心。'],
