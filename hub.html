@@ -18,7 +18,7 @@ var hid=0;document.addEventListener('visibilitychange',function(){if(document.hi
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="泌尿科入口"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="hub.webmanifest"><link rel="apple-touch-icon" href="hub-apple-touch-icon.png?v=2"><link rel="icon" type="image/png" href="hub-favicon.png?v=2"><meta name="theme-color" content="#2e346e"><meta property="og:title" content="泌尿科 科務入口"><meta property="og:description" content="今日總覽・人員名冊・交班・回饋"><meta property="og:image" content="og-hub.png?v=2"><meta property="og:type" content="website">
 <title>泌尿科 科務入口</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://script.google.com" crossorigin><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4f7f7,#0b1315);--card:light-dark(#fff,#121e21);--ink:light-dark(#0f262b,#e2edee);--mut:light-dark(#587076,#8ea6aa);--line:light-dark(#d8e2e3,#24363a);--scrub:light-dark(#0b5563,#0e6474);--soft:light-dark(#e4f0f1,#15313a);--red:#e5484d;--redbg:light-dark(#fdecec,#3a1a1c);--amb:#c77d00;--ambbg:light-dark(#fff4dc,#3a2c10);--ok:#1f8a5b}
@@ -256,6 +256,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2026.12.17-19',d:'2026-12-17',t:'打開網站時提早連線，資料出現得更快',s:['所有網站'],i:['刀房調度板、行事曆、排班、科會、交班、癌症討論會、讀書網站、院內小工具，一打開就先和資料伺服器（Google Apps Script）、字型伺服器建立連線，第一次讀資料少等一段連線時間，手機上特別明顯','科務入口和癌症討論會原本的提早連線設定少了一個參數，實際沒有作用，已修正']},
  {v:'2026.12.17-18',d:'2026-12-17',t:'圖示瘦身，網站開起來更省流量',s:['所有網站','科務入口'],i:['所有網站的圖示、分享預覽圖重新壓縮（畫面完全一樣），總大小從約 3 MB 降到約 1 MB；加到主畫面、LINE 分享預覽都更快','「📖 教學」頁的網站圖示改用小尺寸並延後載入，打開教學頁少下載約 1.5 MB']},
  {v:'2026.12.17-17',d:'2026-12-17',t:'晨會「從 Drive 更新」和行事曆 AI 更新要登入才能觸發',s:['科會','行事曆'],i:['網址直接帶 action=meetingScan／meetingCal 的觸發，現在要登入科務入口、而且帳號有交班單權限才會執行；避免外人用掉 Drive 讀取和 AI 額度','每小時的自動更新照常跑，不受影響；沒登入按「🔄 從 Drive 更新」會提示先登入']},
  {v:'2026.12.17-16',d:'2026-12-17',t:'泌尿科科會：新增「事項追蹤」',s:['泌尿科科會','科務入口'],i:['泌尿科科會網站多一個「📋 事項追蹤」分頁：記下科會決定要做的事、負責人、期限和進度（待辦／進行中／完成），可依負責人篩選、看已完成的，也能一鍵複製未完成事項貼 LINE 或簡報','首頁顯示未完成與逾期的事項；期限在下次晨會前的事項會出現在「下次晨會」的建議裡','和其他規劃一樣按右上「✏️ 編輯」才能新增、修改；事項裡有 7–8 位數字（像病歷號）會擋下不存','科務入口工具卡多「📋 事項追蹤」捷徑，「規劃中」那行拿掉']},
