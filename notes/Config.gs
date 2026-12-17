@@ -108,6 +108,8 @@ const CONFIG = {
   BOOK_QUIZ_MCQ: 10,               // 每章單選題題數
   BOOK_QUIZ_CLOZE: 20,             // 每章填空卡張數
   BOOK_QUIZ_KINDS: ['textbook', 'guideline', 'paper'],   // 哪些文件類型做考點卡（textbook／paper／guideline／slides）
+  BOOK_QUIZ_TO_NOTION: false,      // false：考點卡寫進題庫試算表（STUDY_SHEET_ID）後，Notion 只放一行連到專科讀書網站；沒設題庫才照舊寫在 Notion。true：照舊整份寫進 Notion
+  STUDY_SITE_URL: 'https://ttimcom-hue.github.io/Uro-OR/study.html',   // 專科讀書網站（Notion 那一行的連結）
   BOOK_QUIZ_COUNTS: { paper: { mcq: 3, cloze: 5 } },   // 個別類型的題數（沒列的用上面兩個）：論文只出 3 題自測＋5 張填空卡
   BOOK_PAGE_TAGS: false,           // true：每個 h2 後面加「（p.起頁–迄頁）」、圖片圖說寫頁碼、考點卡題目附（p.X）與頁碼欄；false＝筆記裡都不寫頁碼
   BOOK_CITE_NUMBERS: false,        // 劑量、切點、分期條件、HR／CI／p 值後面標 [p.X] 或 [Table X]；看不清楚的數值標「⚠️ 需核對原檔 [p.X]」不猜

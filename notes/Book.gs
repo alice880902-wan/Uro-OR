@@ -903,6 +903,19 @@ function saveAnkiCsv_(s, cloze) {
   return name;
 }
 
+// 考點卡放在專科讀書網站時，Notion 頁面最後的那一行（h3 標題留「考點卡」字樣：之後判斷這章做過考點卡）
+function studyLinkBlocks_(counts) {
+  const c = counts || [0, 0, 0];
+  const url = CONFIG.STUDY_SITE_URL || 'https://ttimcom-hue.github.io/Uro-OR/study.html';
+  const parts = [c[0] ? `必背 ${c[0]} 項` : '', c[1] ? `單選 ${c[1]} 題` : '', c[2] ? `填空 ${c[2]} 張` : ''].filter(Boolean).join('、');
+  return [
+    nb_('heading_3', { rich_text: richText_('🧠 考點卡（在專科讀書網站）') }),
+    nb_('paragraph', { rich_text: richText_(`這章的${parts || '考點卡'}已放進`)
+      .concat([{ type: 'text', text: { content: '專科讀書網站', link: { url: url + '#cards' } }, annotations: { bold: true } }])
+      .concat(richText_('：單選題在「今日」練習與模考，必背與填空在「單字卡」；想多練可在「題庫」→「一鍵 AI 出題」選這一章，每次出不一樣的題目。')) })
+  ];
+}
+
 // ---------- 考點卡寫入題庫試算表（指令碼屬性 STUDY_SHEET_ID；沒設就跳過） ----------
 // 用 SpreadsheetApp（appsscript.json 的 spreadsheets 權限；第一次要執行 notesUpdateNow 重新授權）。
 // 題目：id 相同就覆蓋（保留建立日期與狀態）；必背：章號＋來源＋項目相同就覆蓋

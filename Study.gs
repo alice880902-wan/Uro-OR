@@ -339,7 +339,7 @@ function studyQ_(r) {
   try { opts = JSON.parse(r[6] || '[]'); } catch (e) { opts = []; }
   return { id: String(r[0] || ''), type: String(r[1] || '').trim(), ch: +r[2] || 0, chName: String(r[3] || ''), topic: String(r[4] || ''), q: studyFixText_(r[5]),
     opts: Array.isArray(opts) ? opts.map(studyFixText_) : [], ans: String(r[7] || '').trim().toUpperCase(), exp: String(r[8] || ''), pg: +r[9] || 0,
-    src: String(r[10] || ''), status: String(r[12] || '啟用').trim() || '啟用',
+    ansRaw: String(r[7] || '').trim(), src: String(r[10] || ''), status: String(r[12] || '啟用').trim() || '啟用',
     year: String(r[14] || '').trim(), no: +r[15] || 0, zone: String(r[16] || '').trim(), seen: String(r[17] == null ? '' : r[17]).split(/[,，\s]+/).filter(Boolean), disputed: studyYes_(r[18]), owner: String(r[19] || '').trim().toLowerCase() };
 }
 // 這個人看得到的題目：公用題庫（擁有者空白）＋自己上傳的個人題庫。別人上傳的題目永遠看不到
@@ -2364,6 +2364,14 @@ function studyCards_(ss, chMap) {
     seen[id] = 1;
     out.push({ id: id, kind: studyIsMnemo_(f) ? '口訣' : '必背', front: f.item.replace(/^\s*🧠\s*/, ''), back: f.content, topic: studyTopic_(f, chMap), ch: f.ch, src: f.src || '必背' });
   });
+  // 筆記 ⑦ 考點卡的填空卡（題目分頁類型 cloze、公用、啟用）：正面＝挖空的題目，背面＝答案
+  studyQs_(ss, '').forEach(q => {
+    if (q.type !== 'cloze' || q.owner || !q.q || !q.ansRaw || ['暫停', '待查', '待審'].indexOf(q.status) >= 0) return;
+    const id = 'z' + q.id;
+    if (seen[id]) return;
+    seen[id] = 1;
+    out.push({ id: id, kind: '填空', front: q.q, back: q.ansRaw, topic: studyTopic_(q, chMap), ch: q.ch, src: q.src || '筆記考點卡' });
+  });
   studyTab_(ss, '卡片').rows.forEach(r => {
     const id = String(r[0] || '');
     if (!id || seen[id] || !String(r[2] || '').trim() || String(r[1]) === '停用') return;
@@ -2747,24 +2755,28 @@ const STUDY_QGEN_SCHEMA = { type: 'object', additionalProperties: false, require
   required: ['question', 'options', 'answer', 'explanation', 'source'], properties: { question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } }, answer: { type: 'string' }, explanation: { type: 'string' }, source: { type: 'string' } } } } } };
 const STUDY_FS_QGEN_NOTE = '\n另外用 file_search 工具查科內指引庫（指引、試驗論文 PDF），出題以指引庫為主要依據。';
 
+// b.ch（選填）：只從這一章的 Notion 知識庫筆記與必背出題；章節內容長時每次隨機挑不同段落，加上避開已有題目，每次出的都不一樣
 function studyQGen_(email, b) {
-  const topic = STUDY_CATS.map(c => c[0]).indexOf(String(b.topic || '')) >= 0 ? String(b.topic) : '';
+  const ss = studySS_();
+  const chMap = studyChMap_(ss);
+  const ch = +b.ch || 0;
+  if (ch && !chMap[ch]) throw new Error('找不到第 ' + ch + ' 章');
+  const chTopic = ch ? studyTopic_({ ch: ch, topic: '' }, chMap) : '';
+  const topic = chTopic || (STUDY_CATS.map(c => c[0]).indexOf(String(b.topic || '')) >= 0 ? String(b.topic) : '');
   if (!topic) throw new Error('請選主題');
   const n = Math.max(1, Math.min(STUDY_QGEN_MAX, +b.n || STUDY_QGEN_MAX));
   const pub = !!b.public && typeof admin_ === 'function' && admin_(email);
   const owner = pub ? '' : em_(email);
-  const ss = studySS_();
-  const chMap = studyChMap_(ss);
   const topicOf = x => studyTopic_(x, chMap);
-  const T = studyTab_(ss, '題目');
-  const mine = T.rows.map(studyQ_).filter(q => q.id && (q.owner === owner || !q.owner) && topicOf(q) === topic);
+  const mine = studyQs_(ss, email).filter(q => (q.owner === owner || !q.owner) && (ch ? q.ch === ch : topicOf(q) === topic));
   const have = studyShuffle_(mine.map(q => q.q)).slice(0, 40);
-  const facts = studyTab_(ss, '必背').rows.map(studyFact_).filter(f => (f.item || f.content) && topicOf(f) === topic && !studyIsMnemo_(f));
-  let mat = studyKb_(chMap, { topic: topic, nCh: 2, max: STUDY_KB_ORAL }).concat(studyOralMaterial_(studyShuffle_(facts).slice(0, 30), []));
+  const facts = studyTab_(ss, '必背').rows.map(studyFact_).filter(f => (f.item || f.content) && (ch ? +f.ch === ch : topicOf(f) === topic) && !studyIsMnemo_(f));
+  let mat = studyKb_(chMap, ch ? { ch: ch, max: STUDY_KB_ORAL } : { topic: topic, nCh: 2, max: STUDY_KB_ORAL }).concat(studyOralMaterial_(studyShuffle_(facts).slice(0, 30), []));
   mat = studyPackTrim_(mat, STUDY_PACK_MAX);
-  const useFs = studyFsOn_();
-  if (!mat.length && !useFs) throw new Error('「' + topic + '」還沒有知識庫或必背可以出題（先設定指引庫或 Notion 知識庫）');
-  const prompt = STUDY_QGEN_PROMPT.replace('{{n}}', String(n)).replace('{{topic}}', topic)
+  const useFs = studyFsOn_() && !ch;   // 指定章節時只用那章的筆記
+  const label = ch ? `${topic}（Campbell Ch ${ch} ${chMap[ch].name || ''}，只根據這一章的資料出題）` : topic;
+  if (!mat.length && !useFs) throw new Error('「' + (ch ? 'Ch ' + ch : topic) + '」還沒有知識庫或必背可以出題（先設定指引庫或 Notion 知識庫）');
+  const prompt = STUDY_QGEN_PROMPT.replace('{{n}}', String(n)).replace('{{topic}}', label)
     .replace('{{have}}', have.length ? have.map(x => '- ' + String(x).slice(0, 80)).join('\n') : '（沒有）')
     .replace('{{material}}', mat.length ? mat.map(x => `[${x.id}] ${x.text}（出處：${x.src || '—'}）`).join('\n') : '（只用指引庫）');
   let out = null, cites = [], via = '';
@@ -2789,7 +2801,7 @@ function studyQGen_(email, b) {
     if (studyPrivacy_(q + ' ' + opts.join(' ') + ' ' + it.explanation).length) return;
     seen[k] = 1;
     const src = 'AI 出題（' + via + '）｜' + String(it.source || cite || '').slice(0, 200);
-    rows.push(['g' + studyHash_(owner + '|' + k), 'mcq', '', '', topic, q, JSON.stringify(opts), ans, '【AI 出題，待核對】' + String(it.explanation || '').slice(0, 800), '', src, today, '待審', 'AI 出題，核對出處後採用', '', '', '', '', '', owner]);
+    rows.push(['g' + studyHash_(owner + '|' + k), 'mcq', ch || '', ch ? (chMap[ch].name || '') : '', topic, q, JSON.stringify(opts), ans, '【AI 出題，待核對】' + String(it.explanation || '').slice(0, 800), '', src, today, '待審', 'AI 出題，核對出處後採用', '', '', '', '', '', owner]);
   });
   if (rows.length) studyLock_(() => { const sh = ss.getSheetByName('題目'); sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows); });
   return { added: rows.length, via: via, public: pub };
