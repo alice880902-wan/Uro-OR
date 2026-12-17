@@ -754,7 +754,7 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(/^study\./.test(String(b.action||'')))return run(()=>studyApi_(b));  // 專科讀書（Study.gs）
   if(/^surg\./.test(String(b.action||'')))return run(()=>surgApi_(b));
   if(/^push\./.test(String(b.action||''))&&typeof pushApi_==='function')return run(()=>pushApi_(b));  // 🔔 手機通知（Push.gs）  // 外科讀書：外專＋ATLS（Surg.gs）
-  if(/^rs\./.test(String(b.action||'')))return run(()=>rsApi_(b));  // 研究論文：進度、資料集目錄（Research.gs，要登入）
+  if(/^rs\./.test(String(b.action||'')))return run(()=>{if(typeof rsApi_!=='function')throw new Error('研究論文的伺服器程式還沒裝好，請管理者在科務入口按「🔄 立即更新」再更新一次');return rsApi_(b)});  // 研究論文：進度、資料集目錄（Research.gs，要登入）
   if(b.action==='cc')return run(()=>ccApi_(b));  // 癌症討論會手機版（cancer/CancerSheet.gs，內部檢查 canPHI_）
   if(b.action==='cancerImport'){return run(()=>cancerImport_(b.text))}
   if(b.action==='meetingUpload')return run(()=>meetingUpload_(b));

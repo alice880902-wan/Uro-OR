@@ -79,7 +79,7 @@ t('Code.gs：research/ 鍵不能公開讀寫、rs.* 接到 Research.gs、Google 
   const m = code.match(/PRIVATE_KEY\s*=\s*(\/.+\/)/);
   const re = eval(m[1]);
   assert.ok(re.test('research/papers') && !re.test('meeting/x'));
-  assert.ok(/\/\^rs\\\.\/.test[\s\S]{0,40}rsApi_\(b\)/.test(code));
+  assert.ok(/\/\^rs\\\.\/.test[\s\S]{0,200}rsApi_\(b\)/.test(code));
   assert.ok(/research:\s*\['research\.html'/.test(code) && /"research\.html":"research"/.test(code));
   assert.ok(/'Research\.gs'/.test(fs.readFileSync(path.join(ROOT, 'Updater.gs'), 'utf8')));
 });
