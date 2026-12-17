@@ -167,4 +167,43 @@ ok(big.length === 4 && big[3][5] === '續 3/3', '長文切多列');
   const wb = R.workbook(rr.rows, [{ no: '1', basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes, medRows: rr.medRows }]);
   ok(wb.find(f => f.name === 'xl/workbook.xml').text.includes('用藥') && wb.some(f => /Eligard/.test(f.text || '')), 'Excel 有「用藥」工作表');
 }
+// 檢驗時間軸、門診手術、用藥類別、BMI 與 PSA 趨勢
+{
+  const sec = [
+    { title: '基本資料', body: ['■ 基本資料', '身高[登錄日期]：170 [2025-01-01]', '體重[登錄日期]：70 [2025-01-01]'] },
+    { title: '就診1：2024-01-05 門診 泌尿科', body: ['■ 門診病歷', 'PSA: 25.4 ng/mL, fPSA: 2.1, Testosterone: 350, Cr 1.15, eGFR 68, Hb 13.2, ALP 120, HbA1c: 6.5%, prostate ca'] },
+    { title: '就診2：2024-06-01 門診 泌尿科', body: ['■ 門診病歷', 'PSA=0.12, Ca: 9.2, Albumin 4.1'] },
+    { title: '就診3：2025-02-01 門診 泌尿科', body: ['■ 門診病歷', 'PSA 1.8, Cr: 1.25'] },
+    { title: '就診4：2024-02-10 手術 手術外科 ◆URSL', body: ['■ 手術', 'R\'t URSL + D-J'] }
+  ];
+  const rr = R.buildRows(sec, { no: '7' });
+  ok(rr.basics.bmi === '24.2', 'BMI 自動計算: ' + rr.basics.bmi);
+  ok(rr.basics.followUp === '2024-01-05 ~ 2025-02-01', '追蹤起迄: ' + rr.basics.followUp);
+  ok(/初 25\.4.*最低 0\.12.*近 1\.8/.test(rr.basics.psaSummary), 'PSA 趨勢摘要: ' + rr.basics.psaSummary);
+  ok(rr.labRows.some(l => l.item === 'PSA' && l.val === '25.4') && rr.labRows.some(l => l.item === 'fPSA' && l.val === '2.1') && rr.labRows.some(l => l.item === 'Testosterone' && l.val === '350'), '檢驗擷取 PSA/fPSA/Testosterone');
+  ok(rr.labRows.some(l => l.item === 'Cr' && l.val === '1.15') && rr.labRows.some(l => l.item === 'Ca' && l.val === '9.2') && rr.labRows.some(l => l.item === 'HbA1c' && l.val === '6.5%'), '檢驗擷取 Cr/Ca/HbA1c（不會誤抓 prostate ca）');
+  ok(rr.rows.some(r => r.type === '手術紀錄' && /URSL/.test(r.text)), '門診手術歸類到手術紀錄');
+  ok(R.medCategory('Docetaxel 75mg') === 'Chemo' && R.medCategory('Pembrolizumab') === 'IO/Targeted' && R.medCategory('Denosumab 120mg') === 'Bone' && R.medCategory('Tamsulosin 0.2mg') === 'BPH/OAB' && R.medCategory('Apixaban 5mg') === 'Anticoagulant', '用藥自動分類');
+  const wb = R.workbook(rr.rows, [{ no: '7', basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes, medRows: [], labRows: rr.labRows }]);
+  ok(wb.find(f => f.name === 'xl/workbook.xml').text.includes('檢驗') && wb.some(f => /25\.4/.test(f.text || '')), 'Excel 有「檢驗」工作表');
+  // RCC / UC 模板、新增檢驗與自訂輸出項目
+  ok(R.PRESETS.rcc && R.PRESETS.uc && R.PRESETS.uc.rules.includes('膀胱鏡/細胞學'), '疾病預設模板');
+  ok(R.medCategory('Tivozanib') === 'IO/Targeted' && R.medCategory('Durvalumab') === 'IO/Targeted' && R.medCategory('Potassium citrate') === 'Stone/Metabolic', 'RCC/UC/結石用藥分類');
+  const rccSec = [
+    { title: '就診1：2025-04-01 門診 泌尿科', body: ['■ 門診病歷', 'ANC: 3200, Na: 138, K: 4.2, AST: 28, ALT: 31, T-Bil: 0.9, PSA: 1.2'] }
+  ];
+  const rcc = R.buildRows(rccSec, { no: '8', rules: R.PRESETS.rcc.rules });
+  ok(rcc.labRows.some(l => l.item === 'ANC' && l.val === '3200') && rcc.labRows.some(l => l.item === 'AST' && l.val === '28') && rcc.labRows.some(l => l.item === 'K' && l.val === '4.2'), 'RCC/UC 檢驗項目擷取');
+  const wbCustom = R.workbook(rcc.rows, [{ no: '8', basics: rcc.basics, anchors: rcc.anchors, anchorSrc: rcc.anchorSrc, notes: rcc.notes, medRows: [], labRows: rcc.labRows }], {
+    sheets: { docs: true, meds: false, basics: true, info: false, labs: true },
+    basicCols: { psa: false, admin: false, comorb: false, stage: true, bmi: true, followUp: true },
+    labGroups: { psa: false, renal: true, cbc: true, liver: true }
+  });
+  const wbXml = wbCustom.find(f => f.name === 'xl/workbook.xml').text;
+  ok(!wbXml.includes('用藥') && !wbXml.includes('說明') && wbXml.includes('檢驗'), '自訂工作表開關');
+  const basicSheet = wbCustom.find(f => f.name === 'xl/worksheets/sheet2.xml').text;
+  ok(!basicSheet.includes('PSA 趨勢') && !basicSheet.includes('ADT 開始') && basicSheet.includes('BMI'), '自訂基本資料欄位');
+  const labSheet = wbCustom.find(f => f.name === 'xl/worksheets/sheet3.xml').text;
+  ok(!labSheet.includes('>PSA<') && labSheet.includes('>ANC<'), '自訂檢驗項目群組');
+}
 console.log(`研究擷取測試通過 ${n} 項`);

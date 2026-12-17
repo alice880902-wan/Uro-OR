@@ -61,7 +61,8 @@
     research: false,       // 研究擷取：依規則一份文件一列，輸出 Excel（病歷號、日期、文件類型、全文）
     researchRules: '',     // 空白＝預設規則（EPR_RESEARCH.DEFAULT_RULES）
     researchAdt: '',       // 單一病人：ADT 開始日（空白＝從用藥自動推估）
-    researchArpi: ''       // 單一病人：ARPI 開始日
+    researchArpi: '',      // 單一病人：ARPI 開始日
+    researchExport: null   // 自訂 Excel 輸出的工作表、基本資料欄位與檢驗群組
   };
   const OVERLAY_ID = 'epr-exporter-overlay';
   const state = {
@@ -1777,10 +1778,10 @@
   function researchOf(out, no, anchors, s) {
     return EPR_RESEARCH.buildRows(out.sections, { no, anchors, meds: state.meds, rules: s.researchRules || EPR_RESEARCH.DEFAULT_RULES, diffOpd: s.researchDiff !== false });
   }
-  function researchDownload(rows, summaries) {
+  function researchDownload(rows, summaries, exportCfg) {
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
     const name = `EPR_research_${summaries.length === 1 ? (summaries[0].no || 'patient') : summaries.length + 'pts'}_${stamp}.xlsx`;
-    const files = EPR_RESEARCH.workbook(rows, summaries);
+    const files = EPR_RESEARCH.workbook(rows, summaries, exportCfg);
     state.lastXlsx = { files, name };
     try { downloadZip(files, name); } catch (e) { return ''; }
     return name;
@@ -1790,7 +1791,7 @@
     rows.forEach(r => { by[r.type] = (by[r.type] || 0) + 1; });
     const per = summaries.map(x => `<div style="margin-top:4px"><b>${esc(x.no)}</b>：ADT ${esc(x.anchors.ADT || '—')}、ARPI ${esc(x.anchors.ARPI || '—')}<br><span style="color:#cbd5e1;font-size:12px">${(x.notes || []).map(esc).join('<br>')}</span></div>`).join('');
     overlay(`${extra}✅ 研究擷取完成：共 ${rows.length} 份文件（${Object.entries(by).map(([k, v]) => `${esc(k)} ${v}`).join('、') || '無'}）<br>
-      ${name ? `📊 已下載 <code>${esc(name)}</code>（「文件」工作表一份一列：病歷號、日期、文件類型、全文；「用藥」工作表同一種藥合成一段（劑量、開始、推估用到、累計天數）；「基本資料」工作表有生日、身高體重、癌登分期、共病；「說明」工作表列出每位的 ADT／ARPI 日期與注意事項）<br><button data-x>⬇ 再下載一次</button>` : '⚠️ 下載失敗'}
+      ${name ? `📊 已下載 <code>${esc(name)}</code>（「文件」工作表一份一列：病歷號、日期、文件類型、全文；「用藥」工作表同一種藥合成一段並自動分類；「基本資料」工作表有生日、BMI、追蹤起迄、PSA 趨勢、癌登分期、共病；「檢驗」工作表自動抓出 PSA／Cr／Hb／ALP 等數值時間軸；「說明」工作表列出每位的 ADT／ARPI 日期與注意事項）<br><button data-x>⬇ 再下載一次</button>` : '⚠️ 下載失敗'}
       ${per}<div style="color:#cbd5e1;font-size:12px;margin-top:4px">已去除姓名與身分證號，只留病歷號。可直接把「文件」工作表的列貼進 AI 擷取範本。</div>`, { done: true });
     const b = document.querySelector('#' + OVERLAY_ID + ' [data-x]');
     if (b) { b.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;cursor:pointer;color:#000'; b.onclick = () => { if (state.lastXlsx) downloadZip(state.lastXlsx.files, state.lastXlsx.name); }; }
@@ -1905,8 +1906,8 @@
     if (s.research) {
       const no = patientInfo().patient || '';
       const r = researchOf(out, no, { ADT: s.researchAdt, ARPI: s.researchArpi }, s);
-      const sum = { no, basics: r.basics, anchors: r.anchors, anchorSrc: r.anchorSrc, medRows: r.medRows, notes: [...r.notes, ...(state.stop ? ['⚠ 使用者手動停止，資料不完整'] : [])] };
-      return researchPanel([sum], r.rows, researchDownload(r.rows, [sum]));
+      const sum = { no, basics: r.basics, anchors: r.anchors, anchorSrc: r.anchorSrc, medRows: r.medRows, labRows: r.labRows, notes: [...r.notes, ...(state.stop ? ['⚠ 使用者手動停止，資料不完整'] : [])] };
+      return researchPanel([sum], r.rows, researchDownload(r.rows, [sum], s.researchExport));
     }
     if (s.handoff) {
       const no = patientInfo().patient || '';
@@ -2081,7 +2082,7 @@
           hItems.push(hItem); results.push({ no, downloaded: 1 });
         } else if (bs.research) {
           rr = researchOf(out, no, anchorsBy[no] || {}, bs);
-          rSum = { no, basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes, medRows: rr.medRows };
+          rSum = { no, basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes, medRows: rr.medRows, labRows: rr.labRows };
           rr.rows.forEach(r => rRows.push(r)); rSums.push(rSum);
           results.push({ no, downloaded: 1, research: rr.rows.length });
         } else {
@@ -2123,7 +2124,7 @@
     if (bs.research) {
       const bad = results.filter(r => r.error && !r.downloaded);
       const extra = bad.length ? bad.map(r => `❌ ${esc(r.no)}：${esc(r.error)}`).join('<br>') + '<br>' : '';
-      return researchPanel(rSums, rRows, rRows.length ? researchDownload(rRows, rSums) : '', extra);
+      return researchPanel(rSums, rRows, rRows.length ? researchDownload(rRows, rSums, bs.researchExport) : '', extra);
     }
     let zipName = '';
     if (zipFiles.length) {
@@ -2345,10 +2346,25 @@
       <label class="sumNote4" style="display:${summaryOnly ? 'block' : 'none'}"><input type="checkbox" class="med" ${s.medSummary !== false ? 'checked' : ''}> 用藥彙整：同一個藥合併成一列</label>
       <label style="display:block"><input type="checkbox" class="api" ${s.appendApi ? 'checked' : ''}> 附上系統 API 原始資料（頁數會變多）</label>
       <div class="rsOnly" style="margin-top:6px;padding-top:4px;border-top:1px solid #334155"><b>研究用 Excel 的規則</b>
+        <div style="margin:4px 0;display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span style="font-size:12px;color:#cbd5e1">套用疾病模板：</span>${Object.entries(EPR_RESEARCH.PRESETS).map(([k, p]) => `<button data-preset="${k}" style="font-size:11px;padding:2px 6px;border:0;border-radius:4px;cursor:pointer;background:#e2e8f0;color:#000">${esc(p.label)}</button>`).join('')}</div>
         <div style="${hint}">一行一種文件：<code>文件類型 | 找哪裡 | 時間範圍 | 只留含這些字的 | 必抓</code>。找哪裡：「類別:門診」＝整筆門診；「內文:bone scan/WBBS」＝從內文找提到這些字的句子。時間範圍：全部、ARPI-6m~2026-09-30⋯。必抓：ARPI前後、最後一次。</div>
         <textarea class="rrules" rows="6" style="width:100%;box-sizing:border-box;color:#000;font-size:11px;white-space:pre;overflow-x:auto">${esc(s.researchRules || EPR_RESEARCH.DEFAULT_RULES)}</textarea>
         ${s.researchRules ? '<div style="font-size:12px;color:#fbbf24">你目前用的是自己存的規則；預設規則有更新時不會自動套用，要用新版請按「恢復預設規則」。</div>' : ''}
         <label style="display:block;margin:3px 0"><input type="checkbox" class="rdiff" ${s.researchDiff !== false ? 'checked' : ''}> 門診只留和上一次同科門診不同的內容</label>
+        ${(() => {
+          const ex = s.researchExport || {}, de = EPR_RESEARCH.DEFAULT_EXPORT;
+          const sh = { ...de.sheets, ...(ex.sheets || {}) }, bc = { ...de.basicCols, ...(ex.basicCols || {}) }, lg = { ...de.labGroups, ...(ex.labGroups || {}) };
+          const ck = (g, k, lbl, v) => `<label style="display:inline-block;margin-right:8px;font-size:12px"><input type="checkbox" class="rx" data-rx="${g}.${k}" ${v !== false ? 'checked' : ''}> ${lbl}</label>`;
+          return `<details style="margin:4px 0"><summary style="cursor:pointer;font-size:12px">📊 調整 Excel 輸出項目（工作表／欄位／檢驗）</summary>
+            <div style="padding:4px 0 4px 10px;border-left:2px solid #475569">
+              <div style="font-size:12px;color:#cbd5e1;margin-bottom:2px">工作表：</div>
+              ${ck('sheets', 'docs', '文件', sh.docs)}${ck('sheets', 'meds', '用藥', sh.meds)}${ck('sheets', 'basics', '基本資料', sh.basics)}${ck('sheets', 'labs', '檢驗', sh.labs)}${ck('sheets', 'info', '說明', sh.info)}
+              <div style="font-size:12px;color:#cbd5e1;margin:4px 0 2px">「基本資料」欄位：</div>
+              ${ck('basicCols', 'stage', '癌登分期', bc.stage)}${ck('basicCols', 'admin', '過敏/DNR/重大傷病', bc.admin)}${ck('basicCols', 'comorb', '共病/過去病史', bc.comorb)}${ck('basicCols', 'bmi', 'BMI', bc.bmi)}${ck('basicCols', 'followUp', '追蹤起迄', bc.followUp)}${ck('basicCols', 'psa', 'PSA趨勢/ADT/ARPI', bc.psa)}
+              <div style="font-size:12px;color:#cbd5e1;margin:4px 0 2px">「檢驗」項目群組：</div>
+              ${ck('labGroups', 'psa', 'PSA/Testosterone', lg.psa)}${ck('labGroups', 'renal', '腎功能/電解質(Cr/eGFR/Na/K)', lg.renal)}${ck('labGroups', 'cbc', '血球(Hb/WBC/ANC/PLT)', lg.cbc)}${ck('labGroups', 'liver', '肝功能與代謝(ALP/LDH/Ca/Alb/AST/ALT/T-Bil/HbA1c)', lg.liver)}
+            </div></details>`;
+        })()}
         <button data-b="rreset">恢復預設規則</button>
       </div>
       <div class="hoOnly" style="margin-top:6px;padding-top:4px;border-top:1px solid #334155">交班單 prompt（貼到 A+我要問 時放在最前面；可改成你的格式）：
@@ -2433,12 +2449,22 @@
         box.appendChild(btn);
       });
     });
+    const readExport = () => {
+      const cfg = { sheets: {}, basicCols: {}, labGroups: {} };
+      o.querySelectorAll('.rx').forEach(el => { const [g, k] = el.dataset.rx.split('.'); cfg[g][k] = el.checked; });
+      return cfg;
+    };
+    o.querySelectorAll('[data-preset]').forEach(b => b.onclick = async () => {
+      const p = EPR_RESEARCH.PRESETS[b.dataset.preset]; if (!p) return;
+      o.querySelector('.rrules').value = p.rules;
+      await saveSettings({ researchRules: p.rules === EPR_RESEARCH.DEFAULT_RULES ? '' : p.rules });
+    });
     o.querySelectorAll('[data-b]').forEach(b => {
       const primary = b.dataset.b === 'start' || b.dataset.b === 'batch';   // 主要按鈕保留藍色與較大的尺寸
       b.style.cssText = (primary ? 'padding:4px 8px;' : '') + (b.getAttribute('style') || '') + ';border:0;border-radius:4px;cursor:pointer;' + (primary ? '' : 'padding:4px 8px;background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, handoff: isHo(), handoffPrompt: (() => { const v = o.querySelector('.hprompt').value.trim(); return v === EPR_HANDOFF.DEFAULT_PROMPT.trim() ? '' : v; })(), researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim() });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, handoff: isHo(), handoffPrompt: (() => { const v = o.querySelector('.hprompt').value.trim(); return v === EPR_HANDOFF.DEFAULT_PROMPT.trim() ? '' : v; })(), researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim(), researchExport: readExport() });
         const mode = curMode();
         if (a === 'close') o.remove();
         else if (a === 'diag') {
