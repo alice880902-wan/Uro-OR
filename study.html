@@ -162,12 +162,27 @@ const qGet=()=>{try{return JSON.parse(localStorage.getItem(QK))||[]}catch(e){ret
 const qSet=L=>{try{localStorage.setItem(QK,JSON.stringify(L.slice(-200)))}catch(e){}};
 async function flush(){const L=qGet();if(!L.length)return;const left=[];for(const x of L){try{await api('study.answer',x)}catch(e){if(!/找不到/.test(e.message))left.push(x)}}qSet(left)}
 
+/* 載入加速：打開先畫上次的資料（本機 study:c:*，只存自己的題目、作答統計、計畫，沒有病人資料），背景再向 Apps Script 取最新的再重畫。
+   Apps Script 每次要 1–3 秒，所以不等它也不等登入設定（authcfg）。換帳號就不用別人的；登出時清掉。物件上的 _c 表示「這是本機的舊資料，還要更新」。 */
+const CK='study:c:',tpeDay=()=>new Date().toLocaleDateString('sv',{timeZone:'Asia/Taipei'});
+const cGet=k=>{try{const c=JSON.parse(localStorage.getItem(CK+k)),me=AUTH.me();if(!c||!me||c.e!==me.email||!c.v||typeof c.v!=='object')return null;c.v._c=1;return c.v}catch(e){return null}};
+const cSet=(k,v)=>{try{const me=AUTH.me();if(!me||!v)return;const s=JSON.stringify({e:me.email,t:Date.now(),v:Object.assign(Array.isArray(v)?[]:{},v,{_c:0})});if(s.length<15e5)localStorage.setItem(CK+k,s)}catch(e){}};
+const cClr=()=>{try{Object.keys(localStorage).filter(k=>k.startsWith(CK)).forEach(k=>localStorage.removeItem(k))}catch(e){}};
+const stale=x=>!x||!!x._c;
+// 今日題目：答過的從本機那份拿掉，下次打開從還沒做的開始（和伺服器排的一樣）
+const saveToday=()=>{if(D&&!topic&&D.items)cSet('today',Object.assign({},D,{items:D.items.filter(x=>!ans[x.id])}))};
+
 function tabsHtml(){return TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+'<span class="sep"></span><a href="hub.html">科務入口</a>'}
 function head(){$('#tabs').innerHTML=tabsHtml();$('#tools').innerHTML=(window.AUTH?AUTH.badge('hub.html#me'):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  $('#hsub').textContent=D&&D.exam?`距離專科考試 ${D.exam.days} 天（${D.exam.date.replace(/-/g,'/')}）`:'泌尿專科考試準備'}
 
-async function load(){if(busy)return;busy=true;err='';render();
- try{await flush();D=await api('study.today',topic?{topic}:{});D.on=!!(D.done||D.anki);cur=0;ans={};flagged={}}catch(e){err=e.message;D=null}
+async function load(){if(busy)return;busy=true;err='';
+ if(!D&&!topic){const c=cGet('today');if(c&&c.today===tpeDay()&&Array.isArray(c.items)){D=c;cur=0;ans={};flagged={}}}
+ render();
+ try{await flush();const n=await api('study.today',topic?{topic}:{});n.on=!!(n.done||n.anki);if(!topic)cSet('today',n);
+  if(D&&D._c&&Object.keys(ans).length){D=Object.assign(n,{items:D.items,on:D.on||n.on});saveToday()}   // 已經在做本機那份：題目不換，只更新統計
+  else{D=n;cur=0;ans={};flagged={}}}
+ catch(e){err=e.message;D=null}
  busy=false;render()}
 
 function gate(){
@@ -225,7 +240,7 @@ function todayView(){const g=gate();if(g)return g;
 
 // ---------- 進度 ----------
 async function loadProg(){if(pBusy)return;pBusy=true;pErr='';render();
- try{P=await api('study.progress')}catch(e){pErr=e.message;P=null}pBusy=false;render()}
+ try{P=await api('study.progress');cSet('prog',P)}catch(e){pErr=e.message;P=null}pBusy=false;render()}
 const pct=v=>v==null?'—':v+'%';
 const md=d=>d.slice(5).replace('-','/');
 // 單一數列的小圖（一張圖一個量，不用雙軸）；每個點有 data-tip 給滑過提示
@@ -293,7 +308,7 @@ function progView(){const g=gate();if(g&&!D)return g;
 
 // ---------- 計畫 ----------
 async function loadPlan(){if(plBusy)return;plBusy=true;plErr='';render();
- try{PL=await api('study.plan');syncWk()}catch(e){plErr=e.message;PL=null}plBusy=false;render()}
+ try{PL=await api('study.plan');cSet('plan',PL);syncWk()}catch(e){plErr=e.message;PL=null}plBusy=false;render()}
 async function toggleRead(ch,done){plBusy=true;render();try{PL=await api('study.read',{ch,done});P=null;syncWk()}catch(e){alert('存不起來：'+e.message)}plBusy=false;render()}
 async function saveGoal(){const c=$('#gch').value,q=$('#gq').value;try{PL=await api('study.planSet',{chapters:c,questions:q});syncWk()}catch(e){alert('存不起來：'+e.message)}render()}
 const syncWk=()=>{if(D&&PL)D.week={chGoal:PL.ch.goal,chDone:PL.ch.done,qGoal:PL.q.goal,qDone:PL.q.done,reading:PL.phase.reading,behind:(PL.ch.goal>0&&PL.ch.done<PL.ch.expect)||PL.q.done<PL.q.expect}};
@@ -465,7 +480,7 @@ function oralView(){const g=gate();if(g&&!D)return g;if(OS)return oralResult();i
 function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():tab==='plan'?planView():tab==='bonus'?bonusView():tab==='bank'?bankView():tab==='img'?imgView():tab==='wrong'?wrongView():tab==='nb'?nbView():tab==='cards'?cardsView():oralView()}
 
 function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=isAns(L,it.ans),sec=Math.round((Date.now()-t0)/1000);
- ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();render();
+ ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();saveToday();render();
  const body={id:it.id,choice:L,sec,mode:'每日'};
  api('study.answer',body).catch(e=>{if(e.message==='auth')return;qSet(qGet().concat([body]))})}
 
@@ -626,7 +641,8 @@ document.addEventListener('change',e=>{if(e.target.id!=='btpl'||!e.target.files[
 /* ===== 我的題庫：自己上傳筆試／口試題，只有本人看得到 ===== */
 let BI=null,bErr='',bBusy=false,BP=null,bMsg='';   // BI 題庫統計；BP 準備上傳的檔案 {kind,name,rows,err}
 let QD=null,qgMsg='';   // QD 待審的 AI 題目
-async function loadBank(){bErr='';try{BI=await api('study.bank');CL=(await api('study.cases')).list;QD=await api('study.qdrafts')}catch(e){bErr=e.message}render()}
+// 三個請求同時送（原本一個等一個）
+async function loadBank(){bErr='';try{const[a,b,c]=await Promise.all([api('study.bank'),api('study.cases'),api('study.qdrafts')]);BI=a;CL=b.list;QD=c;cSet('bank',{BI,CL,QD})}catch(e){bErr=e.message}render()}
 // 一鍵 AI 出題：每次請後端出 5 題，連續呼叫到湊滿；出好的先放「待審」
 function qgenCard(){const L=(QD&&QD.list)||[];
  return `<div class="card"><h2>🤖 一鍵 AI 出題</h2>
@@ -700,7 +716,7 @@ document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.datase
  const rd=new FileReader();rd.onload=()=>{const r=k==='mcq'?BANK.mcqFromCsv(String(rd.result)):k==='case'?BANK.caseFromCsv(String(rd.result)):k==='img'?BANK.imgFromCsv(String(rd.result)):BANK.oralFromCsv(String(rd.result));BP={kind:k,name:f.name,rows:r.rows,err:r.err};bMsg='';render()};rd.readAsText(f,'utf-8')});
 // ---------- 錯題本 ----------
 let MN=null,WR=null,wErr='',wTopic='',wHide=false,wOpen={};const REL={};   // WR {total,hard,topics,list}；REL 相關必背快取
-async function loadWrong(){wErr='';try{WR=await api('study.wrong',{topic:'',max:300})}catch(e){wErr=e.message}render()}
+async function loadWrong(){wErr='';try{WR=await api('study.wrong',{topic:'',max:300});cSet('wrong',WR)}catch(e){wErr=e.message}render()}
 // 讀書室裡勾了這個主題的 NotebookLM 筆記本：解析下面放「到這本追問／聽語音摘要」
 function nbLinks(topic){const L=((NB&&NB.list)||[]).filter(n=>!n.del&&nbUrl(n.url)&&(n.topics||[]).indexOf(topic)>=0);
  return L.length?`<div class="src" style="margin:6px 0">💬 ${L.slice(0,3).map(n=>`<a href="${esc(nbUrl(n.url))}" target="_blank" rel="noopener">到「${esc(n.title)}」NotebookLM 追問／聽語音摘要 ↗</a>`).join('　')}</div>`:''}
@@ -756,7 +772,7 @@ document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.w==
 // ---------- 單字卡（網站內建的 Anki：必背自動成卡＋AI 從 Notion 知識庫各章出卡；SM-2 排程，後端 study.card*）----------
 let CD=null,cdErr='',cdTopic='',CQ=null,cqI=0,cqShow=false,cqN=0,CC=null,ccSkip=false,CH=null,cgBusy=false;
 const CG=[['再一次','#c0392b'],['困難','#d68910'],['普通','#1e8449'],['簡單','#2471a3']];
-async function loadCards(){cdErr='';try{CD=await api('study.cards',cdTopic?{topic:cdTopic}:{});if(CD.kb&&!CH)api('study.cardChs',{}).then(r=>{CH=r;if(tab==='cards'&&!CQ)render()}).catch(()=>{CH={list:[]}})}catch(e){cdErr=e.message}render()}
+async function loadCards(){cdErr='';try{CD=await api('study.cards',cdTopic?{topic:cdTopic}:{});if(!cdTopic)cSet('cards',CD);if(CD.kb&&!CH)api('study.cardChs',{}).then(r=>{CH=r;if(tab==='cards'&&!CQ)render()}).catch(()=>{CH={list:[]}})}catch(e){cdErr=e.message}render()}
 async function loadCands(){CC='busy';render();try{CC=await api('study.cardCands',{topic:cdTopic,skipped:ccSkip,max:20})}catch(e){CC={err:e.message}}render()}
 function cardsView(){const g=gate();if(g&&!D)return g;
  if(cdErr)return `<div class="card"><p class="warn">讀不到：${esc(cdErr)}</p><button class="btn ghost" data-cd="reload">重新載入</button></div>`;
@@ -824,7 +840,7 @@ function nbMerge(a,b){const m={};[].concat((a&&a.list)||[],(b&&b.list)||[]).forE
 const NB_KEY='study/notebooks';
 const NB_IDEAS=[['泌尿腫瘤','EAU／NCCN','前列腺癌、膀胱癌、腎臟癌、UTUC 指引'],['結石與內視鏡','PCNL／RIRS','結石處置、軟式輸尿管鏡、雷射參數'],['排尿功能與男性學','BPH／LUTS','攝護腺肥大、尿動力學、尿失禁、性功能'],['專科考試','Campbell-Walsh','教科書章節重點、歷屆考點（題目本身不要放公開筆記本）']];
 let NB=null,nbErr='',nbEdit=null,nbBusy=false;
-async function nbGet(){const r=await fetch(SYNC_URL+'?key='+encodeURIComponent(NB_KEY));const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');return j.value||{list:[]}}
+async function nbGet(){const r=await fetch(SYNC_URL+'?key='+encodeURIComponent(NB_KEY));const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');const v=j.value||{list:[]};try{localStorage.setItem('study:nbc',JSON.stringify(v))}catch(e){}return v}
 async function loadNb(){nbErr='';try{NB=await nbGet()}catch(e){nbErr=e.message;NB=null}render()}
 async function nbSave(chg){nbBusy=true;render();
  try{const cur=await nbGet(),v=nbMerge(cur,{list:[chg]});
@@ -864,17 +880,24 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
   const bad=nbBad(t+' '+g+' '+d);if(bad)return alert(bad);if(!$('#nbok').checked)return alert('請先確認筆記本沒有病人資料');
   const tp=[...document.querySelectorAll('.nbtp:checked')].map(x=>x.value).filter(x=>TOPICS.indexOf(x)>=0);
   nbSave({id:nbEdit.id||('n'+Date.now().toString(36)),title:t,tag:g,desc:d,url:u,topics:tp,ord:nbEdit.ord||Date.now(),ts:Date.now()})}});
-function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&!P&&AUTH.signedIn())loadProg();if(tab==='plan'&&!PL&&AUTH.signedIn())loadPlan();if(tab==='bank'&&!BI&&AUTH.signedIn())loadBank();if(tab==='wrong'&&!WR&&AUTH.signedIn())loadWrong();if(tab==='nb'&&!NB)loadNb();if(tab==='cards'&&!CD&&AUTH.signedIn())loadCards()}
+function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&stale(P)&&AUTH.signedIn())loadProg();if(tab==='plan'&&stale(PL)&&AUTH.signedIn())loadPlan();if(tab==='bank'&&stale(BI)&&AUTH.signedIn())loadBank();if(tab==='wrong'&&stale(WR)&&AUTH.signedIn())loadWrong();if(tab==='nb'&&!NB)loadNb();if(tab==='cards'&&stale(CD)&&AUTH.signedIn())loadCards()}
 document.addEventListener('change',e=>{if(e.target.id==='myear'){MY=e.target.value}});
 document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.target.value;if(oWarn){oWarn=''}clearTimeout(window._od);window._od=setTimeout(oSave,500)}});
 // 圖表的滑過提示
 document.addEventListener('pointerover',e=>{const g=e.target.closest&&e.target.closest('[data-tip]'),t=$('#tip');if(!t)return;if(!g){t.style.display='none';return}t.textContent=g.dataset.tip;t.style.display='block';const r=g.getBoundingClientRect();t.style.left=Math.min(innerWidth-t.offsetWidth-6,Math.max(6,r.left+r.width/2-t.offsetWidth/2))+'px';t.style.top=Math.max(6,r.top-t.offsetHeight-6)+'px'});
 window.addEventListener('hashchange',route);
-window.addEventListener('auth:change',()=>{if(AUTH.signedIn()&&!D&&!busy){load();if(tab==='prog')loadProg();if(tab==='cards')loadCards();if(tab==='plan')loadPlan();if(tab==='bank')loadBank()}else render()});
+window.addEventListener('auth:change',()=>{if(!AUTH.signedIn())cClr();if(AUTH.signedIn()&&!D&&!busy){load();if(tab==='prog')loadProg();if(tab==='cards')loadCards();if(tab==='plan')loadPlan();if(tab==='bank')loadBank()}else render()});
+// 本機上次的資料先放進來（只有同一個帳號的），route() 會在背景更新
+if(AUTH.signedIn()){P=cGet('prog');PL=cGet('plan');WR=cGet('wrong');CD=cGet('cards');const b=cGet('bank');if(b&&b.BI){BI=b.BI;BI._c=1;CL=b.CL||null;QD=b.QD||null}
+ const c=cGet('today');if(c&&c.today===tpeDay()&&Array.isArray(c.items))D=c}
+try{NB=NB||JSON.parse(localStorage.getItem('study:nbc')||'null')}catch(e){}
 route();
 if(OR&&OR.deadline)startTimer();
-if(!NB)nbGet().then(v=>{NB=v;render()}).catch(()=>{});
-AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){load();if(tab==='prog')loadProg();if(tab==='cards'&&!CD)loadCards();if(X)tick()}else render()});
+nbGet().then(v=>{NB=v;render()}).catch(()=>{});
+// 已經登入過（本機有登入設定和憑證）就馬上讀，不用先等伺服器的登入設定回來（省掉一次 1–3 秒的來回）
+const early=AUTH.known()&&AUTH.on()&&AUTH.signedIn();
+if(early){load();if(X)tick()}
+AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){if(!early){load();if(tab==='prog')loadProg();if(tab==='cards'&&stale(CD))loadCards();if(X)tick()}}else render()});
 t0=Date.now();
 /* 加到主畫面、分享、toast() 在共用的 site.js */
 window.SITE=Object.assign(window.SITE||{},{page:'study.html',title:'泌尿專科讀書',icon:'study-apple-touch-icon.png?v=2'});

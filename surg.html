@@ -115,6 +115,13 @@ let exam=LS.get('exam')==='atls'?'atls':'surg',tab='flash',err='';
 let I=null,D=null,cur=0,picked={},topic='',dN=20,busy=false;   // I 總覽、D 今日或錯題的題目
 let W=null,M=LS.get('mock:'+exam),MR=null,mTimer=0,NT=null,ntQ='',bMsg='',bBusy=false,bPub=false;
 const QK='queue';
+// 上次讀到的總覽與背題卡存在本機（綁登入帳號＋外專/ATLS），再打開先顯示，背景再更新；登出就清掉
+const CK=()=>'c:'+exam+':',stale=x=>!x||!!x._c;
+const cGet=k=>{const c=LS.get(CK()+k),me=AUTH.me();if(!c||!me||c.e!==me.email||!c.v||typeof c.v!=='object')return null;c.v._c=1;return c.v};
+const cSet=(k,v)=>{const me=AUTH.me();if(!me||!v)return;LS.set(CK()+k,{e:me.email,v:Object.assign({},v,{_c:0})})};
+const cClr=()=>{try{Object.keys(localStorage).filter(k=>k.startsWith('surg:c:')).forEach(k=>localStorage.removeItem(k))}catch(e){}};
+const saveF=()=>{if(F&&!topic&&!fOnly)cSet('flash',{list:F.list.slice(F.i),left:F.left,n:fN,o:fOrd})};
+const useCache=()=>{I=cGet('info');const c=cGet('flash');F=c&&c.n===fN&&c.o===fOrd&&Array.isArray(c.list)&&c.list.length?{list:c.list,i:0,known:0,unk:0,left:c.left,_c:1}:null};
 let msel={},F=null,fN=LS.get('fN')||30,fOrd=LS.get('fOrd')||'pattern',fOnly='',fHide=!!LS.get('fHide'),fShow=false,fBusy=false;   // 背題：F={list,i,known,unk,left}
 
 async function api(action,body){
@@ -183,7 +190,7 @@ function viewFlash(){if(!I.total)return empty();
   <select id="ford" aria-label="新題順序"><option value="pattern" ${fOrd==='pattern'?'selected':''}>好背的先（單一答案、全選、只少一個）</option><option value="upload" ${fOrd==='upload'?'selected':''}>照上傳順序</option></select>
   <label class="chip"><input type="checkbox" id="fonly" ${fOnly?'checked':''}> 只背不會的</label><label class="chip"><input type="checkbox" id="fhide" ${fHide?'checked':''}> 先遮答案</label></div>`;
  const top=readyCard()+opt;
- if(fBusy||!F)return top+'<p class="muted">載入題目中…</p>';
+ if(!F||(fBusy&&!F._c))return top+'<p class="muted">載入題目中…</p>';
  if(F.i>=F.list.length){const none=!F.list.length;
   return top+`<div class="card center"><div class="big">${none?'🎉':'✅'}</div><h2>${none?(fOnly?'沒有標「不會」的題目了':'這個範圍目前沒有要背的'):'這一組背完了'}</h2>
    <p class="muted">${none?'到期的複習會在之後的日子出現。':`會 ${F.known}・不會 ${F.unk}。標不會的明天會再出現，標會的隔 1、3、7、14 天再看一次。`}</p>
@@ -200,12 +207,12 @@ function viewFlash(){if(!I.total)return empty();
   <p class="muted">會了＝下次隔幾天再看；還不會＝這組稍後再出現一次，明天也會再出現。</p>`}
 async function fmark(known){if(!F)return;const q=F.list[F.i];if(!q)return;
  if(known)F.known++;else{F.unk++;const c=Object.assign({},q,{again:1});F.list.splice(Math.min(F.list.length,F.i+5),0,c)}
- F.i++;fShow=false;render();scrollTo(0,0);if(F.i>=F.list.length)loadInfoOnly();
+ F.i++;fShow=false;saveF();render();scrollTo(0,0);if(F.i>=F.list.length)loadInfoOnly();
  if(q.again)return;   // 同一組內第二次看只是加強記憶，排程照第一次的標記
  const x={id:q.id,known,op:'mark'};try{await api('surg.mark',x)}catch(e){if(e.message==='auth')return;const Q=LS.get(QK)||[];Q.push(Object.assign({exam},x));LS.set(QK,Q)}}
 async function fkey(){const q=F&&F.list[F.i];if(!q)return;const t=prompt('這題的關鍵字或口訣（背題時會顯示，只有你看得到）',q.key||'');if(t==null)return;
  try{const r=await api('surg.key',{id:q.id,text:t});F.list.forEach(x=>{if(x.id===q.id)x.key=r.text});render()}catch(e){alert('存不了：'+e.message)}}
-async function loadInfoOnly(){try{await flush();I=await api('surg.info');render()}catch(e){}}
+async function loadInfoOnly(){try{await flush();I=await api('surg.info');cSet('info',I);render()}catch(e){}}
 
 // ---------- 模考 ----------
 function viewMock(){
@@ -269,16 +276,23 @@ async function upload(k){const f=$(k==='note'?'#fn':'#fq').files[0];if(!f){alert
 function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 
 // ---------- 載入與畫面 ----------
-async function loadInfo(){err='';try{await flush();I=await api('surg.info')}catch(e){err=e.message}render();if(I&&tab==='today'&&!D)loadToday();if(I&&tab==='flash'&&!F)loadFlash()}
+let iP=null;
+function loadInfo(){return iP||(iP=(async()=>{err='';try{await flush();I=await api('surg.info');cSet('info',I)}catch(e){err=e.message;if(I&&I._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render();if(I&&tab==='today'&&!D)loadToday();if(I&&tab==='flash'&&stale(F))loadFlash()})().finally(()=>{iP=null}))}
 async function loadToday(){if(busy)return;busy=true;render();try{D=await api('surg.today',{n:dN,topic});cur=0;picked={};msel={}}catch(e){err=e.message}busy=false;render()}
-async function loadFlash(){if(fBusy)return;fBusy=true;render();try{const r=await api('surg.flash',{n:fN,topic,only:fOnly,order:fOrd});F={list:r.list,i:0,known:0,unk:0,left:r.left};fShow=false}catch(e){err=e.message}fBusy=false;render()}
+async function loadFlash(){if(fBusy)return;fBusy=true;const bg=F&&F._c,q={n:fN,topic,only:fOnly,order:fOrd};if(!bg)render();
+ try{const r=await api('surg.flash',q);
+  if(q.n!==fN||q.topic!==topic||q.only!==fOnly||q.order!==fOrd){fBusy=false;return loadFlash()}   // 載入中改了範圍，照新的再讀一次
+  if(bg&&F&&F._c&&(F.i>0||fShow)){F._c=0;F.left=r.left}   // 已經開始背上次的卡，就不打斷
+  else{F={list:r.list,i:0,known:0,unk:0,left:r.left};fShow=false}
+  saveF()}
+ catch(e){if(!(F&&F._c&&!/denied|auth/.test(e.message)))err=e.message}fBusy=false;render()}
 async function loadWrong(){W=null;render();try{W=await api('surg.wrong');cur=0;picked={}}catch(e){err=e.message}render()}
 async function loadNotes(){try{NT=await api('surg.notes')}catch(e){err=e.message}render()}
 function render(){head();const g=gate();if(g){$('#main').innerHTML=g;return}
  $('#main').innerHTML=({flash:viewFlash,today:viewToday,mock:viewMock,wrong:viewWrong,notes:viewNotes,prog:viewProg,bank:viewBank}[tab])()}
 function route(){const h=location.hash.slice(1);const was=tab;tab=TABS.some(x=>x[0]===h)?h:'flash';if(was!==tab){cur=0;picked={}}render();
  if(!AUTH.signedIn()||!I)return;if(tab==='today'&&!D)loadToday();if(tab==='flash'&&!F)loadFlash();if(tab==='wrong')loadWrong();if(tab==='notes'&&!NT)loadNotes()}
-function setExam(k){if(k===exam)return;exam=k;LS.set('exam',k);I=D=W=NT=MR=F=null;M=LS.get('mock:'+exam);topic='';cur=0;picked={};bMsg='';tick();render();if(AUTH.signedIn())loadInfo().then(()=>{if(tab==='wrong')loadWrong();if(tab==='notes')loadNotes()})}
+function setExam(k){if(k===exam)return;exam=k;LS.set('exam',k);I=D=W=NT=MR=F=null;if(AUTH.signedIn())useCache();M=LS.get('mock:'+exam);topic='';cur=0;picked={};bMsg='';tick();render();if(AUTH.signedIn())loadInfo().then(()=>{if(tab==='wrong')loadWrong();if(tab==='notes')loadNotes()})}
 
 document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-exam],[data-act],[data-tog],[data-pick],[data-mpick],[data-mgo],[data-rgo],[data-topic]');if(!t)return;
  if(t.dataset.exam)return setExam(t.dataset.exam);
@@ -317,9 +331,13 @@ document.addEventListener('keydown',e=>{if(tab!=='flash'||!F||F.i>=F.list.length
  const show=!fHide||fShow,k=e.key.toLowerCase();if(!show&&(k===' '||k==='enter')){e.preventDefault();fShow=true;render();return}
  if(show&&(k==='1'||k==='j')){e.preventDefault();fmark(true)}else if(show&&(k==='2'||k==='k')){e.preventDefault();fmark(false)}});
 window.addEventListener('hashchange',route);
-window.addEventListener('auth:change',()=>{if(AUTH.signedIn()&&!I)loadInfo();else render()});
+window.addEventListener('auth:change',()=>{if(AUTH.signedIn()){if(stale(I))loadInfo();else render()}else{cClr();I=D=W=NT=F=null;render()}});
 route();
-AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){tick();loadInfo().then(()=>{if(tab==='wrong')loadWrong();if(tab==='notes')loadNotes()})}else render()});
+// 已經登入過就不等登入設定（authcfg），總覽和目前分頁的題目一起送出
+const early=AUTH.known()&&AUTH.on()&&AUTH.signedIn();
+const go=()=>{tick();loadInfo();if(tab==='flash'&&stale(F))loadFlash();else if(tab==='today'&&!D)loadToday();else if(tab==='wrong')loadWrong();else if(tab==='notes'&&!NT)loadNotes()};
+if(early){useCache();render();go()}
+AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){if(!early)go()}else render()});
 /* 加到主畫面、分享、toast() 在共用的 site.js */
 window.SITE=Object.assign(window.SITE||{},{page:'surg.html',title:'外科讀書：外專＋ATLS',icon:'surg-apple-touch-icon.png?v=1'});
 function isStand(){try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}}
