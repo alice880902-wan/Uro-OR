@@ -7,11 +7,11 @@ const EPR_RESEARCH = (() => {
   // 找哪裡：「類別:門診」＝整筆門診就診（可加「科別:泌尿」只收該科）；「內文:a/b」＝內文提到的句子；其他字＝比對區塊標題（■ …）、明細按鈕名稱、就診科別
   // 時間範圍：全部｜ARPI-6m~2026-09-30｜ADT-1m~2026-09-30｜2020-01-01~2026-09-30（m 月、d 天、y 年）
   // 必抓：ARPI前後（ARPI 開始日最接近的前、後各一次）、最後一次
-  const OPD_WORDS = 'ECOG,KPS,IMDC,MSKCC,progress,PD,rising PSA,CRPC,switch,docetaxel,radiotherapy,RT,bicalutamide,orchiectomy,hospice,cystoscopy,膀胱鏡,hematuria,血尿,nephrectomy,TURBT,cystectomy,RNU,BCG,intravesical,灌注,PD-L1,CPS,FGFR,停藥,復發,轉移';
+  const OPD_WORDS = 'ECOG,KPS,IMDC,MSKCC,recurrence,recurrent,relapse,metastasis,metastatic,mets,progression,PD,rising PSA,CRPC,residual,upstaging,salvage,switch,docetaxel,radiotherapy,RT,bicalutamide,orchiectomy,hospice,cystoscopy,膀胱鏡,hematuria,血尿,nephrectomy,TURBT,cystectomy,RNU,BCG,intravesical,灌注,PD-L1,CPS,FGFR,停藥,復發,轉移,進展';
   const DEFAULT_RULES = [
-    '病理報告 | 病理,pathology,切片,biopsy,TURP,TURBT,nephrectomy,cystectomy,RNU,surgical patho,內文:Gleason/adenocarcinoma/urothelial/RCC/clear cell/papillary/chromophobe/TCC/CIS/pathology/病理/biopsy/切片/TURP/TURBT | 全部 |  | ',
+    '病理報告 | 病理,pathology,切片,biopsy,TURP,TURBT,nephrectomy,cystectomy,RNU,surgical patho,內文:Gleason/adenocarcinoma/urothelial/RCC/clear cell/papillary/chromophobe/TCC/CIS/recurrence/metastasis/pathology/病理/biopsy/切片/TURP/TURBT | 全部 |  | ',
     '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone scintigraphy/bone met/bony met/osteoblastic | ARPI-6m~2026-09-30 |  | ',
-    'CT/MRI/PET報告 | CT,MRI,PET,KUB,IVP,IVU,RP,renogram,電腦斷層,磁振,正子,超音波,sono,ultrasound,內文:CT/MRI/MRCP/PET/PSMA/KUB/IVP/超音波/腎臟超音波/電腦斷層/磁振/正子/LAP/liver met/lung met/visceral/renal mass/hydronephrosis/filling defect/IVC thrombus | ARPI-6m~2026-09-30 |  | ',
+    'CT/MRI/PET報告 | CT,MRI,PET,KUB,IVP,IVU,RP,renogram,電腦斷層,磁振,正子,超音波,sono,ultrasound,內文:CT/MRI/MRCP/PET/PSMA/KUB/IVP/超音波/腎臟超音波/電腦斷層/磁振/正子/LAP/liver met/lung met/visceral/renal mass/hydronephrosis/filling defect/IVC thrombus/recurrence/metastasis/relapse/LN met | ARPI-6m~2026-09-30 |  | ',
     '出院病摘 | 類別:住院 | 全部 |  | ',
     '急診紀錄 | 類別:急診 | ADT-1m~2026-09-30 |  | ',
     '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
@@ -24,12 +24,11 @@ const EPR_RESEARCH = (() => {
     rcc: {
       label: '腎細胞癌 (RCC)',
       rules: [
-        '病理報告 | 病理,pathology,切片,biopsy,nephrectomy,surgical patho,內文:RCC/clear cell/papillary/chromophobe/sarcomatoid/rhabdoid/Fuhrman/ISUP/margin/IVC/pathology/病理/biopsy/nephrectomy | 全部 |  | ',
-        'CT/MRI/PET報告 | CT,MRI,PET,renogram,電腦斷層,磁振,正子,超音波,sono,ultrasound,內文:CT/MRI/PET/renal mass/IVC thrombus/lung met/liver met/bone met/LAP/電腦斷層/磁振/正子/超音波 | 全部 |  | ',
+        '病理報告 | 病理,pathology,切片,biopsy,nephrectomy,surgical patho,內文:RCC/clear cell/papillary/chromophobe/sarcomatoid/rhabdoid/Fuhrman/ISUP/margin/IVC/recurrence/metastasis/pathology/病理/biopsy/nephrectomy | 全部 |  | ',
+        'CT/MRI/PET報告 | CT,MRI,PET,renogram,電腦斷層,磁振,正子,超音波,sono,ultrasound,內文:CT/MRI/PET/renal mass/IVC thrombus/lung met/liver met/bone met/LAP/recurrence/metastasis/relapse/LN met/電腦斷層/磁振/正子/超音波 | 全部 |  | ',
         '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone met/bony met | 全部 |  | ',
         '出院病摘 | 類別:住院 | 全部 |  | ',
         '手術紀錄 | 類別:手術,手術紀錄,手術記錄,operation | 全部 |  | ',
-        '急診紀錄 | 類別:急診 | 全部 |  | ',
         '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
         '泌尿科門診 | 類別:門診,科別:泌尿 | 全部 |  | 最後一次',
         `其他科門診 | 類別:門診 | 全部 | ${OPD_WORDS} | `
@@ -38,13 +37,12 @@ const EPR_RESEARCH = (() => {
     uc: {
       label: '泌尿上皮癌 (UC)',
       rules: [
-        '病理報告 | 病理,pathology,切片,biopsy,TURBT,cystectomy,RNU,nephroureterectomy,surgical patho,內文:urothelial/UC/TCC/CIS/lamina propria/muscularis/variant/pathology/病理/TURBT/cystectomy/RNU | 全部 |  | ',
-        '膀胱鏡/細胞學 | 膀胱鏡,cystoscopy,cytology,尿液細胞學,內文:cystoscopy/膀胱鏡/cytology/尿液細胞學/papillary tumor/CIS/BCG/intravesical | 全部 |  | ',
-        'CT/MRI/PET報告 | CT,MRI,PET,IVP,IVU,RP,KUB,電腦斷層,磁振,正子,超音波,內文:CT/MRI/PET/IVP/IVU/RP/hydronephrosis/filling defect/LAP/lung met/liver met/電腦斷層/磁振/正子 | 全部 |  | ',
+        '病理報告 | 病理,pathology,切片,biopsy,TURBT,cystectomy,RNU,nephroureterectomy,surgical patho,內文:urothelial/UC/TCC/CIS/lamina propria/muscularis/variant/recurrence/metastasis/pathology/病理/TURBT/cystectomy/RNU | 全部 |  | ',
+        '膀胱鏡/細胞學 | 膀胱鏡,cystoscopy,cytology,尿液細胞學,內文:cystoscopy/膀胱鏡/cytology/尿液細胞學/papillary tumor/CIS/BCG/intravesical/recurrence | 全部 |  | ',
+        'CT/MRI/PET報告 | CT,MRI,PET,IVP,IVU,RP,KUB,電腦斷層,磁振,正子,超音波,內文:CT/MRI/PET/IVP/IVU/RP/hydronephrosis/filling defect/LAP/lung met/liver met/recurrence/metastasis/relapse/LN met/電腦斷層/磁振/正子 | 全部 |  | ',
         '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone met | 全部 |  | ',
         '出院病摘 | 類別:住院 | 全部 |  | ',
         '手術紀錄 | 類別:手術,手術紀錄,手術記錄,operation | 全部 |  | ',
-        '急診紀錄 | 類別:急診 | 全部 |  | ',
         '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
         '泌尿科門診 | 類別:門診,科別:泌尿 | 全部 |  | 最後一次',
         `其他科門診 | 類別:門診 | 全部 | ${OPD_WORDS} | `
@@ -433,13 +431,15 @@ const EPR_RESEARCH = (() => {
     const auto = detectAnchors(opts.meds, us.filter(u => !u.sub).map(u => ({ date: u.date, text: u.text })));
     const anchors = { ...auto, ...Object.fromEntries(Object.entries(given).filter(([, v]) => v).map(([k, v]) => [k.toUpperCase(), normDate(v)])) };
     const anchorSrc = Object.fromEntries(Object.keys(anchors).map(k => [k, given[k] || given[k.toLowerCase()] ? '輸入' : '自動推估（用藥最早出現日）']));
-    // 用藥找不到：改找紀錄內文最早提到該藥的就診；再找不到：從最早的泌尿科門診（沒有就用最早的就診）算起，不要只剩最近的紀录
+    // 用藥找不到：改找紀錄內文最早提到該藥的就診；再找不到（且規則確實有用到 ADT／ARPI 錨點時）：從最早的泌尿科門診算起
+    const needsAnchor = k => rules.some(r => (r.range && ((r.range.from && r.range.from.anchor === k) || (r.range.to && r.range.to.anchor === k))) || (r.must || []).some(m => m.toUpperCase().startsWith(k)));
     const fallback = new Set();
     const asc = us.filter(u => !u.sub && u.date).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
     for (const [k, re] of [['ADT', ADT_RE], ['ARPI', ARPI_RE]]) {
       if (anchors[k]) continue;
       const m = asc.find(u => re.test(u.text));
       if (m) { anchors[k] = m.date; anchorSrc[k] = '自動推估（紀錄內文最早提到）'; continue; }
+      if (!needsAnchor(k)) continue;
       const uro = asc.find(u => u.cat === '門診' && /泌尿/.test(deptOf(u.visit))) || asc[0];
       if (uro) { anchors[k] = uro.date; anchorSrc[k] = `找不到，改從最早的${/泌尿/.test(deptOf(uro.visit)) ? '泌尿科門診' : '就診'}算起`; fallback.add(k); }
     }
@@ -564,14 +564,15 @@ const EPR_RESEARCH = (() => {
           } else lastBy.push({ d, text: full, date: c.date });
         }
       }
-      // 點進去沒有內容的就診（急診常見）：全文改放就診清單上的科別與診斷，不要只有一句系統說明
-      for (const c of keptC) {
-        if (!c.whole || !/^\s*（點入後畫面沒有出現新的明細內容[^\n]*）\s*$/.test(c.text)) continue;
-        const v = String(c.u.visit || ''), dx = (v.split('◆')[1] || '').trim(), dp = deptOf(v);
-        c.text = `${c.u.cat || ''}${dp ? ' ' + dp : ''}${dx ? '，診斷：' + dx : ''}（EPR 這筆沒有可展開的病歷內容，只有就診清單這一行）`;
-      }
+      // 點進去沒有內容的就診（急診常見）：opts.dropEmpty 為 true 時直接略過，否則改放就診清單上的科別與診斷
+      const emptyVisitRe = /^\s*（點入後畫面沒有出現新的明細內容[^\n]*）\s*$/;
       const imgRe = /骨掃描|bone|CT|MRI|PET|影像/i;
       for (const c of keptC) {
+        if (c.whole && emptyVisitRe.test(c.text)) {
+          if (opts.dropEmpty) { dropped++; continue; }
+          const v = String(c.u.visit || ''), dx = (v.split('◆')[1] || '').trim(), dp = deptOf(v);
+          c.text = `${c.u.cat || ''}${dp ? ' ' + dp : ''}${dx ? '，診斷：' + dx : ''}（EPR 這筆沒有可展開的病歷內容，只有就診清單這一行）`;
+        }
         let near = '';
         if (anchors.ARPI && !fallback.has('ARPI') && imgRe.test(r.type) && c.date && Math.abs(new Date(c.date) - new Date(anchors.ARPI)) <= 92 * 864e5) near = '★ ARPI 開始前後 3 個月內';
         const note = [near, c.quote ? '內文引述（不是原始報告，日期為寫進紀錄的就診日）' : '', must.get(c) ? '必抓：' + must.get(c) : '', c.hit ? '關鍵字：' + c.hit : ''].filter(Boolean).join('；');
