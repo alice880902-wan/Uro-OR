@@ -279,7 +279,12 @@ const noOT=id=>(roomCfg(id).robot||robotOnly(id))&&!isSwap(id,day.date);
 const otRm=id=>isGA(id)&&!noOT(id);
 /* 以一換一：每天（swap）、週六（swapSat）、週四（swapThu，R24 週四、週六的 SP 達文西） */
 const isSwap=(id,ds)=>{const r=roomCfg(id),w=dowOf(ds);return !!(r.swap||(r.swapSat&&w===6)||(r.swapThu&&w===4))};
-function classify(name){const n=String(name).toLowerCase();for(const p of cfg.procs){if(String(p.k).split(/[,，]/).some(k=>{k=k.trim().toLowerCase();return k&&n.includes(k)}))return p}return null}
+/* 術式名稱的常見寫法統一（刀表上拼法不一）：herniaplasty／hernia plasty → hernioplasty；
+   腹腔鏡（laparoscopic、lap、lapa、LSC、TEP、TAPP、腹腔鏡）＋疝氣 → 補上 laparoscopic hernioplasty，才不會被當成傳統疝氣或小刀 */
+function procNorm(n){n=String(n).toLowerCase().replace(/herni[ae]\s*-?\s*plasty/g,'hernioplasty').replace(/hernia\s*repair|疝氣修補/g,'herniorrhaphy');
+ const hern=/herni|疝氣/.test(n),lap=/laparoscop|\blapa?\b|\blap\.|\blsc\b|腹腔鏡|\btep\b|\btapp\b/.test(n);
+ if(!/davinci|達文西/.test(n)&&(hern&&lap||/\b(tep|tapp)\b/.test(n)))n='laparoscopic hernioplasty '+n;return n}
+function classify(name){const n=procNorm(name);for(const p of cfg.procs){if(String(p.k).split(/[,，]/).some(k=>{k=k.trim().toLowerCase();return k&&n.includes(k)}))return p}return null}
 function est(c){const ps=[...new Set(c.procs.map(n=>String(n).trim().toLowerCase()))].map(n=>classify(n));/* 同一台合併多個術式：時間全部加總（完全相同的術式名稱只算一次） */const mains=ps.filter(p=>p&&p.cat!=='addon').sort((a,b)=>b.m-a.m),adds=ps.filter(p=>p&&p.cat==='addon'),unk=ps.filter(p=>!p).length;let base=0,cat='minor',lv=1;
  if(mains.length){base=mains.reduce((s,p)=>s+ +p.m,0);cat=mains[0].cat;lv=Math.max(...mains.map(p=>+p.lv))}else if(adds.length){base=45;cat='urs';lv=2}
  base+=adds.reduce((s,p)=>s+ +p.m,0)+unk*45;const aj=durAdj(c,cat,base);return{cat,lv,dur:Math.max(10,+c.minDur||0,Math.round(aj.d/5)*5),base:Math.round(base/5)*5,adj:aj.parts,unknown:unk}}
