@@ -17,6 +17,7 @@ const GH_FILES = [
   ['Study.gs', 'Study', 'SERVER_JS', /^function studyApi_\b/m],
   ['Surg.gs', 'Surg', 'SERVER_JS', /^function surgApi_\b/m],
   ['Push.gs', 'Push', 'SERVER_JS', /^function pushApi_\b/m],
+  ['Research.gs', 'Research', 'SERVER_JS', /^function rsApi_\b/m],
   ['Updater.gs', 'Updater', 'SERVER_JS', /^function updateFromGitHub\b/m],
   ['index.html', 'index', 'HTML', null],
 ];

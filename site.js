@@ -134,7 +134,12 @@ const TOURS={
  'surg.html':[
   {t:'👋 這是外科讀書',d:'外專與 ATLS 的背題、刷題、模考。需要登入。'},
   {s:'[data-exam]',t:'選考試',d:'先選要準備外專還是 ATLS。'},
-  {s:'.tabs',t:'分頁',d:'背題、刷題、模考、錯題、重點、進度。'}]};
+  {s:'.tabs',t:'分頁',d:'背題、刷題、模考、錯題、重點、進度。'}],
+ 'research.html':[
+  {t:'👋 這是研究論文',d:'IRB 申請、論文進度、院內資料集目錄、寫作教學。IRB、寫作、工具不用登入；進度和資料集要登入。'},
+  {s:'.tabs',t:'分頁',d:'論文進度、資料集、構想與截止日、成果、IRB、寫作、工具、科內 Notion 教學。'},
+  {s:'[data-act=edit]',t:'✏️ 編輯',d:'要新增或修改論文、資料集，先按這裡打開編輯。'},
+  {s:'a[href="#irb"]',t:'📝 IRB',d:'送審文件清單和 IRB 草稿產生器：填研究資訊，複製提示詞給 AI 起草計畫書。'}]};
 const ENDSTEP={s:'#tourBtn',t:'❓ 隨時再看一次',d:'忘記怎麼用，按右下角的問號就會再跑一次導覽。'};
 let TS=null;
 function tourSteps(){const L=TOURS[page()];return L?L.concat([ENDSTEP]):null}

@@ -1856,3 +1856,50 @@ function mergeRoutes_(manual, auto, off) {
   });
   return out;
 }
+
+// ---------- 研究論文頁（research.html）：Notion 頁面區塊 → 簡化 JSON，網頁自己畫 ----------
+// 輸入：Notion API 的區塊陣列，子區塊放在 b._kids；輸出：[{t, r(文字段落), k(子區塊), …}]。
+// t：p h1 h2 h3 ul ol todo q co code hr tg page img bm file table eq；r：[{s 文字, b 粗, i 斜, c 程式, x 刪除線, h 連結}]
+function notionRt_(rt) {
+  return (Array.isArray(rt) ? rt : []).map(r => {
+    const a = (r && r.annotations) || {};
+    const o = { s: String((r && r.plain_text) || '') };
+    if (a.bold) o.b = 1;
+    if (a.italic) o.i = 1;
+    if (a.code) o.c = 1;
+    if (a.strikethrough) o.x = 1;
+    const h = (r && r.href) || (r && r.text && r.text.link && r.text.link.url) || '';
+    if (/^https?:\/\//.test(h)) o.h = h;
+    return o;
+  }).filter(o => o.s);
+}
+function notionFileUrl_(f) { return (f && ((f.file && f.file.url) || (f.external && f.external.url))) || ''; }
+function notionToDoc_(blocks) {
+  const T = { paragraph: 'p', heading_1: 'h1', heading_2: 'h2', heading_3: 'h3', bulleted_list_item: 'ul', numbered_list_item: 'ol', to_do: 'todo', quote: 'q', callout: 'co', toggle: 'tg', code: 'code' };
+  const out = [];
+  (Array.isArray(blocks) ? blocks : []).forEach(b => {
+    if (!b || !b.type || b.archived || b.in_trash) return;
+    const v = b[b.type] || {};
+    const kids = b._kids ? notionToDoc_(b._kids) : [];
+    let o = null;
+    if (T[b.type]) {
+      o = { t: T[b.type], r: notionRt_(v.rich_text) };
+      if (b.type === 'to_do' && v.checked) o.ck = 1;
+      if (b.type === 'callout' && v.icon && v.icon.emoji) o.ic = v.icon.emoji;
+      if (/^heading_/.test(b.type) && v.is_toggleable) o.tg = 1;
+    } else if (b.type === 'divider') o = { t: 'hr' };
+    else if (b.type === 'equation') o = { t: 'eq', s: String(v.expression || '') };
+    else if (b.type === 'child_page') o = { t: 'page', id: String(b.id || '').replace(/-/g, ''), s: String(v.title || '（未命名）') };
+    else if (b.type === 'link_to_page' && v.page_id) o = { t: 'page', id: String(v.page_id).replace(/-/g, ''), s: '' };
+    else if (b.type === 'child_database') o = { t: 'p', r: [{ s: '📊 ' + String(v.title || '資料庫') + '（請在 Notion 打開）' }] };
+    else if (b.type === 'image') { const u = notionFileUrl_(v); if (u) o = { t: 'img', u: u, r: notionRt_(v.caption) }; }
+    else if (b.type === 'bookmark' || b.type === 'embed' || b.type === 'link_preview' || b.type === 'video') { const u = v.url || notionFileUrl_(v); if (u) o = { t: 'bm', u: u, r: notionRt_(v.caption) }; }
+    else if (b.type === 'file' || b.type === 'pdf') { const u = notionFileUrl_(v); if (u) o = { t: 'file', u: u, s: String(v.name || (b.type === 'pdf' ? 'PDF' : '檔案')), r: notionRt_(v.caption) }; }
+    else if (b.type === 'table') o = { t: 'table', head: !!v.has_column_header, rows: (b._kids || []).filter(r => r && r.type === 'table_row').map(r => (r.table_row.cells || []).map(c => notionRt_(c).map(x => x.s).join(''))) };
+    else if (b.type === 'column_list' || b.type === 'column' || b.type === 'synced_block') { kids.forEach(k => out.push(k)); return; }
+    if (!o) return;
+    if (kids.length && o.t !== 'table') o.k = kids;
+    out.push(o);
+  });
+  return out;
+}

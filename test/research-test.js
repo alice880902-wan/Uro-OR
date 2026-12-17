@@ -1,0 +1,179 @@
+// 研究論文（Research.gs、research.html）測試：後端的白名單、擋病人資料、合併、權限，
+// 以及網頁每個分頁都畫得出來（用假的 DOM，不開瀏覽器）。只用假資料。
+// 用法：node test/research-test.js
+const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
+const ROOT = path.join(__dirname, '..');
+let n = 0; const t = (name, fn) => { fn(); n++; console.log('✓ ' + name); };
+const plain = x => JSON.parse(JSON.stringify(x));
+
+/* ---- 後端 ---- */
+const store = {}, props = {};
+const ctx = {
+  console,
+  PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null) }) },
+  LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+  dataGet_: k => (k in store ? store[k] : ''), dataSet_: (k, v) => { store[k] = v; },
+  sessEmail_: s => ({ r1: 'r1@example.com', vs: 'vs@example.com', guest: 'x@gmail.com', friend: 'f@gmail.com' }[s] || ''),
+  approved_: e => /@example\.com$/.test(e), admin_: e => e === 'vs@example.com',
+  em_: e => String(e || '').trim().toLowerCase(),
+  emails_: s => String(s || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase()).filter(x => /@/.test(x))
+};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'Research.gs'), 'utf8'), ctx, { filename: 'Research.gs' });
+const api = (sess, action, body) => plain(ctx.rsApi_(Object.assign({ sess, action: 'rs.' + action }, body || {})));
+const throws = (fn, re) => assert.throws(fn, e => re.test(e.message), '應該丟出 ' + re);
+
+t('沒登入、非科內帳號不能用；指令碼屬性 RESEARCH_USERS 可以加人', () => {
+  throws(() => api('', 'load'), /^auth$/);
+  throws(() => api('guest', 'load'), /rs-denied/);
+  props.RESEARCH_USERS = 'f@gmail.com';
+  assert.strictEqual(api('friend', 'load').me, 'f@gmail.com');
+  const v = api('r1', 'load');
+  assert.deepStrictEqual(plain(v.papers), []);
+  assert.ok(v.stages.length > 5 && !v.admin);
+});
+t('論文：只留白名單欄位、列舉和日期不對的丟掉', () => {
+  const v = api('r1', 'save', { kind: 'papers', items: [{ id: 'p0001', title: '（假）TURBT 回溯研究', st: '收案中', type: '奇怪類型', due: '明天', irb: '11312-L01', hack: 'x', who: '（假）住院醫師甲' }] });
+  const p = v.list[0];
+  assert.strictEqual(p.st, '收案中');
+  assert.ok(!('type' in p) && !('due' in p) && !('hack' in p));
+  assert.strictEqual(p.by, 'r1@example.com');
+  assert.ok(p.ts > 0 && p.at === p.ts);
+});
+t('擋病歷號、電話、身分證字號；DOI、PMID、網址裡的數字不擋', () => {
+  throws(() => api('r1', 'save', { kind: 'papers', items: [{ id: 'p0002', title: '病人 12345678 追蹤' }] }), /病人資料/);
+  throws(() => api('r1', 'save', { kind: 'data', items: [{ id: 'd0001', title: '（假）資料', note: '聯絡 0912345' }] }), /病人資料/);
+  throws(() => api('r1', 'save', { kind: 'ideas', items: [{ id: 'i0001', title: 'A123456789' }] }), /身分證/);
+  const v = api('r1', 'save', { kind: 'papers', items: [{ id: 'p0003', title: '（假）已發表', st: '發表', cite: 'Urol Sci 2026. doi:10.1234/abcd.12345678 PMID: 41234567' }] });
+  assert.ok(v.list.find(x => x.id === 'p0003').cite.includes('41234567'));
+});
+t('資料集：目錄欄位、去識別狀態列舉', () => {
+  const v = api('r1', 'save', { kind: 'data', items: [{ id: 'd0002', title: '（假）膀胱癌 2015–2024', n: '約 300', vars: '年齡、性別、病理分期', deid: '已去識別', loc: '科內電腦' }] });
+  const d = v.list[0];
+  assert.strictEqual(d.deid, '已去識別');
+  throws(() => api('r1', 'save', { kind: 'data', items: [{ id: 'd0003', n: '3' }] }), /資料集名稱/);
+});
+t('截止日：網址要 https，不然丟掉', () => {
+  const v = api('r1', 'save', { kind: 'dl', items: [{ id: 'l0001', title: '（假）年會摘要', date: '2027-01-15', url: 'javascript:alert(1)' }, { id: 'l0002', title: '（假）特刊', url: 'https://example.com/x' }] });
+  assert.ok(!('url' in v.list.find(x => x.id === 'l0001')));
+  assert.strictEqual(v.list.find(x => x.id === 'l0002').url, 'https://example.com/x');
+});
+t('合併：別人剛改過的那筆不覆蓋，回報 stale；刪除留墓碑、清單不顯示', () => {
+  const old = api('r1', 'load').papers.find(x => x.id === 'p0001');
+  api('vs', 'save', { kind: 'papers', items: [Object.assign({}, old, { st: '分析' })] });
+  const v = api('r1', 'save', { kind: 'papers', items: [Object.assign({}, old, { ts: old.ts - 1, st: '撰寫' })] });
+  assert.deepStrictEqual(plain(v.stale), ['p0001']);
+  assert.strictEqual(v.list.find(x => x.id === 'p0001').st, '分析');
+  const cur = v.list.find(x => x.id === 'p0003');
+  const w = api('r1', 'save', { kind: 'papers', items: [{ id: 'p0003', ts: cur.ts, del: 1 }] });
+  assert.ok(!w.list.find(x => x.id === 'p0003'));
+  assert.ok(JSON.parse(store['research/papers']).find(x => x.id === 'p0003').del);
+});
+t('設定只有管理員能改，連結要 https', () => {
+  throws(() => api('r1', 'cfg', { cfg: { note: '（假）' } }), /管理員/);
+  throws(() => api('vs', 'cfg', { cfg: { tpl: 'http://x' } }), /https/);
+  assert.deepStrictEqual(api('vs', 'cfg', { cfg: { tpl: 'https://drive.google.com/x', note: '（假）公告' } }), { tpl: 'https://drive.google.com/x', note: '（假）公告' });
+});
+t('Code.gs：research/ 鍵不能公開讀寫、rs.* 接到 Research.gs、Google 網址版有這一頁', () => {
+  const code = fs.readFileSync(path.join(ROOT, 'Code.gs'), 'utf8');
+  const m = code.match(/PRIVATE_KEY\s*=\s*(\/.+\/)/);
+  const re = eval(m[1]);
+  assert.ok(re.test('research/papers') && !re.test('meeting/x'));
+  assert.ok(/\/\^rs\\\.\/.test[\s\S]{0,40}rsApi_\(b\)/.test(code));
+  assert.ok(/research:\s*\['research\.html'/.test(code) && /"research\.html":"research"/.test(code));
+  assert.ok(/'Research\.gs'/.test(fs.readFileSync(path.join(ROOT, 'Updater.gs'), 'utf8')));
+});
+
+/* ---- 網頁：每個分頁畫得出來 ---- */
+const html = fs.readFileSync(path.join(ROOT, 'research.html'), 'utf8');
+const main = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(x => x[1]).pop();
+function page(opt) {
+  const els = {}, ls = {}, sent = [];
+  const el = id => (els[id] = els[id] || { innerHTML: '', textContent: '', value: '', focus() {}, setSelectionRange() {}, scrollIntoView() {} });
+  const me = { email: 'r1@example.com', name: '（假）住院醫師甲' };
+  const w = {
+    console, JSON, Math, Date, Object, Array, String, Number, Promise, Error, RegExp, URL, isFinite, setTimeout: f => f(), encodeURIComponent,
+    localStorage: { getItem: k => (k in ls ? ls[k] : null), setItem: (k, v) => { ls[k] = String(v); } },
+    location: { hash: opt.hash || '' },
+    document: { querySelector: s => el(s.replace(/^#/, '')), querySelectorAll: () => [], addEventListener() {}, createElement: () => ({}) },
+    addEventListener() {}, scrollTo() {}, matchMedia: () => ({ matches: false }), navigator: {}, toast() {}, copyText: async () => true, confirm: () => true,
+    AUTH: { known: () => true, on: () => true, signedIn: () => !!opt.signed, me: () => me, isAdmin: () => !!opt.admin, badge: () => '', body: o => Object.assign(o, { sess: 'r1' }),
+      lockCard: w => 'LOCK:' + w, expired() {}, init: () => new Promise(() => {}) },
+    fetch: async (url, o) => { const b = JSON.parse(o.body); sent.push(b);
+      if (/AKfycbz8/.test(url)) return { json: async () => ({ ok: true, value: opt.doc }) };
+      try { return { json: async () => ({ ok: true, value: plain(ctx.rsApi_(Object.assign(b, { sess: opt.admin ? 'vs' : 'r1' }))) }) }; } catch (e) { return { json: async () => ({ ok: false, err: e.message }) }; } }
+  };
+  w.window = w;
+  vm.createContext(w);
+  vm.runInContext(main + '\nthis.__={render,load,route,loadDoc,phi,calc,genPrompt,genSkill,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},R:()=>R};', w, { filename: 'research.html' });
+  return { w, els, sent, X: w.__, main: () => els.main.innerHTML, tabs: () => els.tabs.innerHTML };
+}
+const tick = () => new Promise(r => setImmediate(r));
+
+(async () => {
+  t('沒登入：IRB、寫作、工具看得到；資料分頁要登入', () => {
+    const P = page({ hash: '#papers' });
+    assert.ok(/論文進度、資料集目錄要先登入/.test(P.main()));
+    for (const k of ['irb', 'write', 'tools']) { P.X.setTab(k); P.X.render(); assert.ok(!/要先登入/.test(P.main()), k); }
+    P.X.setTab('irb'); P.X.render();
+    assert.ok(/IRB 草稿產生器/.test(P.main()) && /計畫主持人聲明書/.test(P.main()) && /chimei\.org\.tw/.test(P.main()));
+    P.X.setTab('notion'); P.X.render();
+    assert.ok(/shengmin\.notion\.site\/208297bd59bd801fa470f96a86fc1da3/.test(P.main()));
+    assert.ok(/科務入口/.test(P.tabs()));
+  });
+  const P = page({ hash: '#home', signed: 1, admin: 1 });
+  await P.X.load(); await tick();
+  t('登入後：首頁、進度、資料集、構想、成果都畫得出來', () => {
+    assert.ok(/接下來 60 天/.test(P.main()) && /管理員設定/.test(P.main()), P.main().slice(0, 300));
+    assert.ok(/（假）公告/.test(P.main()));
+    P.X.setTab('papers'); P.X.render();
+    assert.ok(/TURBT 回溯研究/.test(P.main()) && /class="prog"/.test(P.main()));
+    P.X.setTab('data'); P.X.render();
+    assert.ok(/膀胱癌 2015–2024/.test(P.main()) && /只登錄目錄/.test(P.main()));
+    P.X.setTab('ideas'); P.X.render();
+    assert.ok(/年會摘要/.test(P.main()));
+    P.X.setTab('wins'); P.X.render();
+    assert.ok(/科內發表成果/.test(P.main()));
+  });
+  t('編輯模式才有新增按鈕', () => {
+    P.X.setTab('papers'); P.X.setEdit(false); P.X.render();
+    assert.ok(!/data-new/.test(P.main()));
+    P.X.setEdit(true); P.X.render();
+    assert.ok(/data-new="papers"/.test(P.main()) && /data-ed="papers"/.test(P.main()));
+  });
+  t('前端也擋病人資料（和後端同一套規則）', () => {
+    assert.ok(P.X.phi('病人 12345678'));
+    assert.ok(P.X.phi('A123456789'));
+    assert.ok(!P.X.phi('doi:10.1016/j.eururo.2024.12345678 PMID: 41234567 https://x.org/12345678'));
+    assert.ok(!P.X.phi('2015–2024，約 300 人'));
+  });
+  t('IRB 草稿產生器：提示詞有規則和填的資訊，SKILL.md 有名稱和說明', () => {
+    const p = P.X.genPrompt();
+    assert.ok(/不要編造/.test(p) && /計畫書/.test(p));
+    const s = P.X.genSkill();
+    assert.ok(/^---\nname: chimei-irb-draft\ndescription: .+\n---/.test(s));
+    assert.ok(/病歷資料收集說明書/.test(s) && /不要幫使用者送出 IRB/.test(s));
+  });
+  t('樣本數：兩組比例 30% vs 15%、α 0.05、power 0.8 約每組 121 人', () => {
+    P.X.setT({ mode: 'p2', alpha: 0.05, power: 0.8, p1: 0.3, p2: 0.15 });
+    assert.ok(/每組 <b>121<\/b>/.test(P.X.calc()), P.X.calc());
+    P.X.setT({ mode: 'p1', p: 0.5, d: 0.05 });
+    assert.ok(/<b>385<\/b>/.test(P.X.calc()), P.X.calc());
+    P.X.setT({ mode: 'epv', vars: 5, events: 37 });
+    assert.ok(/<b>50<\/b>/.test(P.X.calc()) && /<b>3<\/b>/.test(P.X.calc()));
+  });
+  const doc = { id: '208297bd59bd801fa470f96a86fc1da3', title: '（假）研究教學', edited: '2026-12-01T00:00:00Z', blocks: [
+    { t: 'h1', r: [{ s: '（假）第一章' }] }, { t: 'p', r: [{ s: '粗體', b: 1 }, { s: '連結', h: 'https://example.com' }] },
+    { t: 'ul', r: [{ s: '甲' }] }, { t: 'ul', r: [{ s: '乙' }], k: [{ t: 'p', r: [{ s: '子項' }] }] }, { t: 'page', id: 'abcdefabcdefabcdefabcdefabcdefab', s: '（假）子頁' },
+    { t: 'table', head: true, rows: [['欄', '值'], ['<b>', 'x']] }, { t: 'tg', r: [{ s: '展開' }], k: [{ t: 'p', r: [{ s: '裡面' }] }] }] };
+  const Q = page({ hash: '#notion', signed: 1, doc });
+  Q.X.route(); await tick(); await tick();
+  t('科內教學：讀筆記程式的 research_doc，Notion 區塊轉成網頁、子頁可以點', () => {
+    assert.ok(Q.sent.some(b => b.op === 'research_doc' && b.id === '208297bd59bd801fa470f96a86fc1da3'));
+    const h = Q.main();
+    assert.ok(/<h2>（假）第一章<\/h2>/.test(h) && /<b>粗體<\/b>/.test(h) && /href="https:\/\/example\.com"/.test(h));
+    assert.ok(/<ul><li>甲<\/li><li>乙<p>子項<\/p><\/li><\/ul>/.test(h), h);
+    assert.ok(/data-doc="abcdefabcdefabcdefabcdefabcdefab"/.test(h) && /&lt;b&gt;/.test(h) && /<details><summary>展開/.test(h));
+  });
+  console.log('\n全部通過（' + n + ' 項）');
+})().catch(e => { console.error(e); process.exit(1); });

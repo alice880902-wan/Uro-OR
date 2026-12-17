@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<script>/* 安裝版（加到主畫面）重新打開時回到「這個 App 的網站」：例如在刀房調度板 App 裡點到科務入口，退出重進會回到調度板；退出時本來就在調度板就不動。
+  App 從主畫面圖示打開時網址帶 ?source=pwa（manifest 的 start_url）→ 記下這個 App 的網站（or:pwaHome）。
+  之後若是「新的一次開啟」（sessionStorage 是空的，iOS 會直接開回上次的頁面）或離開超過 10 分鐘再回來，而目前不在那個網站，就轉回去。
+  同一次使用中點來點去不受影響；行事曆（calendar.html）算科務入口的一部分。所有網站的 <head> 都有這一段，要一起改。 */
+(function(){try{var st=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone;if(!st||window.OR_HOST==='gas'||location.protocol==='file:')return;
+var site=function(p){return p.replace(/index\.html$/,'')},here=site(location.pathname),L=localStorage,S=sessionStorage,K='or:pwaHome',go=function(h){location.replace(h+'?source=pwa')};
+if(/[?&]source=pwa(&|$)/.test(location.search))L.setItem(K,here);
+else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('or:pwaSess','1');go(h);return}}
+S.setItem('or:pwaSess','1');
+var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
+}catch(e){}})();</script>
+<script src="demo.js?v=1"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="研究論文"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="research.webmanifest"><link rel="apple-touch-icon" href="research-apple-touch-icon.png?v=1"><link rel="icon" type="image/png" href="research-favicon.png?v=1"><meta name="theme-color" content="#2f3d8f"><meta property="og:title" content="泌尿科 研究論文"><meta property="og:description" content="IRB 申請教學、論文進度追蹤、資料集目錄、IRB 草稿產生器"><meta property="og:image" content="og-research.png?v=1"><meta property="og:type" content="website">
+<title>泌尿科 研究論文</title>
+<link rel="preconnect" href="https://script.google.com" crossorigin><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5fb,#0d0f1a);--card:light-dark(#fff,#161a2b);--ink:light-dark(#171c38,#e4e7f6);--mut:light-dark(#5d6385,#9aa0c0);--line:light-dark(#dcdfee,#2a2f48);--acc:light-dark(#2f3d8f,#8b98f2);--soft:light-dark(#e6e9f8,#1f2546);--ok:#1f8a5b;--okbg:light-dark(#e2f4ea,#123224);--bad:#d64545;--badbg:light-dark(#fde8e8,#3b1717);--warnbg:light-dark(#fff6d8,#33290f);--warn:light-dark(#8a6100,#e6c15a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+header{background:linear-gradient(135deg,#3a4c96,#1c2252);color:#fff;padding:16px max(4vw,14px) 0}
+.hrow{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;max-width:880px;margin:auto}
+h1{font:800 clamp(22px,5vw,30px)/1.15 system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;margin:0}
+.sub{opacity:.88;font-size:14px}
+.tabs{display:flex;gap:2px;max-width:880px;margin:12px auto 0;overflow-x:auto}
+.tabs a{color:#fff;text-decoration:none;border-radius:10px 10px 0 0;padding:10px 12px;opacity:.82;flex:none;min-height:44px;white-space:nowrap}
+.tabs a[aria-current=page]{background:var(--bg);color:var(--ink);opacity:1;font-weight:700}
+.tabs .sep{flex:none;width:1px;background:rgba(255,255,255,.3);margin:10px 4px}
+.hbtn{color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);border-radius:99px;padding:3px 12px;font:inherit;font-size:13px;text-decoration:none;white-space:nowrap;cursor:pointer;min-height:34px;display:inline-flex;align-items:center}
+.hbtn.on{background:#fff;color:#2f3d8f;font-weight:700}
+.hside{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+main{max-width:880px;margin:auto;padding:14px max(3vw,10px) 70px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.card>h2:first-child{margin-top:0}
+h2{font-size:18px;margin:0 0 8px}h3{font-size:16px;margin:14px 0 6px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center;text-decoration:none;color:inherit}
+.stat b{display:block;font:800 24px/1.2 system-ui,sans-serif;color:var(--acc);font-variant-numeric:tabular-nums}
+.stat span{font-size:12.5px;color:var(--mut)}
+@media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}}
+.muted{color:var(--mut);font-size:14px}.warn{color:var(--bad);font-size:14px}
+.tag{display:inline-block;background:var(--soft);color:var(--acc);border-radius:99px;padding:1px 10px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.tag.ok{background:var(--okbg);color:var(--ok)}.tag.bad{background:var(--badbg);color:var(--bad)}.tag.wn{background:var(--warnbg);color:var(--warn)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.btn{font:inherit;border:1px solid var(--acc);background:var(--acc);color:light-dark(#fff,#0d0f1a);border-radius:12px;padding:9px 16px;cursor:pointer;min-height:42px;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.btn.ghost{background:transparent;color:var(--acc)}
+.btn.small{padding:5px 12px;min-height:34px;font-size:14px}
+.btn.danger{border-color:var(--bad);color:var(--bad);background:transparent}
+.btn[disabled]{opacity:.5;cursor:default}
+input,textarea,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 10px;max-width:100%}
+textarea{width:100%;min-height:70px;resize:vertical}
+.notice{background:var(--soft);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:14px}
+.notice.wn{background:var(--warnbg)}
+.center{text-align:center}.big{font-size:42px}
+.item{border-top:1px solid var(--line);padding:10px 0}.item:first-of-type{border-top:0}
+.item .t{font-weight:700}
+.item .m{font-size:13.5px;color:var(--mut);display:flex;gap:4px 12px;flex-wrap:wrap;margin-top:2px}
+.item .x{font-size:14px;white-space:pre-wrap;margin-top:4px}
+.prog{display:flex;gap:2px;margin:6px 0 2px}.prog i{flex:1;height:6px;border-radius:3px;background:var(--line)}.prog i.on{background:var(--acc)}
+.filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.chip{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:inherit;border-radius:99px;padding:4px 12px;cursor:pointer;min-height:34px}
+.chip.on{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#0d0f1a);font-weight:700}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+.form label{display:flex;flex-direction:column;font-size:13.5px;color:var(--mut);gap:3px}
+.form label input,.form label select,.form label textarea{color:var(--ink);font-size:15px}
+.form .w{grid-column:1/-1}
+@media(max-width:560px){.form{grid-template-columns:1fr}}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+.steps li{counter-increment:s;position:relative;padding:4px 0 10px 40px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:3px;width:28px;height:28px;border-radius:50%;background:var(--soft);color:var(--acc);font:800 14px/28px system-ui,sans-serif;text-align:center}
+.doclist td,.doclist th{padding:6px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-size:14px}
+.doclist{width:100%;border-collapse:collapse}
+.doclist th{color:var(--mut);font-weight:500;font-size:12.5px}
+details.sec{border-top:1px solid var(--line);padding:8px 0}
+details.sec summary{cursor:pointer;font-weight:700;min-height:34px;display:flex;align-items:center;gap:6px}
+pre.out{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;font:13px/1.55 ui-monospace,Menlo,Consolas,monospace;max-height:420px;overflow:auto}
+.calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}
+.calc label{display:flex;flex-direction:column;font-size:13px;color:var(--mut)}
+.res{font-size:20px;font-weight:800;color:var(--acc);margin:6px 0}
+/* Notion 教學 */
+.nt{font-size:15.5px}
+.nt h2,.nt h3,.nt h4{margin:18px 0 6px}
+.nt p{margin:6px 0}
+.nt blockquote{border-left:3px solid var(--acc);margin:8px 0;padding:2px 12px;color:var(--mut)}
+.nt .co{display:flex;gap:10px;background:var(--soft);border-radius:12px;padding:10px 12px;margin:8px 0}
+.nt pre{white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:10px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow:auto}
+.nt code{background:var(--soft);border-radius:4px;padding:0 4px;font-size:.92em}
+.nt img{max-width:100%;border-radius:10px;margin:6px 0}
+.nt table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0;display:block;overflow-x:auto}
+.nt td,.nt th{border:1px solid var(--line);padding:5px 8px;vertical-align:top}
+.nt details{margin:4px 0}.nt details>summary{cursor:pointer}
+.nt .pg{display:flex;align-items:center;gap:8px;width:100%;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:6px 0;cursor:pointer;min-height:46px}
+.nt .pg:hover{border-color:var(--acc)}
+.crumb{font-size:13.5px;color:var(--mut);margin-bottom:6px}.crumb a{color:var(--acc);cursor:pointer}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<header><div class="hrow"><div><h1>📑 研究論文</h1><div class="sub">IRB 申請・論文進度・資料集目錄・寫作教學</div></div><div class="hside" id="tools"></div></div>
+<nav class="tabs" id="tabs"></nav></header>
+<main id="main"><p class="muted">載入中…</p></main>
+<script src="auth.js?v=1"></script>
+<script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
+<script>
+/* 研究論文（research.html）：IRB 申請教學、IRB 草稿產生器（產生給 AI 的提示詞／SKILL.md，不連任何 AI）、論文進度、
+   資料集目錄、研究構想與截止日、發表成果、論文寫作教學、樣本數小工具，以及科內 Notion 研究教學（唯讀同步）。
+   後端：Research.gs（POST action=rs.load／rs.save／rs.cfg，要登入、科內帳號）；Notion 教學由筆記程式（notes/WebApp.gs 的 research_doc）讀取。
+   隱私：這裡只存目錄（題目、負責人、階段、期限、IRB 編號、資料集的期間／人數／變項名稱／檔案放哪裡），不存病人資料、不收檔案；
+   每個欄位擋 7–8 位數字（像病歷號或電話）和身分證字號格式，後端也擋一次。 */
+const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const NOTES_API_URL='https://script.google.com/macros/s/AKfycbz8zc37c62euu6m1AztfIJfLk3UkbVv2r9ob-wZ0zQBw7AOYblBcZ4xTgDEHg5scUIM/exec';
+const NOTION_ROOT='208297bd59bd801fa470f96a86fc1da3',NOTION_SITE='https://shengmin.notion.site/';
+const IRB_SITE='https://www.chimei.org.tw/main/cmh_department/59024/indexInternet.htm';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS={get(k){try{return JSON.parse(localStorage.getItem('rs:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('rs:'+k,JSON.stringify(v))}catch(e){}}};
+const TABS=[['home','🏠 首頁'],['papers','📋 論文進度'],['data','🗂 資料集'],['ideas','💡 構想・截止'],['wins','🏆 成果'],['irb','📝 IRB'],['write','✍️ 寫作'],['tools','🧮 工具'],['notion','📒 科內教學']];
+const PUBLIC=['irb','write','tools'];   // 不用登入也能看
+const STAGES=['構想','IRB 準備','IRB 送審','IRB 通過','收案中','分析','撰寫','投稿','修稿','接受','發表','暫停'];
+const TYPES=['原著','病例報告','病例系列','回顧','系統性回顧／統合分析','Letter','研討會摘要','其他'];
+const DEID=['已去識別','編碼（對照表另存）','含識別資料','未確認'];
+const IDEA_ST=['構想','找人中','已成案','暫緩'];
+const DL_KIND=['學會摘要','期刊特刊','獎項','研究計畫','其他'];
+// 表單欄位：[鍵, 標題, 型態, 上限或選項, 提示]（後端 Research.gs 的 RS_KINDS 也要一起改）
+const FORMS={
+ papers:[['title','題目','text',200,'工作題目即可'],['who','第一作者／負責人','text',60],['vs','指導主治','text',60],['type','類型','sel',TYPES],['st','目前階段','sel',STAGES],['due','下一個期限','date'],['irb','IRB 編號','text',40,'例如 11312-L01'],['irbExp','IRB 到期日','date'],['journal','目標期刊／研討會','text',120],['data','用到的資料集','ds'],['cite','發表資訊','text',300,'期刊、年份、DOI 或 PMID'],['note','備註','area',600,'卡在哪裡、需要誰幫忙']],
+ data:[['title','資料集名稱','text',200,'例如：TURBT 病人 2015–2024'],['purpose','用途／研究題目','area',300],['period','收案期間','text',60,'例如 2015/01–2024/12'],['n','病人數','text',20,'約略即可'],['vars','變項（欄位名稱）','area',1200,'只寫欄位名稱，例如 年齡、性別、腫瘤大小、病理分期、復發日期'],['irb','IRB 編號','text',40],['irbExp','IRB 到期日','date'],['who','負責人／聯絡人','text',60],['loc','檔案放在哪裡','text',300,'例如：科內電腦 D:\\研究、某人的院內 Google 雲端（只寫位置，不要貼公開分享連結）'],['deid','去識別狀態','sel',DEID],['note','備註','area',600,'使用規則、要先問誰']],
+ ideas:[['title','研究構想','text',200],['who','提出人','text',60],['need','需要什麼／想找誰合作','area',300],['st','狀態','sel',IDEA_ST],['note','備註','area',600]],
+ dl:[['title','名稱','text',200,'例如 TUA 年會摘要投稿'],['date','截止日','date'],['kind','類別','sel',DL_KIND],['url','網址','text',300,'https:// 開頭'],['note','備註','area',300]]
+};
+const KNAME={papers:'論文',data:'資料集',ideas:'研究構想',dl:'截止日'};
+let tab='home',R=null,err='',busy=false,edit=!!LS.get('edit'),form=null,fMsg='',pf=LS.get('pf')||'act',dq='',cfgOpen=false;
+let DOC={},docId=NOTION_ROOT,docErr='',docBusy=false,docPath=[];
+
+async function api(action,body){
+ const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body(Object.assign({action},body||{})))});
+ const j=await r.json();if(!j.ok){if(j.err==='auth')AUTH.expired();throw new Error(j.err||'失敗')}return j.value}
+async function ntApi(op,o){const r=await fetch(NOTES_API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body(Object.assign({op},o||{})))});
+ const j=await r.json();if(!j.ok){if(j.err==='auth'&&AUTH.expired)AUTH.expired();throw new Error(j.err==='auth'?'請重新登入':j.err||'失敗')}return j.value}
+
+// 擋病人資料：先拿掉網址、DOI、PMID，再找 7–8 位數字和身分證字號格式（和 Research.gs 的 rsPHI_ 一樣）
+function phi(s){const t=String(s||'').replace(/https?:\/\/\S+/g,' ').replace(/\b10\.\d{4,9}\/\S+/g,' ').replace(/\b(PMID|PMCID|PMC)\s*:?\s*\d+/gi,' ');
+ if(/(^|[^\d])\d{7,8}(?!\d)/.test(t))return '7–8 位數字（像病歷號或電話）';if(/[A-Za-z][12]\d{8}/.test(t))return '身分證字號格式';return ''}
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const days=s=>s?Math.round((new Date(s+'T00:00:00')-new Date(today()+'T00:00:00'))/864e5):null;
+const dTag=(s,warn)=>{const n=days(s);if(n==null)return '';const c=n<0?'bad':n<=(warn||14)?'wn':'';return `<span class="tag ${c}">${n<0?'已過 '+(-n)+' 天':n===0?'今天':'剩 '+n+' 天'}</span>`};
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const L=k=>(R&&R[k])||[];
+const DONE=['接受','發表'];
+const act=p=>!DONE.includes(p.st)&&p.st!=='暫停';
+const mine=x=>{const m=AUTH.me&&AUTH.me()||{},n=(m.name||'').trim();return String(x.by||'').toLowerCase()===String(m.email||'').toLowerCase()||(n&&((x.who||'').includes(n)||(x.vs||'').includes(n)))};
+
+function head(){
+ $('#tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+'<span class="sep"></span><a href="hub.html">科務入口</a>';
+ const canEdit=R&&['papers','data','ideas','home'].includes(tab);
+ $('#tools').innerHTML=(window.AUTH?AUTH.badge('hub.html#me'):'')+(canEdit?`<button class="hbtn ${edit?'on':''}" data-act="edit" title="打開才能新增、修改、刪除">✏️ 編輯</button>`:'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>')}
+
+function gate(){
+ if(!AUTH.known())return '<p class="muted">載入中…</p>';
+ if(!AUTH.on())return '<div class="card">登入功能尚未啟用（Code.gs 的 GOOGLE_CLIENT_ID）。</div>';
+ if(!AUTH.signedIn())return `<div class="card center"><div class="big">📑</div><h2>論文進度、資料集目錄要先登入</h2><p class="muted">只開放科內帳號。IRB 申請、論文寫作和小工具不用登入就能看。</p><button class="btn" data-alogin>🔑 用 Google 帳號登入</button><div class="row" style="justify-content:center"><a class="btn ghost small" href="#irb">📝 IRB 申請</a><a class="btn ghost small" href="#write">✍️ 寫作</a><a class="btn ghost small" href="#tools">🧮 工具</a></div></div>`;
+ if(err==='rs-denied')return AUTH.lockCard('研究論文的進度和資料集目錄只開放科內帳號');
+ if(err)return `<div class="card"><p class="warn">讀不到資料：${esc(err)}</p><button class="btn ghost" data-act="reload">重新載入</button></div>`;
+ if(!R)return '<p class="muted">載入中…</p>';
+ return ''}
+
+/* ===== 表單 ===== */
+function formCard(){const k=form.kind,x=form.x,F=FORMS[k];
+ const inp=([f,lab,ty,o,ph])=>{const v=x[f]??'';
+  if(ty==='sel')return `<label>${lab}<select data-f="${f}"><option value=""></option>${o.map(s=>`<option ${v===s?'selected':''}>${esc(s)}</option>`).join('')}</select></label>`;
+  if(ty==='ds')return `<label>${lab}<select data-f="${f}"><option value="">（沒有登錄的資料集）</option>${L('data').map(d=>`<option value="${esc(d.id)}" ${v===d.id?'selected':''}>${esc(d.title)}</option>`).join('')}</select></label>`;
+  if(ty==='date')return `<label>${lab}<input type="date" data-f="${f}" value="${esc(v)}"></label>`;
+  if(ty==='area')return `<label class="w">${lab}<textarea data-f="${f}" maxlength="${o}" placeholder="${esc(ph||'')}">${esc(v)}</textarea></label>`;
+  return `<label class="${f==='title'||f==='loc'||f==='cite'?'w':''}">${lab}<input data-f="${f}" maxlength="${o}" value="${esc(v)}" placeholder="${esc(ph||'')}"></label>`};
+ return `<div class="card" id="form"><h2>${x.id?'修改':'新增'}${KNAME[k]}</h2>
+  ${k==='data'?'<div class="notice wn">🔒 這裡只登錄「目錄」，不要上傳或貼上 Excel 內容、病歷號、姓名。檔案留在原本有權限控管的地方，要用的人找負責人申請。</div>':''}
+  <div class="form">${F.map(inp).join('')}</div>
+  ${fMsg?`<p class="warn">${esc(fMsg)}</p>`:''}
+  <div class="row"><button class="btn" data-act="fsave" ${busy?'disabled':''}>${busy?'儲存中…':'儲存'}</button><button class="btn ghost" data-act="fcancel">取消</button>${x.id?`<span style="flex:1"></span><button class="btn danger small" data-act="fdel">刪除</button>`:''}</div></div>`}
+function readForm(){const x=Object.assign({},form.x);document.querySelectorAll('#form [data-f]').forEach(e=>{x[e.dataset.f]=e.value.trim()});return x}
+async function save(kind,items){busy=true;render();
+ try{const v=await api('rs.save',{kind,items});R[kind]=v.list;if(v.stale&&v.stale.length)toast('有人剛改過這一筆，已顯示最新的內容，請再改一次');else toast('已儲存');form=null;fMsg=''}
+ catch(e){fMsg=e.message;toast('沒有存成功：'+e.message)}finally{busy=false;render()}}
+const addBtn=(k,lab)=>edit?`<button class="btn small" data-new="${k}">＋ ${lab||'新增'+KNAME[k]}</button>`:'';
+const editBtn=(k,x)=>edit?` <button class="btn ghost small" data-ed="${k}" data-id="${esc(x.id)}">修改</button>`:'';
+const editHint=()=>edit?'':'<span class="muted">要新增或修改，按右上角「✏️ 編輯」。</span>';
+
+/* ===== 首頁 ===== */
+function home(){const P=L('papers'),A=P.filter(act),D=L('data'),I=L('ideas').filter(x=>x.st!=='已成案'&&x.st!=='暫緩');
+ const up=[].concat(L('dl').filter(x=>x.date).map(x=>({d:x.date,t:'📅 '+x.title,s:x.kind||''})),A.filter(x=>x.due).map(x=>({d:x.due,t:'📋 '+x.title,s:(x.who||'')+'・'+(x.st||'')}))).filter(x=>{const n=days(x.d);return n>=-7&&n<=60}).sort((a,b)=>a.d<b.d?-1:1);
+ const exp=[].concat(P.filter(act),D).filter(x=>x.irbExp&&days(x.irbExp)<=90).sort((a,b)=>a.irbExp<b.irbExp?-1:1);
+ const won=P.filter(x=>DONE.includes(x.st)).sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,5);
+ return `<div class="stats"><a class="stat" href="#papers"><b>${A.length}</b><span>進行中的論文</span></a><a class="stat" href="#data"><b>${D.length}</b><span>資料集</span></a><a class="stat" href="#ideas"><b>${I.length}</b><span>研究構想</span></a><a class="stat" href="#wins"><b>${P.filter(x=>DONE.includes(x.st)).length}</b><span>已接受／發表</span></a></div>
+ <div class="card"><h2>⏰ 接下來 60 天</h2>${up.length?up.map(x=>`<div class="item"><div class="t">${esc(x.t)} ${dTag(x.d)}</div><div class="m"><span>${esc(x.d)}</span><span>${esc(x.s)}</span></div></div>`).join(''):'<p class="muted">沒有快到的期限。在「論文進度」填下一個期限，或在「構想・截止」加上學會摘要截止日。</p>'}</div>
+ ${exp.length?`<div class="card"><h2>⚠️ IRB 快到期（90 天內）</h2>${exp.map(x=>`<div class="item"><div class="t">${esc(x.title)} ${dTag(x.irbExp,30)}</div><div class="m"><span>IRB ${esc(x.irb||'（沒填編號）')}</span><span>到期 ${esc(x.irbExp)}</span><span>${esc(x.who||'')}</span></div></div>`).join('')}<p class="muted">還要收案或分析，記得在到期前送持續審查；結案也要送結案報告。</p></div>`:''}
+ <div class="card"><h2>🧭 研究流程</h2><ol class="steps">
+  <li><b>想題目、找資料</b>：先看<a href="#data">資料集目錄</a>有沒有人收過；把構想貼到<a href="#ideas">構想板</a>找人合作。</li>
+  <li><b>申請 IRB</b>：看 <a href="#irb">IRB 申請</a>的文件清單，用 IRB 草稿產生器起草計畫書和摘要。</li>
+  <li><b>收案、分析</b>：去識別後再分析；樣本數可以先用<a href="#tools">工具</a>粗估。</li>
+  <li><b>寫作、投稿</b>：照<a href="#write">寫作</a>的報告指引寫，論文進度更新到「投稿」。</li>
+  <li><b>接受、發表</b>：更新成「接受」或「發表」，會出現在<a href="#wins">成果</a>。</li></ol></div>
+ ${won.length?`<div class="card"><h2>🏆 最近的成果</h2>${won.map(x=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span>${esc(x.who||'')}</span><span>${esc(x.journal||'')}</span><span class="tag ok">${esc(x.st)}</span></div></div>`).join('')}</div>`:''}
+ ${R.admin?cfgCard():''}`}
+function cfgCard(){const c=R.cfg||{};
+ return `<details class="card" ${cfgOpen?'open':''} id="cfgbox"><summary><b>⚙️ 管理員設定</b></summary>
+  <div class="form" style="margin-top:10px"><label class="w">IRB 範本資料夾（登入的人才看得到）<input id="c-tpl" value="${esc(c.tpl||'')}" placeholder="https://drive.google.com/…（空白範本，不要放自己計畫的檔案）"></label>
+  <label class="w">IRB 網站連結（空白就用奇美 IRB 首頁）<input id="c-irbSite" value="${esc(c.irbSite||'')}" placeholder="https://"></label>
+  <label class="w">給大家的一句話（首頁上方）<input id="c-note" value="${esc(c.note||'')}" maxlength="300"></label></div>
+  <div class="row"><button class="btn small" data-act="cfgsave">儲存設定</button></div></details>`}
+
+/* ===== 論文進度 ===== */
+function stageBar(st){const S=STAGES.slice(0,11),i=S.indexOf(st);return `<div class="prog" title="${esc(st||'')}">${S.map((s,k)=>`<i class="${i>=k?'on':''}"></i>`).join('')}</div>`}
+function paperItem(x){const ds=x.data&&L('data').find(d=>d.id===x.data);
+ return `<div class="item"><div class="t">${esc(x.title)}${editBtn('papers',x)}</div>
+  <div class="m"><span class="tag ${DONE.includes(x.st)?'ok':''}">${esc(x.st||'未填階段')}</span>${x.type?`<span>${esc(x.type)}</span>`:''}${x.who?`<span>👤 ${esc(x.who)}</span>`:''}${x.vs?`<span>指導 ${esc(x.vs)}</span>`:''}${x.journal?`<span>🎯 ${esc(x.journal)}</span>`:''}</div>
+  ${x.st!=='暫停'?stageBar(x.st):''}
+  <div class="m">${x.due?`<span>下一個期限 ${esc(x.due)} ${act(x)?dTag(x.due):''}</span>`:''}${x.irb?`<span>IRB ${esc(x.irb)}</span>`:''}${x.irbExp?`<span>IRB 到期 ${esc(x.irbExp)} ${act(x)?dTag(x.irbExp,60):''}</span>`:''}${ds?`<span>🗂 ${esc(ds.title)}</span>`:''}${x.cite?`<span>📄 ${esc(x.cite)}</span>`:''}</div>
+  ${x.note?`<div class="x">${esc(x.note)}</div>`:''}</div>`}
+function papers(){let P=L('papers').slice();
+ const F={act:['進行中',act],mine:['我的',mine],done:['已接受／發表',x=>DONE.includes(x.st)],hold:['暫停',x=>x.st==='暫停'],all:['全部',()=>true]};
+ const du=x=>x.due||'9';P=P.filter(F[pf]?F[pf][1]:act).sort((a,b)=>du(a)<du(b)?-1:du(a)>du(b)?1:STAGES.indexOf(b.st)-STAGES.indexOf(a.st));
+ return `${form&&form.kind==='papers'?formCard():''}<div class="card"><div class="filters">${Object.keys(F).map(k=>`<button class="chip ${pf===k?'on':''}" data-pf="${k}">${F[k][0]}</button>`).join('')}<span style="flex:1"></span>${addBtn('papers')}</div>
+ ${P.length?P.map(paperItem).join(''):'<p class="muted">這裡還沒有論文。'+(edit?'按「＋ 新增論文」登錄你正在做的題目。':'')+'</p>'}
+ <div class="row">${editHint()}</div></div>
+ <p class="muted">只登錄題目、階段、期限和 IRB 編號，方便大家知道誰在做什麼、不要撞題。不要寫病人資料。</p>`}
+
+/* ===== 資料集 ===== */
+function dataItem(x){const used=L('papers').filter(p=>p.data===x.id);
+ return `<div class="item"><div class="t">🗂 ${esc(x.title)}${editBtn('data',x)}</div>
+  <div class="m">${x.period?`<span>📅 ${esc(x.period)}</span>`:''}${x.n?`<span>👥 ${esc(x.n)} 人</span>`:''}${x.who?`<span>👤 ${esc(x.who)}</span>`:''}${x.deid?`<span class="tag ${x.deid==='已去識別'?'ok':x.deid==='含識別資料'?'bad':'wn'}">${esc(x.deid)}</span>`:''}${x.irb?`<span>IRB ${esc(x.irb)}</span>`:''}${x.irbExp?`<span>到期 ${esc(x.irbExp)} ${dTag(x.irbExp,60)}</span>`:''}</div>
+  ${x.purpose?`<div class="x">${esc(x.purpose)}</div>`:''}
+  ${x.vars?`<details class="sec"><summary>變項（${x.vars.split(/[、,，\n]/).filter(s=>s.trim()).length} 個）</summary><div class="x">${esc(x.vars)}</div></details>`:''}
+  ${x.loc?`<div class="m"><span>📁 ${esc(x.loc)}</span></div>`:''}
+  ${used.length?`<div class="m"><span>用到的論文：${used.map(p=>esc(p.title)).join('、')}</span></div>`:''}
+  ${x.note?`<div class="x">${esc(x.note)}</div>`:''}</div>`}
+function data(){const q=dq.toLowerCase(),D=L('data').filter(x=>!q||[x.title,x.purpose,x.vars,x.who,x.period].join(' ').toLowerCase().includes(q)).sort((a,b)=>(b.ts||0)-(a.ts||0));
+ return `<div class="notice">🔒 <b>只登錄目錄，不上傳檔案。</b>想用別人的資料：先找負責人；確認你的研究在那份資料的 IRB 範圍內（不在範圍內要另外申請或變更），用去識別後的版本。原始 Excel 留在原本有權限控管的地方，不要放到公開雲端或 GitHub。</div>
+ ${form&&form.kind==='data'?formCard():''}
+ <div class="card"><div class="filters"><input id="dq" placeholder="🔍 搜尋題目、變項、負責人（例如 PSA、TURBT）" value="${esc(dq)}" style="flex:1;min-width:200px"><span></span>${addBtn('data','登錄我的資料集')}</div>
+ ${D.length?D.map(dataItem).join(''):`<p class="muted">${dq?'找不到符合的資料集。':'還沒有人登錄資料集。'+(edit?'按「＋ 登錄我的資料集」，填你收過的院內資料（只寫目錄）。':'')}</p>`}
+ <div class="row">${editHint()}</div></div>`}
+
+/* ===== 構想・截止 ===== */
+function ideas(){const I=L('ideas').slice().sort((a,b)=>IDEA_ST.indexOf(a.st)-IDEA_ST.indexOf(b.st)||(b.ts||0)-(a.ts||0));
+ const D=L('dl').slice().sort((a,b)=>(a.date||'9')<(b.date||'9')?-1:1),fut=D.filter(x=>!x.date||days(x.date)>=-3),past=D.filter(x=>x.date&&days(x.date)<-3);
+ const dli=x=>`<div class="item"><div class="t">${x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>`:esc(x.title)} ${x.date?dTag(x.date,21):''}${editBtn('dl',x)}</div><div class="m">${x.date?`<span>📅 ${esc(x.date)}</span>`:''}${x.kind?`<span>${esc(x.kind)}</span>`:''}</div>${x.note?`<div class="x">${esc(x.note)}</div>`:''}</div>`;
+ return `${form&&(form.kind==='ideas'||form.kind==='dl')?formCard():''}
+ <div class="card"><div class="filters"><h2 style="margin:0;flex:1">💡 研究構想・找合作</h2>${addBtn('ideas')}</div>
+ ${I.length?I.map(x=>`<div class="item"><div class="t">${esc(x.title)}${editBtn('ideas',x)}</div><div class="m"><span class="tag ${x.st==='找人中'?'wn':x.st==='已成案'?'ok':''}">${esc(x.st||'構想')}</span>${x.who?`<span>💬 ${esc(x.who)}</span>`:''}</div>${x.need?`<div class="x">🤝 ${esc(x.need)}</div>`:''}${x.note?`<div class="x">${esc(x.note)}</div>`:''}</div>`).join(''):'<p class="muted">有想做但還沒開始的題目、需要人幫忙收案或統計，都可以貼在這裡。</p>'}</div>
+ <div class="card"><div class="filters"><h2 style="margin:0;flex:1">📅 投稿與摘要截止日</h2>${addBtn('dl')}</div>
+ ${fut.length?fut.map(dli).join(''):'<p class="muted">還沒有截止日。例如 TUA 年會、AUA、EAU 摘要投稿，期刊特刊徵稿，研究獎項。</p>'}
+ ${past.length?`<details class="sec"><summary>已過的截止日（${past.length}）</summary>${past.reverse().map(dli).join('')}</details>`:''}
+ <p class="muted">截止日請以學會或期刊網站公告為準。</p><div class="row">${editHint()}</div></div>`}
+
+/* ===== 成果 ===== */
+function wins(){const P=L('papers').filter(x=>DONE.includes(x.st));const by={};
+ P.forEach(x=>{const y=(String(x.cite||'').match(/\b(20\d\d)\b/)||[])[1]||String(new Date(x.ts||Date.now()).getFullYear());(by[y]=by[y]||[]).push(x)});
+ const ys=Object.keys(by).sort().reverse();
+ return `<div class="card"><h2>🏆 科內發表成果</h2>${ys.length?ys.map(y=>`<h3>${y}（${by[y].length}）</h3>${by[y].map(x=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span class="tag ok">${esc(x.st)}</span>${x.type?`<span>${esc(x.type)}</span>`:''}${x.who?`<span>${esc(x.who)}</span>`:''}${x.journal?`<span>${esc(x.journal)}</span>`:''}</div>${x.cite?`<div class="x">📄 ${esc(x.cite)}</div>`:''}</div>`).join('')}`).join(''):'<p class="muted">論文進度改成「接受」或「發表」就會出現在這裡；在「發表資訊」填期刊、年份、DOI，會依年份分組。</p>'}</div>`}
+
+/* ===== IRB 申請 ===== */
+const IRB_DOCS=[
+ ['送審文件清單','勾選要送的文件，版本日期要和上傳的檔案一致','✍️'],
+ ['新案申請書','在 PTMS 線上填寫','🖥️'],
+ ['簡易審查範圍核對表','回溯病歷研究（含病例報告）通常符合簡易審查；逐條勾選風險問題','🤖'],
+ ['計畫書（含參考文獻）','背景與目的、研究方法與步驟、預期效益；頁尾寫版本和日期','🤖'],
+ ['中文計畫摘要（表四）','研究設計、對象、收案期間、納入排除、變項、統計、資料保護','🤖'],
+ ['英文計畫摘要','對應中文摘要','🤖'],
+ ['病歷資料收集說明書','資料來源、數量、存放與運算地點、去識別方式、收集的項目、安全措施','🤖'],
+ ['計畫主持人聲明書','主持人親筆簽名','✍️'],
+ ['顯著財務利益申報','主持人、協同主持人在 PTMS 申報；研究人員簽署','🖥️'],
+ ['研究人力配置表','列出主持人、協同主持人、研究人員和分工','🤖'],
+ ['研究團隊成員保密同意書','每位成員親筆簽名','✍️'],
+ ['最新履歷、訓練紀錄','訓練時數見下方','📎'],
+ ['新案自我評估表','送出前自己檢查一次','✍️'],
+ ['繳費證明','依 IRB 公告的審查費','📎']];
+function irb(){const c=(R&&R.cfg)||{},site=c.irbSite||IRB_SITE;
+ return `<div class="card"><h2>📝 奇美 IRB 申請：先看這張</h2>
+ <ol class="steps">
+  <li><b>確認審查類別</b>：<b>免審</b>（例如公開資料、完全無法識別個人的資料）、<b>簡易審查</b>（回溯病歷、病例報告、病例系列多半在這裡）、<b>一般審查</b>（介入性、有風險或收集新檢體的研究）。拿不準就照簡易審查範圍核對表逐條勾。</li>
+  <li><b>確認訓練時數</b>：主持人和協同主持人近 3 年要有 9 小時，其中「研究相關利益衝突管理」「受試者隱私保護」各 1 小時，至少 3 小時是實體課程；研究助理 6 小時。</li>
+  <li><b>準備文件</b>：見下方清單。🤖 的可以用 <a href="#gen">IRB 草稿產生器</a>先起草，✍️ 的要本人簽，🖥️ 的在 PTMS 線上填。</li>
+  <li><b>在 PTMS 送出、繳費</b>：上傳的每個檔案版本日期要和送審文件清單一致。</li>
+  <li><b>回覆審查意見</b>：逐條回覆，修改處標示清楚，版本日期往後改。</li>
+  <li><b>通過之後</b>：記下 IRB 編號和到期日，填到<a href="#papers">論文進度</a>；到期前送持續審查，做完送結案報告。</li></ol>
+ <div class="row"><a class="btn" href="${esc(site)}" target="_blank" rel="noopener">🏥 奇美 IRB 網站（表格下載、PTMS）</a>${c.tpl?`<a class="btn ghost" href="${esc(c.tpl)}" target="_blank" rel="noopener">📂 科內 IRB 範本資料夾</a>`:''}</div>
+ <p class="muted">表格請到 IRB 網站「表格下載」拿最新版；規定以 IRB 網站公告為準。</p></div>
+ <div class="card"><h2>📋 新案（學術研究）送審文件</h2><table class="doclist"><tr><th></th><th>文件</th><th>重點</th></tr>${IRB_DOCS.map(([n,d,k])=>`<tr><td>${k}</td><td><b>${esc(n)}</b></td><td>${esc(d)}</td></tr>`).join('')}</table>
+ <p class="muted">🤖 AI 可以起草・✍️ 本人簽名或自己確認・🖥️ PTMS 線上填寫・📎 附上現成文件</p></div>
+ <div class="card"><h2>🔎 送審前自己檢查</h2><ul>
+  <li>計畫書、中英文摘要、病歷資料收集說明書裡的<b>題目、收案期間、人數、變項</b>前後一致。</li>
+  <li>每份文件頁尾都有<b>版本和日期</b>，而且和送審文件清單一致。</li>
+  <li>病歷資料收集說明書寫清楚：資料存在哪台電腦、是否連外網、會不會攜出院外、保存多久、怎麼銷毀。</li>
+  <li>主持人如果不是這些病人的照護者，要說明為什麼能接觸病歷。</li>
+  <li>收集的變項只列研究需要的；不需要的識別資料（姓名、病歷號、生日）不要收，或用研究編號取代、對照表分開存。</li>
+  <li>申請免除知情同意時，說明為什麼研究風險低、不免除就無法進行。</li></ul></div>
+ ${genCard()}`}
+
+/* ===== IRB 草稿產生器（只產生提示詞，不連 AI） ===== */
+const GEN_F=[['zh','研究題目（中文）'],['en','研究題目（英文）'],['design','研究設計','sel',['回溯性病歷研究','病例報告','病例系列','前瞻性觀察研究','其他']],['pi','計畫主持人（職稱即可）'],['care','主持人是不是這些病人的照護者','sel',['是','不是','部分是']],
+ ['period','收案（回溯）期間','',0,'例如 2015/01/01–2024/12/31'],['n','預計人數與資料來源','',0,'例如 約 300 人，奇美醫學中心泌尿科病歷'],['inc','納入條件','a'],['exc','排除條件','a'],['vars','要收集的變項','a',0,'例如 年齡、性別、BMI、腫瘤大小、病理分期、術後併發症、復發日期'],
+ ['aim','研究目的、主要與次要結果','a'],['stat','統計方法','a',0,'不確定可以寫「請建議」'],['store','資料存放與去識別方式','a',0,'例如 存在科內不連外網的電腦，以研究編號取代病歷號，對照表另存並加密'],['bg','背景、重要性（可以只寫幾個重點）','a'],['ref','參考文獻（自己貼，AI 不會幫你找）','a'],['target','預期效益或目標期刊','']];
+const GEN_DOCS={
+ protocol:['計畫書','計畫書，分三大段：\n一、研究背景、目的、重要性、國內外研究概況與重要文獻（文獻只能用我提供的，沒提供的寫【待補文獻】）。\n二、研究方法及進行步驟：（一）研究方法與設計（二）研究對象及場所（含納入、排除條件、預計人數）（三）收案流程（四）資料收集項目（五）統計分析方法（六）資料保護與保存、銷毀方式。\n三、預期完成之效益：（一）工作項目與時程（二）對臨床或學術的貢獻。\n頁尾加「版本：V1.0，日期：【待補】」。'],
+ abs_zh:['中文計畫摘要（表四）','中文計畫摘要（奇美 IRB 表四格式），依序寫：研究背景、研究目的、研究設計、資料來源與研究對象、收案期間、納入條件、排除條件、資料或檢體處理、保存方式、研究方法（收集的變項）、副作用處理（回溯研究寫「本研究為回溯性病歷回顧，不涉及介入，無副作用」）、統計分析、資料保護與安全監測。每段 2–5 句，總長約 800–1200 字。頁尾加版本和日期。'],
+ abs_en:['英文計畫摘要','an English protocol abstract with headings: Background, Objectives, Study Design, Data Source and Participants, Study Period, Inclusion Criteria, Exclusion Criteria, Variables, Outcomes, Statistical Analysis, Data Protection. About 300–400 words. Write this document in English.'],
+ chart:['病歷資料收集說明書','病歷資料收集說明書的填寫內容，逐項回答：研究類型與回溯期間；是否有院外合作；病歷涵蓋科別；資料來源與數量；資料是否攜出院外；資料保存地點、運算地點、設備擁有者、設備是否連外網；是否使用 IT 或雲端服務；保存期限與銷毀方式；取得的資料類型（去識別、編碼或含識別）；收集的資料項目；資料安全措施；以及三個問題：是否為例行醫療所產生的資料、主持人是否為照護者（不是要說明理由）、是否涉及敏感隱私資料。我沒給的寫【待補】。最後提醒我對照 HIPAA 18 項識別資料，確認沒有收不需要的識別欄位。'],
+ expedite:['簡易審查範圍核對表建議','簡易審查範圍核對表的建議勾選：說明本研究符合哪一條簡易審查範圍、理由是什麼，並逐題回答風險相關的是非題（不確定的標【請主持人確認】）。最後列出可能讓審查委員改成一般審查的疑點。'],
+ waiver:['免除知情同意理由','申請免除受試者同意的理由說明：研究風險不超過最小風險、免除不影響受試者權益、不免除就無法進行（例如人數多、病人已失聯或死亡），以及隱私保護措施。300–500 字。']};
+let G=LS.get('gen')||{},gDoc=LS.get('gdoc')||'protocol';
+function genRules(){return `規則：
+1. 只用我下面提供的研究資訊，不要編造數據、人數、文獻或結果；缺的地方寫【待補：說明缺什麼】。
+2. 參考文獻只能用我貼的，不要自己產生或補文獻（AI 編的文獻常常不存在）。
+3. 文件裡不要出現任何病人的姓名、病歷號、身分證字號、生日、電話或地址。
+4. 簽名、聲明、財務利益申報和 PTMS 線上填寫由計畫主持人本人完成，你只起草文字。
+5. 用繁體中文、正式的學術用語（英文文件除外）；格式依奇美醫院人體研究倫理審查委員會（IRB）的範本。
+6. 寫完後列出「請主持人確認」的地方。`}
+function genInfo(){return GEN_F.map(([k,lab])=>G[k]?`- ${lab}：${G[k]}`:'').filter(Boolean).join('\n')||'（還沒填）'}
+function genPrompt(){const d=GEN_DOCS[gDoc];return `你是協助臨床醫師撰寫奇美醫院 IRB 送審文件的助理。請幫我起草「${d[0]}」。\n\n${genRules()}\n\n要寫的文件：${d[1]}\n\n研究資訊：\n${genInfo()}`}
+function genSkill(){return `---
+name: chimei-irb-draft
+description: 起草奇美醫院人體研究倫理審查（IRB）新案送審文件：計畫書、中英文計畫摘要（表四）、病歷資料收集說明書、簡易審查範圍核對表建議、免除知情同意理由。使用者要準備奇美 IRB 送審文件時使用。
+---
+
+# 奇美 IRB 送審文件起草
+
+先問使用者還缺哪些研究資訊（題目、研究設計、收案期間、人數與資料來源、納入排除、變項、目的與結果、統計、資料存放與去識別、背景重點、參考文獻），一次問完，不要一題一題問。
+
+${genRules()}
+
+## 可以起草的文件
+
+${Object.values(GEN_DOCS).map(([n,s])=>`### ${n}\n${s}`).join('\n\n')}
+
+## 不要做的事
+- 不要幫使用者送出 IRB、在 PTMS 填寫或簽名。
+- 不要要求或接收含病人識別資料的 Excel；只需要欄位名稱。
+- 訓練時數規定：主持人和協同主持人近 3 年 9 小時（含利益衝突管理、受試者隱私保護各 1 小時，至少 3 小時實體），研究助理 6 小時；請使用者以 IRB 網站最新公告為準。
+`}
+function genCard(){const fld=([k,lab,ty,o,ph])=>{const v=G[k]||'';
+  if(ty==='sel')return `<label>${lab}<select data-g="${k}"><option value=""></option>${o.map(s=>`<option ${v===s?'selected':''}>${s}</option>`).join('')}</select></label>`;
+  if(ty==='a')return `<label class="w">${lab}<textarea data-g="${k}" placeholder="${esc(ph||'')}">${esc(v)}</textarea></label>`;
+  return `<label class="${k==='zh'||k==='en'||k==='n'?'w':''}">${lab}<input data-g="${k}" value="${esc(v)}" placeholder="${esc(ph||'')}"></label>`};
+ const bad=GEN_F.map(([k])=>phi(G[k])).find(Boolean);
+ return `<div class="card" id="gen"><h2>🤖 IRB 草稿產生器</h2>
+ <div class="notice wn">填研究資訊 → 選文件 → 複製提示詞，貼到你自己用的 AI（例如 Claude、ChatGPT）。這一頁不會把資料送到任何 AI，資料只存在這台裝置。<b>不要填任何病人的資料</b>，AI 寫的草稿一定要自己逐句檢查，簽名和送出由主持人本人完成。</div>
+ <div class="form">${GEN_F.map(fld).join('')}</div>
+ <h3>要起草哪一份</h3><div class="filters">${Object.keys(GEN_DOCS).map(k=>`<button class="chip ${gDoc===k?'on':''}" data-gdoc="${k}">${GEN_DOCS[k][0]}</button>`).join('')}</div>
+ ${bad?`<p class="warn">⚠️ 研究資訊裡有${bad}，請拿掉再複製。</p>`:''}
+ <pre class="out" id="gout">${esc(genPrompt())}</pre>
+ <div class="row"><button class="btn" data-act="gcopy" ${bad?'disabled':''}>📋 複製提示詞</button><button class="btn ghost" data-act="gskill">⬇️ 下載 AI skill（SKILL.md）</button><button class="btn ghost small" data-act="gclear">清空</button></div>
+ <p class="muted">SKILL.md 可以上傳到 Claude 的「技能」（Skills），之後說「幫我寫奇美 IRB 計畫書」就會照這個格式起草。</p></div>`}
+
+/* ===== 寫作 ===== */
+const GUIDES=[['隨機分派試驗','CONSORT'],['觀察性研究（世代、病例對照、橫斷面）','STROBE'],['病例報告','CARE'],['手術病例系列','PROCESS'],['手術病例報告','SCARE'],['品質改善','SQUIRE 2.0'],['系統性回顧、統合分析','PRISMA 2020'],['診斷準確性','STARD'],['預測模型（含 AI）','TRIPOD+AI'],['醫療影像 AI','CLAIM'],['成本效益分析','CHEERS'],['質性研究','SRQR／COREQ'],['試驗計畫書','SPIRIT']];
+function write(){return `<div class="card"><h2>✍️ 寫一篇論文的順序</h2><ol class="steps">
+  <li><b>先選報告指引</b>：依研究設計選下面的指引，下載它的 checklist，邊寫邊對。很多期刊投稿時要附。</li>
+  <li><b>先做圖表</b>：Table 1（病人特徵）、主要結果的表或圖先定，文字繞著圖表寫。</li>
+  <li><b>Methods → Results → Discussion → Introduction → Abstract → Title</b>：Methods 最好寫，Abstract 最後寫才不會前後不一。</li>
+  <li><b>Discussion 四段</b>：主要發現、和文獻比較、限制、結論與臨床意義。</li>
+  <li><b>投稿前</b>：選期刊、照投稿須知排版、作者貢獻（CRediT）、利益衝突、IRB 編號、AI 使用聲明、cover letter。</li>
+  <li><b>回覆審稿</b>：逐條回覆、感謝、說明改了哪裡（頁碼行號），不同意要有根據。</li></ol></div>
+ <div class="card"><h2>📏 報告指引怎麼選</h2><table class="doclist"><tr><th>研究設計</th><th>指引</th></tr>${GUIDES.map(([a,b])=>`<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</table>
+ <div class="row"><a class="btn ghost small" href="https://www.equator-network.org/" target="_blank" rel="noopener">EQUATOR Network（所有指引和 checklist）</a></div></div>
+ <div class="card"><h2>🧰 常用網站</h2><ul>
+  <li><a href="https://pubmed.ncbi.nlm.nih.gov/" target="_blank" rel="noopener">PubMed</a>、<a href="https://scholar.google.com/" target="_blank" rel="noopener">Google Scholar</a>：找文獻。</li>
+  <li><a href="https://jane.biosemantics.org/" target="_blank" rel="noopener">JANE</a>：貼摘要找適合的期刊。</li>
+  <li><a href="https://thinkchecksubmit.org/" target="_blank" rel="noopener">Think. Check. Submit.</a>：確認期刊不是掠奪性期刊。</li>
+  <li><a href="https://www.icmje.org/" target="_blank" rel="noopener">ICMJE</a>：作者資格、利益衝突表格。</li>
+  <li><a href="https://credit.niso.org/" target="_blank" rel="noopener">CRediT</a>：作者貢獻的標準寫法。</li></ul></div>
+ <div class="card"><h2>🤖 用 AI 寫論文要注意</h2><ul>
+  <li>不要把含病人資料的檔案貼給 AI；分析用去識別資料。</li>
+  <li>AI 給的文獻一定要自己查 PubMed 確認存在、內容相符。</li>
+  <li>多數期刊要求在 Methods 或致謝寫出用了哪個 AI、用在哪裡；AI 不能列為作者。</li>
+  <li>投稿前查每本期刊自己的 AI 政策。</li></ul></div>
+ <div class="card"><h2>🎓 升等、專科加分</h2><p class="muted">發表的論文、研討會報告怎麼算分，看<a href="study.html">讀書網站</a>的加分試算。</p></div>`}
+
+/* ===== 工具 ===== */
+// 標準常態分布的反函數（Acklam 近似）
+function qnorm(p){const a=[-39.69683028665376,220.9460984245205,-275.9285104469687,138.357751867269,-30.66479806614716,2.506628277459239],b=[-54.47609879822406,161.5858368580409,-155.6989798598866,66.80131188771972,-13.28068155288572],c=[-.007784894002430293,-.3223964580411365,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783],d=[.007784695709041462,.3224671290700398,2.445134137142996,3.754408661907416];
+ const pl=.02425;let q,r;if(p<pl){q=Math.sqrt(-2*Math.log(p));return(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}
+ if(p>1-pl){q=Math.sqrt(-2*Math.log(1-p));return-(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}
+ q=p-.5;r=q*q;return(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1)}
+let T=LS.get('calc')||{mode:'p2',alpha:0.05,power:0.8,p1:0.3,p2:0.15,sd:10,diff:5,p:0.5,d:0.05,events:'',vars:5};
+function calc(){const za=qnorm(1-(+T.alpha||.05)/2),zb=qnorm(+T.power||.8);let n=NaN,txt='';
+ if(T.mode==='p2'){const p1=+T.p1,p2=+T.p2,pb=(p1+p2)/2;n=Math.pow(za*Math.sqrt(2*pb*(1-pb))+zb*Math.sqrt(p1*(1-p1)+p2*(1-p2)),2)/Math.pow(p1-p2,2);txt=`每組 <b>${Math.ceil(n)}</b> 人，共 ${Math.ceil(n)*2} 人`}
+ else if(T.mode==='m2'){n=2*Math.pow(za+zb,2)*Math.pow(+T.sd,2)/Math.pow(+T.diff,2);txt=`每組 <b>${Math.ceil(n)}</b> 人，共 ${Math.ceil(n)*2} 人`}
+ else if(T.mode==='p1'){n=za*za*(+T.p)*(1-T.p)/Math.pow(+T.d,2);txt=`需要 <b>${Math.ceil(n)}</b> 人`}
+ else if(T.mode==='epv'){const v=+T.vars;txt=`${v} 個變項至少要 <b>${v*10}</b> 個事件（每個變項 10 個事件）`+(T.events?`；你有 ${esc(T.events)} 個事件，最多放 <b>${Math.floor(T.events/10)}</b> 個變項`:'')}
+ return isFinite(n)||T.mode==='epv'?txt:'請填正確的數字'}
+function tools(){const inp=(k,lab,step)=>`<label>${lab}<input type="number" data-c="${k}" value="${esc(T[k])}" step="${step||'any'}"></label>`;
+ const M={p2:'兩組比例',m2:'兩組平均值',p1:'估計一個比例',epv:'迴歸變項數（EPV）'};
+ return `<div class="card"><h2>🧮 樣本數粗估</h2><div class="filters">${Object.keys(M).map(k=>`<button class="chip ${T.mode===k?'on':''}" data-cm="${k}">${M[k]}</button>`).join('')}</div>
+ <div class="calc">${T.mode==='epv'?inp('vars','想放進模型的變項數',1)+inp('events','你資料裡的事件數（可空白）',1)
+  :(T.mode!=='p1'?inp('alpha','α（雙尾）')+inp('power','檢定力（power）'):inp('alpha','α（雙尾）'))+(T.mode==='p2'?inp('p1','A 組比例（0–1）')+inp('p2','B 組比例（0–1）'):T.mode==='m2'?inp('sd','標準差')+inp('diff','想偵測的差異'):T.mode==='p1'?inp('p','預估比例（0–1）')+inp('d','容許誤差（例如 0.05）'):'')}</div>
+ <div class="res" id="cres">${calc()}</div>
+ <p class="muted">${T.mode==='p2'?'兩組比較比例（卡方檢定），兩組人數相同。':T.mode==='m2'?'兩組比較平均值（t 檢定），兩組人數相同。':T.mode==='p1'?'例如估計併發症發生率，95% 信賴區間寬度 ±容許誤差。':'邏輯斯迴歸或 Cox 迴歸常用的經驗法則：每個變項至少 10 個事件（事件數取兩種結果中比較少的那一種）。'}這只是粗估，正式的研究設計請找統計師確認，也要考慮失聯和資料缺漏。</p></div>
+ <div class="card"><h2>📏 該用哪個報告指引</h2><p class="muted">在<a href="#write">寫作</a>分頁有對照表：病例報告用 CARE，回溯世代研究用 STROBE，隨機試驗用 CONSORT，系統性回顧用 PRISMA。</p></div>`}
+
+/* ===== 科內 Notion 教學 ===== */
+function rt(a){return (a||[]).map(o=>{let s=esc(o.s);if(o.c)s=`<code>${s}</code>`;if(o.b)s=`<b>${s}</b>`;if(o.i)s=`<i>${s}</i>`;if(o.x)s=`<s>${s}</s>`;if(o.h)s=`<a href="${esc(o.h)}" target="_blank" rel="noopener">${s}</a>`;return s}).join('')}
+function blocks(B,lv){let h='',i=0;B=B||[];lv=lv||0;
+ while(i<B.length){const b=B[i];
+  if(b.t==='ul'||b.t==='ol'){const t=b.t;h+=`<${t}>`;while(i<B.length&&B[i].t===t){h+=`<li>${rt(B[i].r)}${B[i].k?blocks(B[i].k,lv+1):''}</li>`;i++}h+=`</${t}>`;continue}
+  const k=b.k?blocks(b.k,lv+1):'';
+  if(b.t==='p')h+=`<p>${rt(b.r)||'&nbsp;'}</p>${k}`;
+  else if(/^h[123]$/.test(b.t)){const tg='h'+(+b.t[1]+1);h+=b.tg?`<details><summary><${tg} style="display:inline">${rt(b.r)}</${tg}></summary>${k}</details>`:`<${tg}>${rt(b.r)}</${tg}>${k}`}
+  else if(b.t==='todo')h+=`<p>${b.ck?'☑️':'⬜'} ${rt(b.r)}</p>${k}`;
+  else if(b.t==='q')h+=`<blockquote>${rt(b.r)}${k}</blockquote>`;
+  else if(b.t==='co')h+=`<div class="co"><span>${esc(b.ic||'💡')}</span><div>${rt(b.r)}${k}</div></div>`;
+  else if(b.t==='code')h+=`<pre>${rt(b.r)}</pre>`;
+  else if(b.t==='tg')h+=`<details><summary>${rt(b.r)}</summary>${k}</details>`;
+  else if(b.t==='hr')h+='<hr>';
+  else if(b.t==='eq')h+=`<p><code>${esc(b.s)}</code></p>`;
+  else if(b.t==='page')h+=`<button class="pg" data-doc="${esc(b.id)}" data-title="${esc(b.s)}">📄 <span style="flex:1">${esc(b.s||'連結的頁面')}</span>›</button>`;
+  else if(b.t==='img')h+=`<figure style="margin:6px 0"><img src="${esc(b.u)}" alt="" loading="lazy">${b.r&&b.r.length?`<figcaption class="muted">${rt(b.r)}</figcaption>`:''}</figure>`;
+  else if(b.t==='bm')h+=`<p>🔗 <a href="${esc(b.u)}" target="_blank" rel="noopener">${b.r&&b.r.length?rt(b.r):esc(b.u)}</a></p>`;
+  else if(b.t==='file')h+=`<p>📎 <a href="${esc(b.u)}" target="_blank" rel="noopener">${esc(b.s)}</a></p>`;
+  else if(b.t==='table')h+=`<table>${(b.rows||[]).map((r,j)=>`<tr>${r.map(c=>j===0&&b.head?`<th>${esc(c)}</th>`:`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`;
+  i++}
+ return h}
+async function loadDoc(id,fresh){docId=id;docErr='';
+ if(DOC[id]&&!fresh){render();return}
+ docBusy=true;render();
+ try{DOC[id]=await ntApi('research_doc',{id,fresh:fresh?1:0})}catch(e){docErr=e.message}finally{docBusy=false;render()}}
+function notion(){const pub=NOTION_SITE+docId;
+ if(!AUTH.known())return '<p class="muted">載入中…</p>';
+ if(!AUTH.signedIn())return `<div class="card center"><div class="big">📒</div><h2>科內研究教學</h2><p class="muted">登入後可以直接在這裡看科內 Notion 的研究教學（內容跟 Notion 同步）。</p><div class="row" style="justify-content:center"><button class="btn" data-alogin>🔑 登入</button><a class="btn ghost" href="${NOTION_SITE+NOTION_ROOT}" target="_blank" rel="noopener">在 Notion 打開</a></div></div>`;
+ const d=DOC[docId];
+ const crumb=docPath.length?`<div class="crumb">${[{id:NOTION_ROOT,t:'研究教學'}].concat(docPath.slice(0,-1)).map(x=>`<a data-doc="${esc(x.id)}" data-back="1">${esc(x.t)}</a> › `).join('')}</div>`:'';
+ if(docBusy&&!d)return `<div class="card">${crumb}<p class="muted">從 Notion 讀取中…（第一次比較久）</p></div>`;
+ if(docErr)return `<div class="card">${crumb}<p class="warn">${esc(docErr)}</p><div class="row"><button class="btn ghost" data-act="docre">再試一次</button><a class="btn ghost" href="${pub}" target="_blank" rel="noopener">在 Notion 打開</a></div></div>`;
+ if(!d)return '<p class="muted">載入中…</p>';
+ const ed=d.edited?new Date(d.edited):null;
+ return `<div class="card nt">${crumb}<h2 style="font-size:21px">${esc(d.icon||'📒')} ${esc(d.title)}</h2>
+  <div class="muted">${ed?'Notion 最後更新 '+ed.toLocaleDateString('zh-TW')+'・':''}<a href="${pub}" target="_blank" rel="noopener">在 Notion 打開</a>${AUTH.isAdmin()?` ・ <a href="#" data-act="docfresh">🔄 重新同步</a>`:''}</div>
+  ${blocks(d.blocks)||'<p class="muted">這一頁還沒有內容。</p>'}
+  ${d.cut?'<p class="muted">內容太長，只顯示前面一部分，完整的請在 Notion 打開。</p>':''}</div>
+  <p class="muted">要修改教學內容，請直接在 Notion 編輯，這裡大約半小時內會跟上。</p>`}
+
+/* ===== 畫面 ===== */
+function render(){head();
+ if(tab==='notion'){$('#main').innerHTML=notion();return}
+ if(PUBLIC.includes(tab)){$('#main').innerHTML=tab==='irb'?irb():tab==='write'?write():tools();return}
+ const g=gate();if(g){$('#main').innerHTML=g;return}
+ const c=R.cfg||{},top=c.note?`<div class="notice">📣 ${esc(c.note)}</div>`:'';
+ $('#main').innerHTML=top+(tab==='papers'?papers():tab==='data'?data():tab==='ideas'?ideas():tab==='wins'?wins():home())}
+async function load(){err='';try{R=await api('rs.load');if(R.stages)STAGES.splice(0,STAGES.length,...R.stages);if(R.types)TYPES.splice(0,TYPES.length,...R.types)}catch(e){err=e.message}render()}
+function route(){const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)?h:h==='gen'?'irb':'home';form=null;fMsg='';render();
+ if(h==='gen')setTimeout(()=>{const e=$('#gen');e&&e.scrollIntoView()},50);
+ if(tab==='notion'&&AUTH.signedIn()&&!DOC[docId]&&!docBusy)loadDoc(docId)}
+
+document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-act],[data-new],[data-ed],[data-pf],[data-gdoc],[data-cm],[data-doc]');if(!t)return;
+ const a=t.dataset.act;
+ if(t.dataset.doc!=null){e.preventDefault();const id=t.dataset.doc;
+  if(t.dataset.back){const k=docPath.findIndex(x=>x.id===id);docPath=k>=0?docPath.slice(0,k+1):[]}else docPath.push({id,t:t.dataset.title||(DOC[id]&&DOC[id].title)||'…'});
+  if(id===NOTION_ROOT)docPath=[];
+  loadDoc(id);scrollTo(0,0);return}
+ if(t.dataset.pf){pf=t.dataset.pf;LS.set('pf',pf);render();return}
+ if(t.dataset.gdoc){gDoc=t.dataset.gdoc;LS.set('gdoc',gDoc);render();return}
+ if(t.dataset.cm){T.mode=t.dataset.cm;LS.set('calc',T);render();return}
+ if(t.dataset.new){form={kind:t.dataset.new,x:{id:'',st:t.dataset.new==='papers'?'構想':t.dataset.new==='ideas'?'構想':''}};fMsg='';render();$('#form').scrollIntoView({block:'start'});return}
+ if(t.dataset.ed){const x=L(t.dataset.ed).find(y=>y.id===t.dataset.id);if(x){form={kind:t.dataset.ed,x:Object.assign({},x)};fMsg='';render();$('#form').scrollIntoView({block:'start'})}return}
+ if(a==='edit'){edit=!edit;LS.set('edit',edit);if(!edit)form=null;render()}
+ else if(a==='reload'){R=null;render();load()}
+ else if(a==='fcancel'){form=null;fMsg='';render()}
+ else if(a==='fsave'){const x=readForm();if(!x.title){fMsg='要填'+(FORMS[form.kind][0][1]);render();return}
+  for(const[f,lab]of FORMS[form.kind]){const w=phi(x[f]);if(w){fMsg=`「${lab}」裡有${w}，不能存。這裡不放病人資料。`;render();return}}
+  if(x.url&&!/^https:\/\//.test(x.url)){fMsg='網址要是 https:// 開頭';render();return}
+  if(!x.id)x.id=newId();save(form.kind,[x])}
+ else if(a==='fdel'){if(!confirm('刪除「'+(form.x.title||'')+'」？'))return;save(form.kind,[{id:form.x.id,ts:form.x.ts,del:1}])}
+ else if(a==='cfgsave'){const c={tpl:$('#c-tpl').value.trim(),irbSite:$('#c-irbSite').value.trim(),note:$('#c-note').value.trim()};cfgOpen=true;
+  try{R.cfg=await api('rs.cfg',{cfg:c});toast('設定已儲存');render()}catch(x){toast('沒有存成功：'+x.message)}}
+ else if(a==='gcopy'){const w=GEN_F.map(([k])=>phi(G[k])).find(Boolean);if(w){toast('研究資訊裡有'+w+'，請拿掉再複製');render();return}const ok=await copyText(genPrompt());toast(ok?'已複製，貼到你的 AI 就可以':'複製失敗，請手動選取')}
+ else if(a==='gskill'){const bl=new Blob([genSkill()],{type:'text/markdown'}),u=URL.createObjectURL(bl),l=document.createElement('a');l.href=u;l.download='SKILL.md';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
+ else if(a==='gclear'){if(!confirm('清空草稿產生器填的內容？'))return;G={};LS.set('gen',G);render()}
+ else if(a==='docre')loadDoc(docId,false);
+ else if(a==='docfresh'){e.preventDefault();loadDoc(docId,true)}
+});
+document.addEventListener('input',e=>{const el=e.target;
+ if(el.dataset.g!=null){G[el.dataset.g]=el.value;LS.set('gen',G);const o=$('#gout');if(o)o.textContent=genPrompt();return}
+ if(el.dataset.c!=null){T[el.dataset.c]=el.value;LS.set('calc',T);const r=$('#cres');if(r)r.innerHTML=calc();return}
+ if(el.id==='dq'){dq=el.value;const p=el.selectionStart;render();const d=$('#dq');d.focus();d.setSelectionRange(p,p)}});
+document.addEventListener('change',e=>{const el=e.target;if(el.dataset.g!=null&&el.tagName==='SELECT'){G[el.dataset.g]=el.value;LS.set('gen',G);render()}});
+document.addEventListener('toggle',e=>{if(e.target.id==='cfgbox')cfgOpen=e.target.open},true);
+window.addEventListener('hashchange',route);
+window.addEventListener('auth:change',()=>{if(AUTH.signedIn()&&!R)load();else render();if(tab==='notion'&&AUTH.signedIn()&&!DOC[docId])loadDoc(docId)});
+route();
+AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){load();if(tab==='notion')loadDoc(docId)}else render()});
+
+window.SITE=Object.assign(window.SITE||{},{page:'research.html',title:'泌尿科 研究論文',icon:'research-apple-touch-icon.png?v=1'});
+function isStand(){try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}}
+/* 加到主畫面、分享、toast() 在共用的 site.js */
+</script>
+</body>
+</html>
