@@ -137,6 +137,7 @@ textarea{width:100%;min-height:110px;resize:vertical}
 <main id="main"><p class="muted">載入中…</p></main><div class="tip" id="tip" role="tooltip"></div>
 <script src="auth.js?v=1"></script>
 <script src="study-bonus.js?v=1"></script>
+<script src="study-bonus-doc.js?v=1"></script>
 <script src="study-bank.js?v=2"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
@@ -531,24 +532,68 @@ document.addEventListener('change',e=>{if(e.target.id==='imk')imKind=e.target.va
 const BK='study:bonus';
 let BS=(()=>{try{const j=JSON.parse(localStorage.getItem(BK));if(j&&j.pts&&j.items&&j.pts.cite!==undefined)return j}catch(e){}return BONUS.defaults()})();
 const bSave=()=>{try{localStorage.setItem(BK,JSON.stringify(BS))}catch(e){}};
+const BTK='study:bonus:tpl',BCDN='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/';
+let bDocBusy=false,bRefBusy=false,bRefMsg='';
+const bExamYear=()=>+String((typeof D!=='undefined'&&D&&D.exam&&D.exam.date)||new Date().getFullYear()).slice(0,4);
+function refBox(){return `<div class="card" style="padding:10px"><b>🔍 貼上論文自動帶入</b> <span class="muted">PubMed／期刊網址、DOI、PMID 或篇名，一行一篇（可一次貼多篇）</span>
+  <textarea id="bref" rows="3" style="width:100%;margin-top:6px" placeholder="https://pubmed.ncbi.nlm.nih.gov/12345678/&#10;10.1016/j.eururo.2025.01.001"></textarea>
+  <div class="row" style="align-items:center;gap:8px"><button class="btn" data-b="ref" ${bRefBusy?'disabled':''}>${bRefBusy?'查詢中…':'查詢並加入'}</button><span class="muted">${esc(bRefMsg)}</span></div></div>`}
+function refInfo(it,r){const S=BONUS.SEC,a=Math.max(1,Math.floor(+it.authors||1)),g=S.journal.grp[it.cat],base=(BS.pts.journal[it.kind]||[])[g]||0,c=Math.min((+BS.pts.cite||0)*(+it.cites||0),+BS.caps.cite||1e9);
+ const w=[],f=it.info;
+ if(!it.jcrOk&&!BONUSDOC.isUS(it.jname))w.push('⚠️ JCR 分級要自己確認（期刊在所屬分類的排名百分位）');
+ if(f){
+  if(f.year&&+f.year<bExamYear()-5)w.push(`⚠️ ${f.year} 年發表，可能超過筆試前 5 年`);
+  const pos=BONUSDOC.authorPos(f.authors,BS.ename),n=f.n||(f.authors||[]).length;
+  w.push(!BS.ename?'填上方「我的英文名」可以檢查作者順序（要第 1 作者或通訊作者）':pos===1?'✓ 第一作者':pos&&pos===n?'最後作者：要是通訊作者才算分':pos?`⚠️ 第 ${pos} 作者：要是通訊作者才算分`:'⚠️ 作者名單裡找不到你的名字（確認英文名寫法，或是否為通訊作者）');
+  if(it.cat===0)w.push('論著類別依 PubMed 類型自動判斷；病例分析（case series）請自己改');
+ }
+ return `<div class="muted" style="margin-top:6px;font-size:13px">${it.dup?'重複送審：不計分':`算法：${esc(S.journal.kinds[it.kind])} × ${esc(S.journal.grpNames[g])} ${base} 分${c?` ＋ 引用 ${Math.round(c*100)/100}`:''}${a>1?` ÷ ${a} 位共同作者`:''} ＝ <b>${r.pts} 分</b>`}
+  ${f?`<br>${esc((f.authors||[]).slice(0,3).join(', '))}${(f.n||0)>3?' …':''}（${f.n||0} 位作者）· ${esc(f.year||'')}${f.link?` · <a href="${esc(f.link)}" target="_blank" rel="noopener">原文</a>`:''}`:''}
+  ${w.map(x=>'<br>'+esc(x)).join('')}</div>`}
+async function bonusRef(){const lines=($('#bref').value||'').split(/\n+/).map(x=>x.trim()).filter(Boolean).slice(0,20);if(!lines.length)return;
+ bRefBusy=true;bRefMsg='';render();let ok=0;const bad=[];
+ for(const l of lines){try{const o=await BONUSDOC.lookup(l);
+   if(BS.items.some(x=>x.info&&((o.pmid&&x.info.pmid===o.pmid)||(o.doi&&x.info.doi===o.doi)))){bad.push('已經有了：'+o.title.slice(0,30));continue}
+   BS.items.push({sec:'journal',kind:o.kind==null?0:o.kind,cat:o.cat,authors:1,title:o.title,jname:o.journal,jcrOk:o.kind===0,
+    info:{authors:o.authors.slice(0,30),n:o.authors.length,year:o.year,link:o.link,pmid:o.pmid,doi:o.doi,types:o.types}});ok++}
+  catch(e){bad.push(l.slice(0,40)+'：'+e.message)}}
+ bSave();bRefBusy=false;bRefMsg=`加入 ${ok} 篇`+(bad.length?`；${bad.length} 筆沒加：`+bad.join('；'):'');render();if(!bad.length&&$('#bref'))$('#bref').value=''}
+const b64u8=b=>{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u};
+async function bonusTpl(){const t=localStorage.getItem(BTK);if(t)return b64u8(t);
+ for(const u of ['study/bonus-form-115.docx',BCDN+'study/bonus-form-115.docx']){try{const r=await fetch(u);if(r.ok)return new Uint8Array(await r.arrayBuffer())}catch(e){}}
+ throw new Error('抓不到附件4 範本')}
+async function bonusDoc(){bDocBusy=true;render();
+ try{const out=await BONUSDOC.makeDoc(await bonusTpl(),BS,BONUS);
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}));
+  a.download='附件4_論文發表清單及自評分數表'+(BS.name?'_'+BS.name:'')+'.docx';document.body.appendChild(a);a.click();a.remove()}
+ catch(e){alert('產生失敗：'+e.message)}bDocBusy=false;render()}
 function bonusView(){
  const S=BONUS.SEC,R=BONUS.calc(BS),sel=(opts,v,a)=>`<select ${a}>${opts.map((o,i)=>`<option value="${i}" ${i===+v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
  const noPts=false;
  const ptsRow=(sec,labels,arr,kind)=>labels.map((l,i)=>`<label class="muted" style="display:inline-block;margin:2px 10px 2px 0">${esc(l)} <input type="number" step="0.01" min="0" style="width:70px" value="${arr[i]}" data-b="pts" data-s="${sec}" data-k="${kind===undefined?'':kind}" data-i="${i}"></label>`).join('');
- const rowHtml=(it,ix)=>{const r=R.rows[ix],j=it.sec==='journal';
+ const inp=(it,ix,f,ph,w)=>`<input placeholder="${ph}" value="${esc(it[f]||'')}" data-b="f" data-ix="${ix}" data-f="${f}" style="width:${w}">`;
+ const rowHtml=(it,ix)=>{const r=R.rows[ix],j=it.sec==='journal',vid=it.sec==='intl'&&(it.mode===0||it.mode===3);
   return `<div class="card" style="padding:10px"><b>${esc(S[it.sec].name)}</b> <span class="muted">→ ${r.used!==r.pts?r.used+'（原 '+r.pts+'）':r.pts} 分</span>
   <div style="margin:6px 0"><input placeholder="篇名" value="${esc(it.title||'')}" data-b="f" data-ix="${ix}" data-f="title" style="width:100%"></div>
-  ${j?`<div>${sel(S.journal.kinds,it.kind,`data-b="f" data-ix="${ix}" data-f="kind"`)} ${sel(S.journal.cats,it.cat,`data-b="f" data-ix="${ix}" data-f="cat"`)} 共同作者人數 <input type="number" min="1" style="width:56px" value="${it.authors||1}" data-b="f" data-ix="${ix}" data-f="authors"> SCI 引用 Urological Science 篇數 <input type="number" min="0" style="width:56px" value="${it.cites||0}" data-b="f" data-ix="${ix}" data-f="cites"></div>`
-  :`<div>${sel(S[it.sec].modes,it.mode,`data-b="f" data-ix="${ix}" data-f="mode"`)} ${it.sec!=='intl'?`<input placeholder="會議名稱" value="${esc(it.meet||'')}" data-b="f" data-ix="${ix}" data-f="meet" style="width:9em"> <input placeholder="年" value="${esc(it.year||'')}" data-b="f" data-ix="${ix}" data-f="year" style="width:4em">`:''}</div>`}
+  ${j?`<div style="margin-bottom:4px">${inp(it,ix,'jname','期刊名稱','14em')} ${inp(it,ix,'page','佐證資料頁碼（如 P.1-5）','11em')}</div>
+  <div>${sel(S.journal.kinds,it.kind,`data-b="f" data-ix="${ix}" data-f="kind"`)} ${sel(S.journal.cats,it.cat,`data-b="f" data-ix="${ix}" data-f="cat"`)} 共同作者人數 <input type="number" min="1" style="width:56px" value="${it.authors||1}" data-b="f" data-ix="${ix}" data-f="authors"> SCI 引用 Urological Science 篇數 <input type="number" min="0" style="width:56px" value="${it.cites||0}" data-b="f" data-ix="${ix}" data-f="cites">
+  <label style="margin-left:6px"><input type="checkbox" ${it.cofirst?'checked':''} data-b="c" data-ix="${ix}" data-f="cofirst"> 共同第一作者</label></div>${refInfo(it,r)}`
+  :`<div>${sel(S[it.sec].modes,it.mode,`data-b="f" data-ix="${ix}" data-f="mode"`)} ${vid?`<label><input type="checkbox" ${it.video?'checked':''} data-b="c" data-ix="${ix}" data-f="video"> 影片發表</label>`:''}</div>
+  <div style="margin-top:4px">${inp(it,ix,'meet',it.sec==='intl'?'會議名稱（如 AUA 2025）':'會議名稱','10em')} ${inp(it,ix,'year','時間（如 2025/4）','8em')} ${inp(it,ix,'place','地點','7em')} ${inp(it,ix,'page','佐證頁碼','6em')}</div>`}
   <div style="margin-top:6px"><label><input type="checkbox" ${it.dup?'checked':''} data-b="c" data-ix="${ix}" data-f="dup"> 重複送審（不計分）</label>
   ${j?'':`<label style="margin-left:10px"><input type="checkbox" ${it.half?'checked':''} data-b="c" data-ix="${ix}" data-f="half"> 與期刊同一篇（折半）</label>`}
   <button class="btn ghost small" style="float:right" data-b="del" data-ix="${ix}">刪除</button></div></div>`};
  const secBlock=s=>`<h3>${esc(S[s].name)} <span class="muted">小計 ${R.secs[s].capped}${R.secs[s].capped!==R.secs[s].raw?'（上限前 '+R.secs[s].raw+'）':''}</span></h3>
+  ${s==='journal'?refBox():''}
   ${R.rows.map((r,ix)=>BS.items[ix].sec===s?rowHtml(BS.items[ix],ix):'').join('')}
   <button class="btn ghost small" data-b="add" data-s="${s}">＋ 新增一筆</button>`;
  return `<div class="card"><h2>筆試加分試算</h2>
   <div class="big center" style="font-size:40px">${R.total} <span class="muted" style="font-size:16px">/ ${BS.caps.total||'無'} 分</span></div>
-  <p class="muted">依「論文發表清單及自評分數表」規則計算；分數與上限預設為 115 年簡章（簡章改版請在最下面修改）。論文須是筆試當日前 5 年內、泌尿科主題，且以第 1 作者或通訊作者發表；會議報告須在筆試前發表。最終以資格審核委員認定為準。資料只存在這支手機／電腦的瀏覽器。</p></div>
+  <p class="muted">依「論文發表清單及自評分數表」規則計算；分數與上限預設為 115 年簡章（簡章改版請在最下面修改）。論文須是筆試當日前 5 年內、泌尿科主題，且以第 1 作者或通訊作者發表；會議報告須在筆試前發表。最終以資格審核委員認定為準。資料只存在這支手機／電腦的瀏覽器。</p>
+  <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><input placeholder="考生姓名" value="${esc(BS.name||'')}" data-b="name" style="width:8em">
+  <input placeholder="我的英文名（PubMed 寫法，如 Lin CH）" value="${esc(BS.ename||'')}" data-b="ename" style="width:17em">
+  <button class="btn" data-b="doc" ${bDocBusy?'disabled':''}>${bDocBusy?'產生中…':'📄 產生附件4（Word）'}</button></div>
+  <p class="muted" style="margin:6px 0 0">產生的是官方「論文發表清單及自評分數表」，每一筆自動填進對應表格、算好分項與總分；佐證資料頁碼可在每一筆填。範本：${localStorage.getItem(BTK)?'你上傳的新年度表格 <a href="#" data-b="tplreset">改回 115 年</a>':'115 年附件4'}　<label class="muted" style="cursor:pointer;text-decoration:underline">換成新年度的空白附件4<input type="file" id="btpl" accept=".docx" style="display:none"></label></p></div>
  ${noPts?'<div class="card warn">先到最下面的「各項分數與上限」，照 115 年甄審簡章填入每一類的分數，再開始記錄。</div>':''}
  ${['journal','intl','other','local'].map(secBlock).join('')}
  <details class="card" ${noPts?'open':''}><summary><b>各項分數與上限（照簡章填）</b></summary>
@@ -565,11 +610,18 @@ document.addEventListener('change',e=>{const d=e.target.dataset||{};if(!d.b||tab
  else if(d.b==='cite')BS.pts.cite=parseFloat(v)||0;
  else if(d.b==='cap')BS.caps[d.k]=parseFloat(v)||0;
  else if(d.b==='c')it[d.f]=e.target.checked;
- else if(d.b==='f')it[d.f]=['title','meet','year'].includes(d.f)?v:parseInt(v,10)||0;
+ else if(d.b==='name'||d.b==='ename')BS[d.b]=v.trim();
+ else if(d.b==='f'){it[d.f]=['title','meet','year','jname','place','page'].includes(d.f)?v:parseInt(v,10)||0;if(d.f==='kind')it.jcrOk=true}
  bSave();render()});
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-b]');if(!b||tab!=='bonus')return;const d=b.dataset;
  if(d.b==='add'){BS.items.push(d.s==='journal'?{sec:'journal',kind:0,cat:0,authors:1}:{sec:d.s,mode:0});bSave();render()}
- else if(d.b==='del'&&confirm('刪除這一筆？')){BS.items.splice(+d.ix,1);bSave();render()}});
+ else if(d.b==='del'&&confirm('刪除這一筆？')){BS.items.splice(+d.ix,1);bSave();render()}
+ else if(d.b==='ref')bonusRef();
+ else if(d.b==='doc')bonusDoc();
+ else if(d.b==='tplreset'){e.preventDefault();localStorage.removeItem(BTK);render()}});
+document.addEventListener('change',e=>{if(e.target.id!=='btpl'||!e.target.files[0])return;const fr=new FileReader();
+ fr.onload=async()=>{const u=new Uint8Array(fr.result);try{await BONUSDOC.makeDoc(u,BONUS.defaults(),BONUS);let b='';for(let i=0;i<u.length;i+=8192)b+=String.fromCharCode.apply(null,u.subarray(i,i+8192));localStorage.setItem(BTK,btoa(b));render()}catch(err){alert('不能用這個檔：'+err.message)}};
+ fr.readAsArrayBuffer(e.target.files[0])});
 
 /* ===== 我的題庫：自己上傳筆試／口試題，只有本人看得到 ===== */
 let BI=null,bErr='',bBusy=false,BP=null,bMsg='';   // BI 題庫統計；BP 準備上傳的檔案 {kind,name,rows,err}
