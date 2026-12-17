@@ -118,8 +118,8 @@ const IRB_SITE='https://www.chimei.org.tw/main/cmh_department/59024/indexInterne
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return JSON.parse(localStorage.getItem('rs:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('rs:'+k,JSON.stringify(v))}catch(e){}}};
-const TABS=[['home','🏠 首頁'],['papers','📋 論文進度'],['data','🗂 資料集'],['ideas','💡 構想・截止'],['wins','🏆 成果'],['irb','📝 IRB'],['write','✍️ 寫論文・投 US'],['tools','🧮 工具'],['notion','📒 科內教學']];
-const PUBLIC=['irb','write','tools'];   // 不用登入也能看
+const TABS=[['home','🏠 首頁'],['papers','📋 論文進度'],['data','🗂 資料集'],['ideas','💡 構想・截止'],['wins','🏆 成果'],['irb','📝 IRB'],['write','✍️ 寫作'],['us','🎯 投 Urological Science'],['tools','🧮 工具'],['notion','📒 科內教學']];
+const PUBLIC=['irb','write','us','tools'];   // 不用登入也能看
 const STAGES=['構想','IRB 準備','IRB 送審','IRB 通過','收案中','分析','撰寫','投稿','修稿','接受','發表','暫停'];
 const TYPES=['原著','病例報告','病例系列','回顧','系統性回顧／統合分析','Letter','研討會摘要','其他'];
 const DEID=['已去識別','編碼（對照表另存）','含識別資料','未確認'];
@@ -162,7 +162,7 @@ function head(){
 function gate(){
  if(!AUTH.known())return '<p class="muted">載入中…</p>';
  if(!AUTH.on())return '<div class="card">登入功能尚未啟用（Code.gs 的 GOOGLE_CLIENT_ID）。</div>';
- if(!AUTH.signedIn())return `<div class="card center"><div class="big">📑</div><h2>論文進度、資料集目錄要先登入</h2><p class="muted">只開放科內帳號。IRB 申請、論文寫作和小工具不用登入就能看。</p><button class="btn" data-alogin>🔑 用 Google 帳號登入</button><div class="row" style="justify-content:center"><a class="btn ghost small" href="#irb">📝 IRB 申請</a><a class="btn ghost small" href="#write">✍️ 寫論文・投 US</a><a class="btn ghost small" href="#tools">🧮 工具</a></div></div>`;
+ if(!AUTH.signedIn())return `<div class="card center"><div class="big">📑</div><h2>論文進度、資料集目錄要先登入</h2><p class="muted">只開放科內帳號。IRB 申請、論文寫作和小工具不用登入就能看。</p><button class="btn" data-alogin>🔑 用 Google 帳號登入</button><div class="row" style="justify-content:center"><a class="btn ghost small" href="#irb">📝 IRB 申請</a><a class="btn ghost small" href="#write">✍️ 寫作</a><a class="btn ghost small" href="#tools">🧮 工具</a></div></div>`;
  if(err==='rs-denied')return AUTH.lockCard('研究論文的進度和資料集目錄只開放科內帳號');
  if(err)return `<div class="card"><p class="warn">讀不到資料：${esc(err)}</p><button class="btn ghost" data-act="reload">重新載入</button></div>`;
  if(!R)return '<p class="muted">載入中…</p>';
@@ -201,7 +201,7 @@ function home(){const P=L('papers'),A=P.filter(act),D=L('data'),I=L('ideas').fil
   <li><b>想題目、找資料</b>：先看<a href="#data">資料集目錄</a>有沒有人收過；把構想貼到<a href="#ideas">構想板</a>找人合作。</li>
   <li><b>申請 IRB</b>：看 <a href="#irb">IRB 申請</a>的文件清單，用 IRB 草稿產生器起草計畫書和摘要。</li>
   <li><b>收案、分析</b>：去識別後再分析；樣本數可以先用<a href="#tools">工具</a>粗估。</li>
-  <li><b>寫作、投稿</b>：照<a href="#write">寫論文・投 US</a>的 AI 提示詞一步步做，論文進度更新到「投稿」。</li>
+  <li><b>寫作、投稿</b>：照<a href="#write">寫作</a>的報告指引寫，論文進度更新到「投稿」。</li>
   <li><b>接受、發表</b>：更新成「接受」或「發表」，會出現在<a href="#wins">成果</a>。</li></ol></div>
  ${won.length?`<div class="card"><h2>🏆 最近的成果</h2>${won.map(x=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span>${esc(x.who||'')}</span><span>${esc(x.journal||'')}</span><span class="tag ok">${esc(x.st)}</span></div></div>`).join('')}</div>`:''}
  ${R.admin?cfgCard():''}`}
@@ -356,16 +356,74 @@ function genCard(){const fld=([k,lab,ty,o,ph])=>{const v=G[k]||'';
  <p class="muted">SKILL.md 可以上傳到 Claude 的「技能」（Skills），之後說「幫我寫奇美 IRB 計畫書」就會照這個格式起草。</p></div>`}
 
 /* ===== 寫作 ===== */
-const GUIDES=[['隨機分派試驗','CONSORT'],['觀察性研究（世代、病例對照、橫斷面）','STROBE'],['病例報告','CARE'],['手術病例系列','PROCESS'],['手術病例報告','SCARE'],['品質改善','SQUIRE 2.0'],['系統性回顧、統合分析','PRISMA 2020'],['診斷準確性','STARD'],['預測模型（含 AI）','TRIPOD+AI'],['成本效益分析','CHEERS'],['質性研究','SRQR／COREQ']];
+const GUIDES=[['隨機分派試驗','CONSORT'],['觀察性研究（世代、病例對照、橫斷面）','STROBE'],['病例報告','CARE'],['手術病例系列','PROCESS'],['手術病例報告','SCARE'],['品質改善','SQUIRE 2.0'],['系統性回顧、統合分析','PRISMA 2020'],['診斷準確性','STARD'],['預測模型（含 AI）','TRIPOD+AI'],['醫療影像 AI','CLAIM'],['成本效益分析','CHEERS'],['質性研究','SRQR／COREQ'],['試驗計畫書','SPIRIT']];
+function write(){return `<div class="card"><h2>✍️ 寫一篇論文的順序</h2><ol class="steps">
+  <li><b>先選報告指引</b>：依研究設計選下面的指引，下載它的 checklist，邊寫邊對。很多期刊投稿時要附。</li>
+  <li><b>先做圖表</b>：Table 1（病人特徵）、主要結果的表或圖先定，文字繞著圖表寫。</li>
+  <li><b>Methods → Results → Discussion → Introduction → Abstract → Title</b>：Methods 最好寫，Abstract 最後寫才不會前後不一。</li>
+  <li><b>Discussion 四段</b>：主要發現、和文獻比較、限制、結論與臨床意義。</li>
+  <li><b>投稿前</b>：選期刊、照投稿須知排版、作者貢獻（CRediT）、利益衝突、IRB 編號、AI 使用聲明、cover letter。</li>
+  <li><b>回覆審稿</b>：逐條回覆、感謝、說明改了哪裡（頁碼行號），不同意要有根據。</li></ol>
+ <p class="muted">每一步都可以交給 AI 先做，看下面的 AI 輔助示範。</p></div>
+ ${aiDemo()}
+ <div class="card"><h2>📏 報告指引怎麼選</h2><table class="doclist"><tr><th>研究設計</th><th>指引</th></tr>${GUIDES.map(([a,b])=>`<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</table>
+ <div class="row"><a class="btn ghost small" href="https://www.equator-network.org/" target="_blank" rel="noopener">EQUATOR Network（所有指引和 checklist）</a></div></div>
+ <div class="card"><h2>🧰 常用網站</h2><ul>
+  <li><a href="https://pubmed.ncbi.nlm.nih.gov/" target="_blank" rel="noopener">PubMed</a>、<a href="https://scholar.google.com/" target="_blank" rel="noopener">Google Scholar</a>：找文獻。</li>
+  <li><a href="https://jane.biosemantics.org/" target="_blank" rel="noopener">JANE</a>：貼摘要找適合的期刊。</li>
+  <li><a href="https://thinkchecksubmit.org/" target="_blank" rel="noopener">Think. Check. Submit.</a>：確認期刊不是掠奪性期刊。</li>
+  <li><a href="https://www.icmje.org/" target="_blank" rel="noopener">ICMJE</a>：作者資格、利益衝突表格。</li>
+  <li><a href="https://credit.niso.org/" target="_blank" rel="noopener">CRediT</a>：作者貢獻的標準寫法。</li></ul></div>
+ <div class="card"><h2>🤖 用 AI 寫論文要注意</h2><ul>
+  <li>不要把含病人資料的檔案貼給 AI；分析用去識別資料。</li>
+  <li>AI 給的文獻一定要自己查 PubMed 確認存在、內容相符。</li>
+  <li>多數期刊要求在 Methods 或致謝寫出用了哪個 AI、用在哪裡；AI 不能列為作者。</li>
+  <li>投稿前查每本期刊自己的 AI 政策。</li></ul></div>
+ <div class="card"><h2>📊 資料從哪裡來、統計找誰</h2><ul>
+  <li><b>學長姐收過的院內資料</b>：先到<a href="#data">資料集</a>看有沒有人收過同一類病人，問原收集人能不能合作，不要重收一次。</li>
+  <li><b>TriNetX</b>（多國病歷資料庫，適合找大樣本的對照組）：要先申請帳號，申請表、聯絡窗口和操作簡介在<a href="#notion">科內 Notion 教學</a>「資料收集」。登入網址 <a href="https://live.trinetx.com/" target="_blank" rel="noopener">live.trinetx.com</a>。</li>
+  <li><b>奇美醫學統計研究室</b>：可以線上預約統計諮詢。健保資料庫、院內資料協作或投稿意見回覆，要先填「研究專案送審文件清單」。預約方式和高醫生統講義（卡方、t 檢定、無母數、ANOVA、迴歸）在<a href="#notion">科內 Notion 教學</a>「醫學統計」。</li>
+  <li>題目、方法還沒定時先問主治醫師；樣本數可以先用<a href="#tools">工具</a>估。</li></ul></div>
+ <div class="card"><h2>🎓 升等、專科加分</h2><p class="muted">投稿怎麼選、怎麼投 Urological Science，看<a href="#us">🎯 投 Urological Science</a>；論文和學會報告的專科加分（含要附哪些佐證）看<a href="study.html#bonus">讀書網站的加分頁</a>。</p></div>`}
+
+/* ===== 投 Urological Science ===== */
+const US_STEPS=[
+ ['照投稿須知排版','分成 title page（作者、機構、通訊作者、致謝）和去識別的 blinded manuscript；keywords 和字數兩份都要放。'],
+ ['附報告指引 checklist','觀察性研究 STROBE、手術病例系列 PROCESS、病例報告 CARE；checklist 上填頁碼。'],
+ ['先跑 Paperpal 預檢','投稿系統要求附預檢報告，免費版就夠。投 Letter 時它會提醒沒有摘要、不是 IMRaD 架構，可以不理。'],
+ ['先收齊共同作者資料','系統要填每位作者的英文姓名、機構和 email，臨時問很花時間，寫稿時就先收好。'],
+ ['寫 cover letter','說明研究重點、為什麼適合這本期刊、沒有一稿多投、IRB 編號。'],
+ ['聲明自己確認','利益衝突、經費、倫理審查、AI 使用聲明由作者本人逐項確認。'],
+ ['Build PDF for Approval','系統把所有檔案組成一份 PDF，從頭看一次（圖表、字型、作者順序）再按送出。'],
+ ['修稿時','審稿回覆在系統裡沒有專門的檔案類型，用 Cover Letter 類別上傳；修改處標顏色、回覆寫頁碼行號。']];
 const US_CHECK=[
- 'Kaplan-Meier 圖下方的 number at risk 要和分析用的族群一致（例如配對後，不是配對前）',
- '有做傾向分數配對就附配對前後的 SMD',
- '每個 p 值都寫出用哪種檢定',
- 'Table 1 列出缺值人數',
- '每張表、每張圖都在內文引用到，編號順序一致',
- '名詞和判定標準定義清楚（例如「不適合某治療」怎麼判定、手術方式有哪幾種）',
- '結論不要比資料強：回溯研究不寫「證明」「不劣於」'];
-// [標題, 你要做的事, 提示詞]
+ 'Kaplan-Meier 圖下方的 number at risk 要和分析用的族群一致（例如配對後的族群，不是配對前）。',
+ '有做傾向分數配對就附配對前後的 SMD（標準化差異），可以放補充資料。',
+ '每個 p 值都要寫用哪種檢定（卡方、t 檢定、Mann-Whitney、log-rank…）。',
+ 'Table 1 要列出缺值（missing）的人數。',
+ '每張表、每張圖都要在內文引用到，順序和編號一致。',
+ '名詞要定義清楚：例如「不適合某治療」的判定標準、手術方式有哪幾種要分開說明。',
+ '結論不要說得比資料強：回溯研究避免寫「不劣於」「證明」，改用「相近」「可能」。'];
+function us(){return `<div class="card"><h2>🎯 為什麼先想 Urological Science</h2><ul>
+  <li>泌尿科專科醫師加分裡，<b>Urological Science 和 JCR 前 34% 的期刊同分</b>：原著 3 分、文獻回顧或病例分析 2 分、Letter、病例報告或短評 1 分。</li>
+  <li>投其他 SCI 期刊時，文中每引用一篇 Urological Science 的文章加 0.3 分，最多 1 分。</li>
+  <li>它是台灣泌尿科醫學會的期刊，國內的病例系列、病例報告、Letter 也有機會；科內不少論文都投在這裡。</li>
+  <li>共同作者人數會影響得分；規則以學會最新公告為準。</li></ul>
+ <div class="row"><a class="btn" href="study.html#bonus">🧮 讀書網站加分試算</a></div></div>
+ <div class="card"><h2>📮 投稿步驟（Urological Science 投稿系統）</h2><p class="muted">寫稿、檢查、準備投稿文件都可以用<a href="#write">寫作分頁的 AI 輔助示範</a>先做。</p><ol class="steps">${US_STEPS.map(([a,b])=>`<li><b>${a}</b>：${b}</li>`).join('')}</ol></div>
+ <div class="card"><h2>🔎 送出前自己對一次：編輯初審常被退回的地方</h2><p class="muted">投稿後編輯會先做技術檢查，沒過就退回修改，還沒送外審就多花一個來回。下面是科內實際被要求修改過的地方。</p><ul>${US_CHECK.map(x=>`<li>${x}</li>`).join('')}</ul></div>
+ <div class="card"><h2>💬 科內投稿經驗</h2><ul>
+  <li><b>先投高、再改投</b>：可以先投影響係數較高的期刊，沒上再改投 Urological Science。每換一本都要重排格式、換 checklist 和作者聲明表，一篇稿子這樣換三、四本、花兩個月很常見，所以第一版就照最嚴的格式寫。</li>
+  <li><b>被退稿不一定結束</b>：有一篇病例系列被退稿後，寫信問主編能不能改成 Letter，主編同意後引用原稿編號重新投。</li>
+  <li><b>審稿回覆有期限</b>：收到修稿通知就把截止日記到<a href="#papers">論文進度</a>，回覆可以用<a href="#write">寫作</a>的回覆原則逐條寫。</li>
+  <li><b>作者順序、通訊作者</b>先和主治醫師講好再開始寫。</li></ul></div>
+ <div class="card"><h2>🔗 查期刊</h2><ul>
+  <li><a href="https://jcr.clarivate.com/jcr/browse-journals" target="_blank" rel="noopener">JCR（Journal Citation Reports）</a>：查期刊排名落在前 34% 還是哪一段。</li>
+  <li><a href="https://mjl.clarivate.com/" target="_blank" rel="noopener">Master Journal List</a>：確認期刊有沒有被 SCI（SCIE）收錄。</li>
+  <li><a href="https://jane.biosemantics.org/" target="_blank" rel="noopener">JANE</a>：貼摘要找適合的期刊。</li></ul></div>`}
+
+/* ===== AI 輔助示範 ===== */
+// [標題, 做什麼, 提示詞, 示範（填好的重點＋AI 會給你什麼）]
 const AI_STEPS=[
  ['定題目、選指引','寫一兩句想法，AI 幫你變成研究問題、列變項',
 `我是泌尿科醫師，想用院內回溯資料寫一篇投 Urological Science 的論文。
@@ -376,7 +434,13 @@ const AI_STEPS=[
 2. 判斷研究設計和要用的報告指引（STROBE、CARE、PROCESS 等）。
 3. 列出要收集的變項，只列研究需要的，不收姓名、病歷號、生日。
 4. 建議主要和次要結果。
-5. 建議 PubMed 搜尋關鍵字，我會自己去找文獻。`],
+5. 建議 PubMed 搜尋關鍵字，我會自己去找文獻。`,
+`【範例，假題目】我的想法：輸尿管軟式內視鏡碎石（RIRS）前先放雙J導管，術後發燒會不會比較少？
+AI 會給你：
+・PICO：RIRS 病人／術前放雙J／沒放／術後 30 天內發燒
+・設計：回溯世代研究 → STROBE
+・變項：年齡、性別、結石大小與位置、術前尿液培養、手術時間、鞘的尺寸、術後發燒、住院天數
+・PubMed 關鍵字：pre-stenting AND retrograde intrarenal surgery AND fever`],
  ['統計、做圖表','丟去識別的 Excel，AI 幫你跑統計、做 Table 1',
 `附件是已去識別的資料表（沒有姓名、病歷號、生日）。
 欄位說明：【每欄是什麼】
@@ -387,22 +451,38 @@ const AI_STEPS=[
 2. 建議統計方法並說明理由。
 3. 做 Table 1（含缺值人數）、主要結果的表和圖；Kaplan-Meier 的 number at risk 要用分析的族群。
 4. 每個 p 值註明用哪種檢定。
-5. 給我可以重跑的 R 或 Python 程式碼。`],
+5. 給我可以重跑的 R 或 Python 程式碼。`,
+`【範例】Excel 只放研究編號和變項（用研究編號 001、002…，對照表另存不給 AI）。
+AI 會給你：
+・缺值清單：例如術前尿液培養缺 12 筆
+・方法：兩組比較用卡方或 Fisher、連續變項 Mann-Whitney；發燒用多變項邏輯斯迴歸，調整結石大小、手術時間
+・Table 1、迴歸結果表，加上一段可以自己重跑的 R 程式`],
  ['寫全文','貼研究問題和結果表，AI 照 US 格式寫初稿',
 `請依 Urological Science 的投稿須知和【報告指引】寫一篇【原著／病例報告／Letter】。
 研究問題、方法、結果表格：【貼上】
 
 寫的順序：Methods → Results → Discussion（主要發現、和文獻比較、限制、結論）→ Introduction → 結構式 Abstract → Title 和 keywords。
 回溯研究不要寫「證明」「不劣於」。
-文獻只用我提供的；需要引用但我沒給的地方標【需查證】，不要自己編文獻。`],
+文獻只用我提供的；需要引用但我沒給的地方標【需查證】，不要自己編文獻。`,
+`【範例】把第 1 步的研究問題、第 2 步的 Table 1 和迴歸表貼進去，指引填 STROBE、類型填原著。
+AI 會給你：完整初稿，引用處標【需查證】。
+你要做：到 PubMed 找真的文獻補上、數字逐一和表格對、Discussion 加入你自己的臨床經驗。`],
  ['送出前檢查','AI 扮編輯，先抓出初審會被退的地方',
 `你是 Urological Science 的編輯，請在送外審前做技術檢查，逐條列出要改的地方和改法。
 一定要檢查：
-- ${US_CHECK.join('\n- ')}
+- Kaplan-Meier 的 number at risk 和分析族群一致；有配對就附配對前後 SMD
+- 每個 p 值寫出檢定方法；Table 1 列出缺值人數
+- 每張表、圖都在內文引用到，編號順序一致
+- 名詞和判定標準定義清楚；結論不比資料強
 - 摘要和內文的數字一致、縮寫第一次出現有全稱
 - 報告指引 checklist 每一項都找得到對應頁碼
 
-稿件：【貼上】`],
+稿件：【貼上】`,
+`【範例】AI 可能回：
+・「Results 第 2 段的發燒率 8.1% 和 Abstract 的 8.3% 不一致」
+・「Table 2 的 p 值沒有註明檢定方法」
+・「Conclusion 寫 pre-stenting prevents fever，回溯研究建議改成 was associated with lower fever rates」
+照清單改完再投，可以少一次被編輯退回。`],
  ['準備投稿文件','AI 做 title page、匿名稿、cover letter、checklist',
 `請幫我準備 Urological Science 的投稿文件：
 1. Title page：作者、機構、通訊作者、致謝、利益衝突、經費、IRB 編號【】、AI 使用聲明。
@@ -410,7 +490,9 @@ const AI_STEPS=[
 3. Cover letter：研究重點、為什麼適合 Urological Science、沒有一稿多投。
 4. 【報告指引】checklist：每項填上頁碼。
 
-稿件：【貼上】`],
+稿件：【貼上】`,
+`【範例】AI 會給你四份文字，各貼到一個 Word 檔。
+你要自己做：作者英文名和機構逐一確認、IRB 編號填正確、聲明自己確認、上傳前跑 Paperpal 預檢。`],
  ['回覆審稿','貼審稿意見，AI 寫逐條回覆和修改處',
 `以下是 Urological Science 的審稿意見和我的稿件。請：
 1. 把每條意見分成：要補分析、改文字、不同意。
@@ -419,26 +501,15 @@ const AI_STEPS=[
 4. 不同意的地方給出文獻或資料根據。
 
 審稿意見：【貼上】
-稿件：【貼上】`]];
-function write(){return `<div class="card"><h2>✍️ 用 AI 寫一篇，投 Urological Science</h2>
- <p>Urological Science 的專科加分和 JCR 前 34% 期刊同分（原著 3 分），科內不少論文都投這裡。照下面 6 步，每步按「複製提示詞」貼給 AI（Claude、ChatGPT 都可以），把【】換成你的內容。</p>
- <p class="warn">只給 AI 去識別的資料；AI 給的文獻一定自己到 PubMed 查過。</p>
- <ol class="steps">${AI_STEPS.map(([a,b],i)=>`<li><b>${a}</b>：${b}<br><button class="btn small" data-act="pcopy" data-i="${i}">📋 複製提示詞</button></li>`).join('')}</ol>
- <div class="row"><a class="btn ghost small" href="study.html#bonus">🧮 算專科加分</a><a class="btn ghost small" href="#irb">📝 還沒送 IRB？先看 IRB</a></div></div>
- <div class="card"><h2>📮 投稿系統要自己做的</h2><ul>
-  <li>附 <b>Paperpal 預檢報告</b>（免費版就夠；投 Letter 時說沒摘要、沒 IMRaD 可以不理）。</li>
-  <li>先收齊每位共同作者的<b>英文姓名、機構、email</b>，系統每位都要填。</li>
-  <li>利益衝突、經費、倫理、AI 使用的聲明自己逐項確認。</li>
-  <li>按 <b>Build PDF for Approval</b>，整份看過再送出。</li>
-  <li>修稿時審稿回覆用 <b>Cover Letter</b> 類別上傳。被退稿也可以寫信問主編能不能改投 Letter。</li></ul></div>
- <div class="card"><h2>📊 資料和統計找誰</h2><ul>
-  <li>先看<a href="#data">資料集</a>有沒有人收過同類病人，問原收集人合作。</li>
-  <li><b>TriNetX</b>、<b>奇美醫學統計研究室</b>諮詢：申請和預約方式在<a href="#notion">科內 Notion 教學</a>。</li></ul></div>
- <div class="card"><details class="sec"><summary>📏 報告指引對照表、查期刊</summary>
-  <table class="doclist"><tr><th>研究設計</th><th>指引</th></tr>${GUIDES.map(([a,b])=>`<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</table>
-  <ul><li><a href="https://www.equator-network.org/" target="_blank" rel="noopener">EQUATOR Network</a>：下載各指引的 checklist。</li>
-  <li><a href="https://jcr.clarivate.com/jcr/browse-journals" target="_blank" rel="noopener">JCR</a>：查期刊排名在前 34% 還是哪一段。</li>
-  <li><a href="https://mjl.clarivate.com/" target="_blank" rel="noopener">Master Journal List</a>：確認有沒有被 SCIE 收錄。</li></ul></details></div>`}
+稿件：【貼上】`,
+`【範例】審稿人問「為什麼沒有調整術前尿液培養？」
+AI 會幫你：歸類成「要補分析」→ 給你補跑的程式 → 回覆寫 "We thank the reviewer… We have added preoperative urine culture to the multivariable model (Table 3, page 9, lines 12–15)."
+把補跑的結果填回去，回覆檔用 Cover Letter 類別上傳。`]];
+function aiDemo(){return `<div class="card" id="ai"><h2>🤖 AI 輔助：一步步示範</h2>
+ <p class="muted">每步按「複製提示詞」貼給 AI（Claude、ChatGPT 都可以），把【】換成你的內容；點「看示範」看一個假題目填好的樣子和 AI 會給你什麼。</p>
+ <p class="warn">只給 AI 去識別的資料；AI 給的文獻、數字一定自己核對。</p>
+ <ol class="steps">${AI_STEPS.map(([a,b,,ex],i)=>`<li><b>${a}</b>：${b}<div class="row"><button class="btn small" data-act="pcopy" data-i="${i}">📋 複製提示詞</button></div>
+  <details class="sec"><summary>看示範</summary><pre class="out">${esc(ex)}</pre></details></li>`).join('')}</ol></div>`}
 
 /* ===== 工具 ===== */
 // 標準常態分布的反函數（Acklam 近似）
@@ -460,7 +531,7 @@ function tools(){const inp=(k,lab,step)=>`<label>${lab}<input type="number" data
   :(T.mode!=='p1'?inp('alpha','α（雙尾）')+inp('power','檢定力（power）'):inp('alpha','α（雙尾）'))+(T.mode==='p2'?inp('p1','A 組比例（0–1）')+inp('p2','B 組比例（0–1）'):T.mode==='m2'?inp('sd','標準差')+inp('diff','想偵測的差異'):T.mode==='p1'?inp('p','預估比例（0–1）')+inp('d','容許誤差（例如 0.05）'):'')}</div>
  <div class="res" id="cres">${calc()}</div>
  <p class="muted">${T.mode==='p2'?'兩組比較比例（卡方檢定），兩組人數相同。':T.mode==='m2'?'兩組比較平均值（t 檢定），兩組人數相同。':T.mode==='p1'?'例如估計併發症發生率，95% 信賴區間寬度 ±容許誤差。':'邏輯斯迴歸或 Cox 迴歸常用的經驗法則：每個變項至少 10 個事件（事件數取兩種結果中比較少的那一種）。'}這只是粗估，正式的研究設計請找統計師確認，也要考慮失聯和資料缺漏。</p></div>
- <div class="card"><h2>📏 該用哪個報告指引</h2><p class="muted">在<a href="#write">寫論文・投 US</a>分頁有對照表：病例報告用 CARE，回溯世代研究用 STROBE，隨機試驗用 CONSORT，系統性回顧用 PRISMA。</p></div>`}
+ <div class="card"><h2>📏 該用哪個報告指引</h2><p class="muted">在<a href="#write">寫作</a>分頁有對照表：病例報告用 CARE，回溯世代研究用 STROBE，隨機試驗用 CONSORT，系統性回顧用 PRISMA。</p></div>`}
 
 /* ===== 科內 Notion 教學 ===== */
 function rt(a){return (a||[]).map(o=>{let s=esc(o.s);if(o.c)s=`<code>${s}</code>`;if(o.b)s=`<b>${s}</b>`;if(o.i)s=`<i>${s}</i>`;if(o.x)s=`<s>${s}</s>`;if(o.h)s=`<a href="${esc(o.h)}" target="_blank" rel="noopener">${s}</a>`;return s}).join('')}
@@ -509,7 +580,7 @@ function notion(){const pub=NOTION_SITE+docId;
 /* ===== 畫面 ===== */
 function render(){head();
  if(tab==='notion'){$('#main').innerHTML=notion();return}
- if(PUBLIC.includes(tab)){$('#main').innerHTML=tab==='irb'?irb():tab==='write'?write():tools();return}
+ if(PUBLIC.includes(tab)){$('#main').innerHTML=tab==='irb'?irb():tab==='write'?write():tab==='us'?us():tools();return}
  const g=gate();if(g){$('#main').innerHTML=g;return}
  const c=R.cfg||{},top=c.note?`<div class="notice">📣 ${esc(c.note)}</div>`:'';
  $('#main').innerHTML=top+(tab==='papers'?papers():tab==='data'?data():tab==='ideas'?ideas():tab==='wins'?wins():home())}
@@ -518,7 +589,7 @@ function render(){head();
 const rsCache=v=>{const m=AUTH.me();if(m&&v)LS.set('cache',{e:m.email,v})};
 function useR(v){R=v;if(R.stages)STAGES.splice(0,STAGES.length,...R.stages);if(R.types)TYPES.splice(0,TYPES.length,...R.types)}
 async function load(){err='';try{useR(await api('rs.load'));rsCache(R)}catch(e){err=e.message;if(R&&R._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render()}
-function route(){const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)?h:h==='gen'?'irb':h==='us'?'write':'home';form=null;fMsg='';render();
+function route(){const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)?h:h==='gen'?'irb':'home';form=null;fMsg='';render();
  if(h==='gen')setTimeout(()=>{const e=$('#gen');e&&e.scrollIntoView()},50);
  if(tab==='notion'&&AUTH.signedIn()&&!DOC[docId]&&!docBusy)loadDoc(docId)}
 
