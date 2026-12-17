@@ -1256,8 +1256,7 @@
   function looksLikeVisitList(table) {
     let n = 0;
     for (const tr of table.rows || []) {
-      const c = [...tr.children].map(x => textOf(x)).find(x => x);
-      if (c && DATE_RE.test(c)) { if (++n >= 4) return true; }
+      if ([...tr.children].slice(0, 3).some(x => DATE_RE.test(textOf(x)))) { if (++n >= 4) return true; }
     }
     return false;
   }
@@ -2436,6 +2435,7 @@
               ${ck('basicCols', 'stage', '癌登分期', bc.stage)}${ck('basicCols', 'admin', '過敏/DNR/重大傷病', bc.admin)}${ck('basicCols', 'comorb', '共病/過去病史', bc.comorb)}${ck('basicCols', 'bmi', 'BMI', bc.bmi)}${ck('basicCols', 'followUp', '追蹤起迄', bc.followUp)}${ck('basicCols', 'psa', 'PSA趨勢/ADT/ARPI', bc.psa)}
               <div style="font-size:12px;color:#cbd5e1;margin:4px 0 2px">「檢驗」項目群組：</div>
               ${ck('labGroups', 'psa', 'PSA/Testosterone', lg.psa)}${ck('labGroups', 'renal', '腎功能/電解質(Cr/eGFR/Na/K)', lg.renal)}${ck('labGroups', 'cbc', '血球(Hb/WBC/ANC/PLT)', lg.cbc)}${ck('labGroups', 'liver', '肝功能與代謝(ALP/LDH/Ca/Alb/AST/ALT/T-Bil/HbA1c)', lg.liver)}
+              <div style="margin-top:4px"><label style="font-size:12px"><input type="checkbox" class="rxm" ${(ex.onlyTaggedMeds !== undefined ? ex.onlyTaggedMeds : de.onlyTaggedMeds) ? 'checked' : ''}> 「用藥」只留研究相關分類（略過止痛／胃藥等常規用藥）</label></div>
             </div></details>`;
         })()}
         <button data-b="rreset">恢復預設規則</button>
@@ -2523,7 +2523,7 @@
       });
     });
     const readExport = () => {
-      const cfg = { sheets: {}, basicCols: {}, labGroups: {} };
+      const cfg = { sheets: {}, basicCols: {}, labGroups: {}, onlyTaggedMeds: o.querySelector('.rxm') ? o.querySelector('.rxm').checked : true };
       o.querySelectorAll('.rx').forEach(el => { const [g, k] = el.dataset.rx.split('.'); cfg[g][k] = el.checked; });
       return cfg;
     };
