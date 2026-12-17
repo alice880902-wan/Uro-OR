@@ -24,6 +24,7 @@ dataGet_=k=>this.store[k]?JSON.stringify(this.store[k]):'';
 dataSet_=(k,v)=>{this.store[k]=JSON.parse(v)};
 hoDocId=()=>'DOCID';
 shareList_=()=>({all:['ok.doctor@example.com','admin@example.com'],admins:['admin@example.com']});
+meetingScan=()=>'SCANNED';meetingCal=()=>'CAL';
 this.T={doPost,doGet,sessNew_};`, Object.assign(ctx, { store }));
 const T = ctx.T;
 const post = b => JSON.parse(T.doPost({ postData: { contents: JSON.stringify(b) } }).t);
@@ -78,4 +79,12 @@ const bm = post({ action: 'bmtok', sess: sess('ok.doctor@example.com') });
 assert.ok(bm.ok && bm.value.token, JSON.stringify(bm));
 assert.ok(bm.value.exp - Date.now() <= 12 * 3600e3 + 1000 && bm.value.exp - Date.now() > 11 * 3600e3, '書籤憑證應為 12 小時');
 assert.strictEqual(get({ action: 'me', sess: bm.value.token }).value.email, 'ok.doctor@example.com');
+// 行事曆「掃描 Drive」（meetingScan）、「AI 更新行事曆」（meetingCal）：沒登入、沒交班單權限都不能觸發
+for (const [act, v] of [['meetingScan', 'SCANNED'], ['meetingCal', 'CAL']]) {
+  assert.strictEqual(get({ action: act }).err, 'auth', act + ' 沒登入');
+  assert.strictEqual(get({ action: act, sess: sess('new.resident@example.com') }).err, 'auth', act + ' 沒權限');
+  const ok = get({ action: act, sess: sess('ok.doctor@example.com') });
+  assert.ok(ok.ok && ok.value === v, act + ' 核可帳號可以：' + JSON.stringify(ok));
+}
+
 console.log('申請存取權測試通過');
