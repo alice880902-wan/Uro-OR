@@ -69,6 +69,7 @@ tr.off td{opacity:.5}
  .kpis{grid-template-columns:repeat(2,1fr);gap:8px}.kpi{padding:10px}.kpi b{font-size:22px}.kpi span{font-size:12px}.tool{min-height:0}
  table.stack thead{display:none}table.stack tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}table.stack td{border:0;padding:0}table.stack td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--mut)}table.stack input,table.stack select{width:100%}
 }
+.nw details{border-top:1px solid var(--line);padding:6px 0}.nw details:first-of-type{margin-top:6px}.nw summary{cursor:pointer}.nw ul{margin:4px 0 0;padding-left:20px}
 .fbl{list-style:none;padding:0;margin:0}.fbl li{border-top:1px solid var(--line);padding:10px 0}.fbl li:first-child{border-top:0}.fbl li.dn .fbt{opacity:.6}
 textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px}
 .ver{border-left:3px solid var(--line);padding:2px 0 2px 14px;margin:0 0 14px}.ver.cur{border-left-color:var(--scrub)}.ver h3{margin:0;font-size:16px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.ver ul{margin:4px 0 0;padding-left:20px}.ver li{margin:2px 0}
@@ -221,7 +222,7 @@ function home(){if(S.err==='nosync')return setupCard();
    <dt>今晚值班${rd?' <a class="note" href="roster.html">班表</a>':''}<br><button class="btn s" data-act="dutyCopy" style="margin-top:4px">📋 複製貼 LINE</button></dt><dd>${duty||wardTxt||'<span class="note">值班表未匯入（放進 Drive 科務收件匣，或在調度板「人力與能力」匯入）</span>'}</dd>
    ${erDuty?`<dt>泌尿科急診</dt><dd>${erDuty}</dd>`:''}${ibLv.length?`<dt>休假代理</dt><dd>${esc(ibLv.join('；'))}</dd>`:''}
    <dt>住院醫師休假</dt><dd>${lv.length?esc(lv.join('、')):'<span class="note">無</span>'}</dd>
-   <dt>主治休假</dt><dd>${vl.length?vl.join('、'):'<span class="note">無</span>'}</dd></dl></div>${lnCard()}${rulesHub()}${upCard()}${upcoming()}</section>
+   <dt>主治休假</dt><dd>${vl.length?vl.join('、'):'<span class="note">無</span>'}</dd></dl></div>${lnCard()}${rulesHub()}${upCard()}${upcoming()}${newCard()}</section>
  <section><h2>② 工具</h2><div class="grid">${TOOLS.map(tool).join('')}</div>${SOON.length?`<p class="note" style="margin:8px 2px 0">規劃中：${SOON.join('・')}</p>`:''}</section>
  <section><h2>③ 常用連結 <small><a href="#links">編輯</a></small></h2>${lk.length?`<div class="grid">${lk.map(l=>`<a class="tool" href="${esc(l.u)}" target="_blank" rel="noopener"><b>${esc(l.n)}</b><p>${esc(l.d||l.u)}</p></a>`).join('')}</div>`:'<p class="note">還沒有其他連結。可以在「常用連結」分頁加入醫院系統入口等。</p>'}</section>
  <p class="note" style="margin-top:-6px">${CL()[0]?`目前版本 <b>v${esc(CL()[0].v)}</b>・${esc(CL()[0].t)}　`:''}<a href="#fb">💬 意見回饋・更新紀錄 →</a></p>`}
@@ -259,8 +260,25 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 /* 版本紀錄在 changelog.js（async 載入；還沒載入時是空陣列，載入後 onChangelog 重畫） */
 const CL=()=>window.CHANGELOG||[];
-const FBC=['刀房調度板','科務入口','晨會','行事曆','排班','癌症討論會','泌尿科交班','其他'];
-const FROM={or:'刀房調度板',meeting:'晨會',cal:'行事曆',roster:'排班',cc:'癌症討論會',ho:'泌尿科交班',hub:'科務入口'};
+const FBC=['刀房調度板','科務入口','泌尿科科會','行事曆','排班','癌症討論會','泌尿科交班','專科讀書','外科讀書','研究論文','院內小工具','📝 筆記','其他'];
+/* 回饋種類（k）：舊資料沒有 k 當成「其他」；狀態 st：new 新、doing 處理中、done 已解決 */
+const FBK=[['wish','💡 許願'],['bug','🐞 回報問題'],['other','💬 其他']],FBK_ICON={wish:'💡',bug:'🐞',other:'💬'};
+const FBK_PH={wish:'例：希望首頁可以顯示明天的值班',bug:'例：調度板手機版按「匯入」沒有反應（哪一頁、按了什麼、看到什麼）',other:'例：教學第 3 步看不太懂'};
+/* 病人資料防呆：7–8 位數字（像病歷號）或身分證字號就不送出 */
+const FB_PHI=/(^|\D)\d{7,8}(\D|$)|(^|[^A-Za-z])[A-Za-z][12]\d{8}(\D|$)/;
+let fbKind='wish',fbFocus='';
+/* ===== 🆕 這週新功能（首頁）：changelog.js 近 7 天的紀錄（每個 PR 合併時加一筆，所以會自己更新）。
+   「新」＝這台裝置上次打開首頁之後才加的（localStorage clseen）。 ===== */
+const CL_SEEN0=LS.get('clseen');let clMarked=false;
+function newCard(){const L=CL(),wish='<a class="btn p s" href="#fb" data-act="wish" style="text-decoration:none;display:inline-flex;align-items:center">💡 許願／回報問題</a>';
+ if(!L.length)return `<div class="card" style="margin-top:10px"><div class="row" style="justify-content:space-between"><b>🆕 這週新功能</b>${wish}</div></div>`;
+ if(!clMarked){clMarked=true;LS.set('clseen',L[0].v)}
+ const wk=addD(today,-6),W=L.filter(c=>c.d>=wk),si=CL_SEEN0?L.findIndex(c=>c.v===CL_SEEN0):-1;
+ const isNew=c=>!!CL_SEEN0&&(si<0||L.indexOf(c)<si),nNew=W.filter(isNew).length;
+ return `<div class="card nw" style="margin-top:10px"><div class="row" style="justify-content:space-between;align-items:center"><b>🆕 這週新功能 <small class="note">${W.length?W.length+' 項・近 7 天':'近 7 天沒有新功能'}</small>${nNew?` <span class="chip a">${nNew} 項新的</span>`:''}</b>${wish}</div>
+  ${W.slice(0,5).map(c=>`<details><summary>${isNew(c)?'<span class="chip a">新</span> ':''}${esc(c.t)} <small class="note">${md(c.d)}・${c.s.map(esc).join('、')}</small></summary><ul>${c.i.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>`).join('')}
+  <p class="note" style="margin:6px 0 0">${W.length>5?`還有 ${W.length-5} 項，`:''}<a href="#fb" data-act="vers">看全部更新紀錄 →</a>　有想要的功能或遇到問題，按右上「💡 許願／回報問題」。</p></div>`}
+const FROM={or:'刀房調度板',meeting:'泌尿科科會',cal:'行事曆',roster:'排班',cc:'癌症討論會',ho:'泌尿科交班',hub:'科務入口'};
 let fbShow='open',fbMsg='',fbDraft='';
 /* 🔄 立即更新 Apps Script（Updater.gs 的 ghStatus_／ghWebUpdate_）：狀態打開回饋頁時讀一次；更新要登入核可帳號 */
 let ghSt=null,ghBusy=false,ghMsg='',ghLoading=false;
@@ -277,13 +295,15 @@ async function fbSave(mut){if(S.fb&&S.fb.items)mut(S.fb.items);fbMsg='儲存中�
 function fbPage(){if(S.err==='nosync')return setupCard();
  const all=fbItems().slice().sort((a,b)=>String(b.at).localeCompare(String(a.at)));const open=all.filter(f=>f.st!=='done'),done=all.filter(f=>f.st==='done');
  const pre=FROM[new URLSearchParams(location.search).get('from')]||'';
- const item=f=>`<li class="${f.st==='done'?'dn':''}"><div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap"><label class="row" style="gap:8px;align-items:flex-start;flex:1;flex-wrap:nowrap"><input type="checkbox" data-ch="fbDone" data-id="${esc(f.id)}" ${f.st==='done'?'checked':''} style="width:22px;height:22px;min-height:0;flex:none;margin-top:2px" aria-label="已解決"><span><span class="chip">${esc(f.cat||'其他')}</span> <b>${esc(f.name||'匿名')}</b> <span class="note">${esc(String(f.at||'').replace('T',' ').slice(0,16))}</span><span class="fbt" style="display:block;margin-top:4px;white-space:pre-wrap">${esc(f.text)}</span></span></label><button class="btn s" data-act="fbdel" data-id="${esc(f.id)}" aria-label="刪除">✕</button></div>
+ const item=f=>`<li class="${f.st==='done'?'dn':''}"><div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap"><label class="row" style="gap:8px;align-items:flex-start;flex:1;flex-wrap:nowrap"><input type="checkbox" data-ch="fbDone" data-id="${esc(f.id)}" ${f.st==='done'?'checked':''} style="width:22px;height:22px;min-height:0;flex:none;margin-top:2px" aria-label="已解決"><span>${FBK_ICON[f.k]?FBK_ICON[f.k]+' ':''}<span class="chip">${esc(f.cat||'其他')}</span>${f.st==='doing'?' <span class="chip a">🔧 處理中</span>':''} <b>${esc(f.name||'匿名')}</b> <span class="note">${esc(String(f.at||'').replace('T',' ').slice(0,16))}</span><span class="fbt" style="display:block;margin-top:4px;white-space:pre-wrap">${esc(f.text)}</span></span></label><span class="row" style="gap:6px;flex-wrap:nowrap;flex:none">${f.st==='done'?'':`<button class="btn s" data-act="fbdoing" data-id="${esc(f.id)}" title="${f.st==='doing'?'改回「新」':'標成有人在做'}">${f.st==='doing'?'↩︎ 取消處理中':'🔧 處理中'}</button>`}<button class="btn s" data-act="fbdel" data-id="${esc(f.id)}" aria-label="刪除">✕</button></span></div>
   <input data-ch="fbRe" data-id="${esc(f.id)}" value="${esc(f.re||'')}" placeholder="回覆（例：已在 v${esc((CL()[0]||{}).v||'…')} 加入）" style="width:100%;margin-top:6px"></li>`;
  const L=fbShow==='done'?done:open;
- return `<section class="card"><h2>💬 意見回饋 <small>刀房調度板、科務入口、泌尿科科會、癌症討論會的建議與問題都寫在這裡</small></h2>
-  <div class="row"><input id="fbName" placeholder="你的名字（可不填）" style="width:160px" value="${esc(LS.get('fbname')||(window.AUTH?AUTH.name():''))}"><select id="fbCat" aria-label="哪個網站">${FBC.map(c=>`<option ${c===pre?'selected':''}>${c}</option>`).join('')}</select></div>
-  <textarea id="fbText" rows="3" style="width:100%;margin-top:8px" placeholder="例：希望首頁可以顯示明天的值班…（請勿填病人姓名或病歷號）">${esc(fbDraft)}</textarea>
-  <div class="row"><button class="btn p" data-act="fbadd">送出回饋</button><span class="note">${esc(fbMsg)}</span></div></section>
+ return `<section class="card"><h2>💡 許願／回報問題 <small>想要的新功能、遇到的問題，寫一句話就好；管理者和協作者會從這裡挑來做，做好會寫在下面的版本紀錄</small></h2>
+  <div class="seg" style="margin-bottom:8px">${FBK.map(([k,v])=>`<button class="${fbKind===k?'on':''}" data-act="fbkind" data-v="${k}">${v}</button>`).join('')}</div>
+  <div class="row"><input id="fbName" list="fbPeople" placeholder="你的名字（可不填）" style="width:160px" value="${esc(LS.get('fbname')||(window.AUTH?AUTH.name():''))}"><datalist id="fbPeople">${P().filter(p=>p.on!==false).map(p=>`<option value="${esc(p.n)}">`).join('')}</datalist><select id="fbCat" aria-label="哪個網站">${FBC.map(c=>`<option ${c===pre?'selected':''}>${c}</option>`).join('')}</select></div>
+  <textarea id="fbText" rows="3" style="width:100%;margin-top:8px" placeholder="${esc(FBK_PH[fbKind])}">${esc(fbDraft)}</textarea>
+  <p class="note" style="margin:4px 0 6px">⚠️ 這裡大家都看得到，<b>請勿填病人姓名、病歷號、身分證字號或病情</b>；有 7–8 位數字或身分證字號會擋下不送。</p>
+  <div class="row"><button class="btn p" data-act="fbadd">送出</button><span class="note">${esc(fbMsg)}</span></div></section>
  <section class="card" style="margin-top:14px"><h2>🛠️ 想自己動手加功能？ <small>用 AI 改網站，合併後直接上線</small></h2>
   <p class="note" style="margin:4px 0 8px">不會寫程式也可以：用 Claude Code、ChatGPT（Codex）、GitHub Copilot、Google Jules 等 AI 工具，白話描述你想要的功能，AI 會修改程式、送出修改申請（PR）並自己合併，不用等審核，幾分鐘後網站就更新。請先把 GitHub 帳號告訴管理者開權限；合併前請先看過截圖，改壞了可以還原。這個專案是公開的，<b>不要給 AI 任何病人資料</b>。</p>
   <div class="row"><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="${GH_GUIDE}" target="_blank" rel="noopener">📖 看教學（協作說明）</a><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="https://github.com/ttimcom-hue/Uro-OR" target="_blank" rel="noopener">GitHub 專案</a></div>
@@ -291,9 +311,9 @@ function fbPage(){if(S.err==='nosync')return setupCard();
   <p class="note" style="margin:4px 0 6px">網頁（GitHub Pages）合併後 1–2 分鐘就更新；伺服器程式（<code>Code.gs</code> 等：資料同步、Google 網址版網頁、LINE 機器人、交班單小幫手）平常每小時才自動更新一次。合併後按這裡馬上更新，就能立刻看到成果。</p>
   <p class="note" style="margin:0 0 6px">${ghTxt()}</p>
   <div class="row"><button class="btn p" data-act="ghup" ${ghBusy?'disabled':''}>${ghBusy?'更新中…（約 30 秒）':'🔄 立即更新'}</button><button class="btn" data-act="ghst" ${ghBusy?'disabled':''}>重新檢查</button></div>${ghMsg?`<p class="note" style="margin-top:6px"><b>${esc(ghMsg)}</b></p>`:''}</div></section>
- <section class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="seg"><button class="${fbShow==='open'?'on':''}" data-act="fbshow" data-v="open">待處理 ${open.length}</button><button class="${fbShow==='done'?'on':''}" data-act="fbshow" data-v="done">已解決 ${done.length}</button></div><span class="note">處理完把左邊打勾，就會移到「已解決」。</span></div>
+ <section class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="seg"><button class="${fbShow==='open'?'on':''}" data-act="fbshow" data-v="open">待處理 ${open.length}</button><button class="${fbShow==='done'?'on':''}" data-act="fbshow" data-v="done">已解決 ${done.length}</button></div><span class="note">開始做時按「🔧 處理中」，做完把左邊打勾，就會移到「已解決」。</span></div>
   ${L.length?`<ul class="fbl">${L.map(item).join('')}</ul>`:`<p class="note">${fbShow==='done'?'還沒有已解決的回饋。':'沒有待處理的回饋。'}</p>`}</section>
- <section class="card" style="margin-top:14px"><h2>📋 版本紀錄 <small>${CL()[0]?'目前 v'+esc(CL()[0].v):'載入中…'}</small></h2>
+ <section class="card" id="vers" style="margin-top:14px"><h2>📋 版本紀錄 <small>${CL()[0]?'目前 v'+esc(CL()[0].v):'載入中…'}</small></h2>
   ${CL().map((c,i)=>`<div class="ver ${i?'':'cur'}"><h3><span class="t">v${c.v}</span>${esc(c.t)} <small class="note">${md(c.d)}・${c.s.map(esc).join('、')}</small></h3><ul>${c.i.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</section>`}
 
 /* ===== 👤 我的帳號（#me）：Google 登入、核可狀態、個人偏好（存在伺服器 user/<email>，各網站共用） ===== */
@@ -415,7 +435,7 @@ function guidePage(){
   <dt>看不到交班、癌症討論會？</dt><dd>先用 Google 帳號登入；登入後還是看不到，按「📨 申請存取權」，管理者會收到通知。</dd>
   <dt>有新公告時想收到通知？</dt><dd>登入後到 <a href="#me">👤 我的帳號</a> 按「🔔 開啟這台裝置的通知」，再按「送一則測試」確認。iPhone 要先加到主畫面、從主畫面打開才能開（iOS 16.4 以上）。通知不含病人資料；急診刀通知目前沒有開。</dd>
   <dt>畫面不是最新的？</dt><dd>右上角會顯示「已同步」或「更新中…」；手機往下拉重新整理就好。</dd>
-  <dt>有問題、想要新功能？</dt><dd>寫在 <a href="#fb">💬 回饋・更新</a>，也看得到每次更新了什麼。</dd>
+  <dt>有問題、想要新功能？</dt><dd>首頁「🆕 這週新功能」旁按「💡 許願／回報問題」，寫一句話就好（在 <a href="#fb">💬 回饋・更新</a>）。首頁也會列出近 7 天上線的新功能，每天最多一則通知。</dd>
  </dl></div></section>`}
 /* 科務入口分頁列：入口自己的頁面；調度板、行事曆、排班、癌症討論會、交班、晨會是獨立網站（分隔線後的連結）。 */
 function hubTabs(pg){return [['home','首頁'],['notes','📝 筆記'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新'],['guide','📖 教學']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'#'+k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')
@@ -613,7 +633,8 @@ function render(){const pg=page();if(pg==='ho'){location.replace('handoff.html')
  $('#inst').innerHTML=(window.AUTH?AUTH.badge('#me')+' ':'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a> '+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  if(S.loading&&!S.people&&S.err!=='nosync'){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
  if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();ntToggle();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntStatus();ntConf().then(w=>{ntFillTypes(w.types);const bb=$('#nt-brbtn');if(bb&&w.browse)bb.style.display='';const e=$('#nt-owner');if(e&&w.owner)e.insertAdjacentHTML('beforeend',` 不是你自己的檔案時，請先共用給 <b>${esc(w.owner)}</b>（檢視者即可），或設成「知道連結的人都能查看」。`)}).catch(()=>{})}return}
- $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='guide'?guidePage():pg==='me'?mePage():home()}
+ $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='guide'?guidePage():pg==='me'?mePage():home();
+ if(pg==='fb'&&fbFocus){const f=fbFocus;fbFocus='';const el=f==='vers'?$('#vers'):$('#fbText');if(el){el.scrollIntoView({block:'start'});if(f==='wish')el.focus({preventScroll:true})}}}
 
 async function savePeople(mut){saving++;render();try{const fresh=(await get('common/people'))||S.people||{people:[]};fresh.people=fresh.people||[];
   if(S.people&&S.people.seeded&&!fresh.ts)fresh.people=S.people.people;delete fresh.seeded;mut(fresh);fresh.ts=Date.now();await set('common/people',fresh);S.people=fresh}catch(e){alert('儲存失敗，請稍後再試')}saving--;render()}
@@ -622,11 +643,14 @@ async function saveLinks(){try{await set('common/links',S.links);const m=$('#lms
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act;
  if(k==='filt'){filt=b.dataset.v;render()}
  if(k==='fbshow'){fbShow=b.dataset.v;render()}
+ if(k==='fbkind'){const t=$('#fbText');if(t)fbDraft=t.value;fbKind=b.dataset.v;render();return}
+ if(k==='wish'||k==='vers'){fbFocus=k;if(page()==='fb')render();return}
+ if(k==='fbdoing'){const id=b.dataset.id;fbSave(L=>{const x=L.find(y=>y.id===id);if(x&&x.st!=='done')x.st=x.st==='doing'?'new':'doing'});return}
  if(k==='ghup'){ghUpdate();return}
  if(k==='ghst'){ghSt=null;ghMsg='';render();return}
  if(k==='fbdel'){if(!confirm('刪除這則回饋？'))return;const id=b.dataset.id;fbSave(L=>{const i=L.findIndex(x=>x.id===id);if(i>=0)L.splice(i,1)})}
- if(k==='fbadd'){const t=$('#fbText').value.trim();if(!t){fbMsg='請先寫下內容';render();return}const name=$('#fbName').value.trim(),cat=$('#fbCat').value;LS.set('fbname',name);const n=new Date(),pad=x=>String(x).padStart(2,'0');
-  const f={id:'f'+Date.now().toString(36),name,cat,text:t,at:`${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())}T${pad(n.getHours())}:${pad(n.getMinutes())}`,st:'new'};fbShow='open';fbDraft=t;fbSave(L=>L.push(f)).then(()=>{if(fbMsg==='已儲存'){fbDraft='';fbMsg='已送出，謝謝！';render()}})}
+ if(k==='fbadd'){const t=$('#fbText').value.trim();if(!t){fbMsg='請先寫下內容';render();return}if(FB_PHI.test(t)){fbDraft=t;fbMsg='內容看起來有病歷號或身分證字號，請拿掉病人資料再送出';render();return}const name=$('#fbName').value.trim(),cat=$('#fbCat').value;LS.set('fbname',name);const n=new Date(),pad=x=>String(x).padStart(2,'0');
+  const f={id:'f'+Date.now().toString(36),name,cat,k:fbKind,text:t,at:`${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())}T${pad(n.getHours())}:${pad(n.getMinutes())}`,st:'new'};fbShow='open';fbDraft=t;fbSave(L=>L.push(f)).then(()=>{if(fbMsg==='已儲存'){fbDraft='';fbMsg='已送出，謝謝！';render()}})}
  if(k==='add'){const r=b.dataset.r;const p={id:'p'+Date.now().toString(36),n:'新成員',full:'',role:r,lv:r==='R'?'R1':r==='F'?'Fellow':r==='NP'?'專科護理師':'主治醫師',on:true,ts:Date.now()};savePeople(f=>f.people.push(p))}
  if(k==='ladd'){S.links=S.links||{items:[]};S.links.items.push({n:'新連結',u:'',d:''});render();saveLinks()}
  if(k==='ldel'){S.links.items.splice(+b.dataset.i,1);render();saveLinks()}
