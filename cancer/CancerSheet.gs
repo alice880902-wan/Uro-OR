@@ -46,7 +46,7 @@ function q_(name) { return "'" + name + "'"; }
 function csTrackerG_(r) { return `=IF(D${r}="","",D${r}-(MOD(WEEKDAY(D${r})-6,7)+1))`; }
 function csTrackerH_(r) {
   return `=IF(D${r}="","",IF(A${r}="待討論",IF(G${r}<TODAY(),"⚠ 已過最晚討論日",IF(G${r}-TODAY()<=14,"⚠ 需排入討論會","")),` +
-    `IF(AND(OR(A${r}="已討論-待手術",A${r}="已排入"),D${r}<TODAY()),"手術日已過，請更新","")))`;
+    `IF(AND(OR(A${r}="已討論-待手術",A${r}="已排入",A${r}="待確認",A${r}="暫緩/改期"),D${r}<TODAY()),"手術日已過，請更新","")))`;
 }
 // 下次討論會：上半「已排入這次」，下半「還沒討論、可挑」（依手術日）。欄：提示,手術日,姓名,病歷號,主治,預定手術,診斷
 function csNextFormula_() {
@@ -632,15 +632,65 @@ function cancerSync() {
     const st = csSettings_(ss);
     try { csFixRaw_(ss); } catch (e) { console.log('刀表格式轉換失敗', e); }
     const added = st.autoAdd ? csAutoAdd_(ss) : 0;
+    let adv = 0;
+    try { adv = csAdvance_(ss); } catch (e) { console.log('狀態自動更新失敗', e); }
     let dv = 0;
     try { dv = csSyncDv_(ss); } catch (e) { console.log('達文西術前同步失敗', e); }
     let doc;
     try { doc = csSyncDoc_(ss, st); } catch (e) { doc = '同步交班單失敗：' + (e && e.message || e); }
-    const msg = (added ? '自動加入 ' + added + ' 位新個案；' : '') + (dv ? '達文西術前新增 ' + dv + ' 位；' : '') + doc;
+    const msg = (added ? '自動加入 ' + added + ' 位新個案；' : '') + (adv ? '狀態自動更新 ' + adv + ' 位；' : '') + (dv ? '達文西術前新增 ' + dv + ' 位；' : '') + doc;
     console.log(msg);
     try { ss.getSheetByName(CS.HELP).getRange('C2').setValue('最後同步 ' + Utilities.formatDate(new Date(), 'Asia/Taipei', 'M/d HH:mm') + '：' + msg); } catch (e) { /* 說明頁不在就算了 */ }
     return msg;
   } finally { lock.releaseLock(); }
+}
+
+// ---------- 狀態自動往前推（每次 cancerSync：每小時、編輯後、匯入刀表時）----------
+// 討論會開完、手術開完後狀態常常沒人改，病人就從「注意事項」和交班單消失（2026-12-18 只剩 1 位）。
+// 1) 開刀證據：刀表候選裡已在追蹤表的病人，刀表日期 ≤ 今天（當天的刀表還有他）→ 記在自動紀錄 or:[yyyy-MM-dd]
+// 2) 已排入、討論會日期已過 → 已討論-待手術；手術日也過了：有那天的開刀證據＝已開刀，沒有＝待確認
+// 3) 已討論-待手術／待確認／暫緩/改期、手術日已過、有那天的開刀證據 → 已開刀
+// 改過的在 N 欄加一行「M/D 自動：舊→新」。沒有證據的不動，H 欄提醒「手術日已過，請更新」，手機版「⚠ 狀態要更新」那組會列出來。
+function csAdvance_(ss) {
+  const trk = ss.getSheetByName(CS.TRK), n = trk.getLastRow();
+  if (n < 2) return 0;
+  const ymd = d => d instanceof Date ? Utilities.formatDate(d, 'Asia/Taipei', 'yyyy-MM-dd') : '';
+  const T = x => String(x == null ? '' : x).trim().replace(/^'/, '');
+  const t0 = ymd(csToday_());
+  const v = trk.getRange(2, 1, n - 1, 14).getValues();
+  const inTrk = new Set(v.map(r => T(r[2])).filter(String));
+  const cand = ss.getSheetByName(CS.CAND);
+  if (cand && cand.getLastRow() >= 8) {
+    const seen = new Map();
+    cand.getRange(8, 1, cand.getLastRow() - 7, 4).getValues().forEach(r => {
+      const mrn = T(r[2]), d = ymd(r[3]);
+      if (!/^\d{8}$/.test(mrn) || !inTrk.has(mrn) || !d || d > t0) return;
+      if (!seen.has(mrn)) seen.set(mrn, new Set());
+      seen.get(mrn).add(d);
+    });
+    seen.forEach((ds, mrn) => {
+      const au = csAutoGet_(mrn), or = new Set(au.or || []), k = or.size;
+      ds.forEach(d => or.add(d));
+      if (or.size !== k) { au.or = [...or].sort().slice(-6); csAutoSet_(mrn, au); }
+    });
+  }
+  const done = (mrn, d) => !!d && !!mrn && (csAutoGet_(mrn).or || []).includes(d);
+  const md = Utilities.formatDate(new Date(), 'Asia/Taipei', 'M/d');
+  let k = 0;
+  v.forEach((r, i) => {
+    const st = T(r[0]), mrn = T(r[2]);
+    if (!mrn && !T(r[1])) return;
+    const d = ymd(r[3]), f = ymd(r[5]);
+    let to = '';
+    if (st === '已排入' && f && f < t0) to = d && d < t0 ? (done(mrn, d) ? '已開刀' : '待確認') : '已討論-待手術';
+    else if (CS_OPEN.includes(st) && d && d < t0 && done(mrn, d)) to = '已開刀';
+    if (!to || to === st) return;
+    trk.getRange(i + 2, 1).setValue(to);
+    const nt = String(r[13] == null ? '' : r[13]).trim();
+    trk.getRange(i + 2, 14).setValue((nt ? nt + '\n' : '') + md + ' 自動：' + st + '→' + to);
+    k++;
+  });
+  return k;
 }
 
 function csAutoAdd_(ss) {
@@ -1339,7 +1389,7 @@ function csParseAgendaText_(text, f) {
 
 // ---------- 手機版（cancer.html「📱 手機版」）----------
 // 病人資料只經過這裡：要 Google 登入且是核可帳號（canPHI_，在 Code.gs）。POST action=cc：
-//   op:'load' → 本週討論（已排入）、討論後待手術、待討論 三組名單（含達文西術前摘要）
+//   op:'load' → 本週討論（已排入）、討論後待手術、⚠ 狀態要更新（討論會或手術日已過）、待討論 四組名單（含達文西術前摘要）
 //   op:'save' → 改一位病人的 狀態／討論會日期／討論結論(K)／Plan(O)；送來 prev（打開時的值），被別人改過就回 conflict
 function ccApi_(b) {
   if (typeof canPHI_ === 'function' && !canPHI_(b.sess)) throw new Error('auth');
@@ -1393,14 +1443,15 @@ function ccLoad_() {
   out.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
   return { at: Date.now(), today: t0, next: ymd(csNextMtg_()), list: out, status: CS_STATUS };
 }
-// 個案追蹤一列 → 手機版卡片資料；不屬於三組（本週討論／討論後待手術／待討論）的回傳 null
+// 個案追蹤一列 → 手機版卡片資料；不屬於四組（本週討論／討論後待手術／狀態要更新／待討論）的回傳 null
 function ccItem_(r, dvBy, t0) {
   const ymd = d => d instanceof Date ? Utilities.formatDate(d, 'Asia/Taipei', 'yyyy-MM-dd') : '';
   const T = x => String(x == null ? '' : x).trim().replace(/^'/, '');
   const st = T(r[0]), mrn = T(r[2]);
   if (!mrn && !T(r[1])) return null;
   const d = ymd(r[3]), f = ymd(r[5]);
-  const g = st === '已排入' && f >= t0 ? 'mtg' : CS_OPEN.includes(st) && (!d || d >= t0) ? 'todo' : st === '待討論' ? 'pend' : '';
+  // fix：討論會或手術日已過、狀態還沒改（每小時會自動更新看得出來的；剩下的要人確認）
+  const g = st === '已排入' && f >= t0 ? 'mtg' : st === '已排入' || (CS_OPEN.includes(st) && d && d < t0) ? 'fix' : CS_OPEN.includes(st) ? 'todo' : st === '待討論' ? 'pend' : '';
   if (!g) return null;
   const dv = dvBy.get(mrn) || [];
   const bx = [T(dv[9]), dv[10] instanceof Date ? Utilities.formatDate(dv[10], 'Asia/Taipei', 'M/d') : T(dv[10])].filter(Boolean).join(' ');
