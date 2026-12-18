@@ -1,12 +1,12 @@
-// 科務入口「💡 許願／回報問題」與首頁「🆕 這週新功能」測試（不用瀏覽器）：node test/hub-wish-test.js
-// 把 hub.html 主程式放進 Node 的 vm（假 DOM），直接呼叫 newCard()、fbPage() 與 FB_PHI 檢查輸出。
+// 科務入口「💡 許願／回報問題」與回饋・更新頁「🆕 這週新功能」測試（不用瀏覽器）：node test/hub-wish-test.js
+// 把 hub.html 主程式放進 Node 的 vm（假 DOM），直接呼叫 newsCard()、fbEntry()、fbPage() 與 FB_PHI 檢查輸出。
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 const ROOT = path.join(__dirname, '..');
 function load(seen) {
   const html = fs.readFileSync(path.join(ROOT, 'hub.html'), 'utf8');
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-  const main = scripts.findIndex(s => s.includes('function newCard'));
-  assert(main >= 0, 'hub.html 要有 newCard');
+  const main = scripts.findIndex(s => s.includes('function newsCard'));
+  assert(main >= 0, 'hub.html 要有 newsCard');
   scripts[main] = scripts[main].replace(/\}\s*$/, '\nwindow.__ev=c=>eval(c);}');
   const store = {}, el = () => ({ textContent: '', innerHTML: '', value: '', style: {}, dataset: {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], classList: { add() {}, remove() {}, toggle() {} }, insertAdjacentHTML() {}, focus() {}, scrollIntoView() {} });
   if (seen !== undefined) store['or:clseen'] = JSON.stringify(seen);
@@ -27,23 +27,31 @@ const CL = [
   { v: 'b', d: D(3), t: '三天前的功能', s: ['刀房調度板'], i: ['摘要二'] },
   { v: 'a', d: D(10), t: '十天前的功能', s: ['行事曆'], i: ['摘要三'] }];
 
-// 1) 這週新功能：只列近 7 天、標出上次之後新加的、記下看過的版本、跳脫 HTML
+// 1) 這週新功能：在「💬 回饋・更新」頁最上面，只列近 7 天、標出上次之後新加的、記下看過的版本、跳脫 HTML
 { const { ctx, store, ev } = load('b'); ctx.CHANGELOG = CL;
-  const h = ev('newCard()');
+  const h = ev('newsCard()');
   assert(/🆕 這週新功能/.test(h) && /2 項・近 7 天/.test(h), '近 7 天 2 項');
   assert(!/十天前/.test(h), '超過 7 天的不列');
   assert(/1 項新的/.test(h) && (h.match(/class="chip a">新</g) || []).length === 1, '上次看到 b，只有 c 是新的');
   assert(/今天的功能 &lt;b&gt;/.test(h), '標題要跳脫');
   assert(/data-act="wish"[^>]*>💡 許願／回報問題/.test(h), '有許願按鈕');
-  assert.strictEqual(JSON.parse(store['or:clseen']), 'c', '記下這次看到的最新版本');
-  console.log('✓ 首頁「🆕 這週新功能」') }
-{ const { ctx, ev } = load(); ctx.CHANGELOG = CL; const h = ev('newCard()');
-  assert(!/項新的/.test(h), '第一次打開不標「新」') }
-{ const { ctx, ev } = load('c'); ctx.CHANGELOG = []; const h = ev('newCard()');
-  assert(/💡 許願／回報問題/.test(h), '版本紀錄還沒載入也有許願按鈕') }
+  assert.strictEqual(JSON.parse(store['or:clseen']), 'c', '打開回饋頁時記下最新版本');
+  assert(/1 項新的/.test(ev('newsCard()')), '同一次瀏覽重畫仍標著新的');
+  console.log('✓ 回饋・更新頁「🆕 這週新功能」') }
+{ const { ctx, ev } = load(); ctx.CHANGELOG = CL; assert(!/項新的/.test(ev('newsCard()')), '第一次打開不標「新」') }
 { const { ctx, ev } = load(); ctx.CHANGELOG = Array.from({ length: 8 }, (_, i) => ({ v: 'v' + i, d: D(0), t: '功能' + i, s: ['科務入口'], i: ['x'] }));
-  const h = ev('newCard()'); assert.strictEqual((h.match(/<details>/g) || []).length, 5, '最多列 5 項'); assert(/還有 3 項/.test(h)) }
-assert(/\$\{newCard\(\)\}/.test(fs.readFileSync(path.join(ROOT, 'hub.html'), 'utf8')), '首頁要放 newCard()');
+  const h = ev('newsCard()'); assert.strictEqual((h.match(/<details>/g) || []).length, 5, '最多列 5 項'); assert(/還有 3 項/.test(h)) }
+// 首頁只留一行入口：不展開功能清單、不會把「新」記成看過
+{ const { ctx, store, ev } = load('b'); ctx.CHANGELOG = CL;
+  const h = ev('fbEntry()');
+  assert(/💬 回饋・更新/.test(h) && /這週 2 項新功能/.test(h) && /1 項新的/.test(h), '入口顯示本週數量與新的');
+  assert(!/<details>/.test(h) && !/今天的功能/.test(h), '首頁不列功能內容');
+  assert(/href="#fb"[^>]*data-act="wish"[^>]*>💡 許願／回報問題/.test(h), '入口有許願按鈕');
+  assert.strictEqual(JSON.parse(store['or:clseen']), 'b', '首頁不記成看過') }
+{ const { ctx, ev } = load('c'); ctx.CHANGELOG = []; assert(/💡 許願／回報問題/.test(ev('fbEntry()')), '版本紀錄還沒載入也有入口') }
+{ const hub = fs.readFileSync(path.join(ROOT, 'hub.html'), 'utf8');
+  assert(/\$\{fbEntry\(\)\}/.test(hub) && !/\$\{newCard\(\)\}/.test(hub), '首頁放 fbEntry()，不再放整張卡');
+  console.log('✓ 首頁只留一行入口') }
 
 // 2) 許願表單：種類、名冊姓名（只列在職）、病人資料提醒；處理中狀態
 { const { ctx, ev } = load(); ctx.CHANGELOG = CL;
@@ -59,6 +67,8 @@ assert(/\$\{newCard\(\)\}/.test(fs.readFileSync(path.join(ROOT, 'hub.html'), 'ut
   assert(/data-act="fbdoing" data-id="f1"[^>]*>↩︎ 取消處理中/.test(h) && /data-act="fbdoing" data-id="f2"[^>]*>🔧 處理中/.test(h), '處理中按鈕');
   assert(/<span class="chip">晨會<\/span>/.test(h), '舊資料（沒有 k、舊類別）照常顯示');
   assert(/id="vers"/.test(h), '版本紀錄有錨點');
+  const iN = h.indexOf('🆕 這週新功能'), iF = h.indexOf('id="wish"'), iL = h.indexOf('data-act="fbshow"'), iT = h.indexOf('🛠️ 想自己動手'), iV = h.indexOf('id="vers"');
+  assert(iN >= 0 && iN < iF && iF < iL && iL < iT && iT < iV, '順序：這週新功能 → 許願表單 → 待處理清單 → 自己動手 → 版本紀錄');
   console.log('✓ 「💡 許願／回報問題」表單與處理中狀態') }
 
 // 3) 病人資料防呆
