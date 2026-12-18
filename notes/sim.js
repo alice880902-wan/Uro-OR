@@ -872,7 +872,7 @@ function checkShelf(out) {
   assert.ok(txt(paper.id).includes('考點卡'), '論文也有考點卡');
   assert.ok(quizPrompts.some(t => t.includes('期刊論文') && t.includes('3 題單選題') && t.includes('5 張填空卡')), '論文用 BOOK_QUIZ_COUNTS：3 題＋5 張');
   assert.ok(quizPrompts.some(t => t.includes('教科書章節') && t.includes('10 題單選題')), '教科書照 BOOK_QUIZ_MCQ');
-  assert.ok(detailPrompts.some(t => t.includes('期刊論文') && t.includes('PICO 摘要') && !t.includes('需核對原檔') && t.includes('warn 區塊') && t.includes('**小標籤**')), '論文細節萃取有 PICO、警示框、易讀格式規則；數值出處預設關閉');
+  assert.ok(detailPrompts.some(t => t.includes('期刊論文') && t.includes('PICO 摘要') && !t.includes('需核對原檔') && t.includes('warn 區塊') && t.includes('**小標籤**') && t.includes('**整理表：')), '論文細節萃取有 PICO、整理表、警示框、易讀格式規則；數值出處預設關閉');
   const anki = Object.keys(subfolders).find(k => subfolders[k].name === 'Anki');
   assert.ok(anki && subfolders[anki].parent === 'book', 'Anki 資料夾建在 BOOK_FOLDER_ID 底下');
   const csv12 = Object.values(files).find(f => f.folder === anki && f.name === 'Ch 12.csv');
