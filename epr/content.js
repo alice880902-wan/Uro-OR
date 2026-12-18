@@ -2396,7 +2396,7 @@
       <div class="sumNote" style="${summaryOnly ? '' : 'display:none'};font-size:12px;color:${autoN ? '#86efac' : '#fbbf24'};margin:4px 0">
         ${autoN ? `✓ 找到 ${autoN} 筆就診，可以直接開始` : '目前在病人首頁也沒關係：開始後會自動切到「彙總」找就診清單'}</div>
       </div>
-      <details style="margin-top:6px"><summary style="cursor:pointer">🔎 開啟其他病歷</summary>
+      <details style="margin-top:6px"><summary style="cursor:pointer">🔎 開啟其他病歷 <span style="font-size:12px;color:#cbd5e1">（輸入B20818不然打不開）</span></summary>
         <div style="margin:4px 0"><input class="ocno" inputmode="numeric" placeholder="輸入病歷號，Enter" style="width:130px;${inp}">
         <button data-b="open">開啟 ↗</button></div>
         <div class="omsg" style="font-size:12px;color:${remembered ? '#86efac' : '#fbbf24'}">${remembered ? '✓ 已記住你的病歷網址' : '尚未記住網址：在有查到病人的頁面開面板就會自動記住'}</div>

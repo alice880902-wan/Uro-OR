@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.17 23:26#29a14832（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.18 09:19#7fcd5721（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -1434,7 +1434,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.17 23:26";
+  const EPR_BUILD = "2026.12.18 09:19";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -3825,7 +3825,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       <div class="sumNote" style="${summaryOnly ? '' : 'display:none'};font-size:12px;color:${autoN ? '#86efac' : '#fbbf24'};margin:4px 0">
         ${autoN ? `✓ 找到 ${autoN} 筆就診，可以直接開始` : '目前在病人首頁也沒關係：開始後會自動切到「彙總」找就診清單'}</div>
       </div>
-      <details style="margin-top:6px"><summary style="cursor:pointer">🔎 開啟其他病歷</summary>
+      <details style="margin-top:6px"><summary style="cursor:pointer">🔎 開啟其他病歷 <span style="font-size:12px;color:#cbd5e1">（輸入B20818不然打不開）</span></summary>
         <div style="margin:4px 0"><input class="ocno" inputmode="numeric" placeholder="輸入病歷號，Enter" style="width:130px;${inp}">
         <button data-b="open">開啟 ↗</button></div>
         <div class="omsg" style="font-size:12px;color:${remembered ? '#86efac' : '#fbbf24'}">${remembered ? '✓ 已記住你的病歷網址' : '尚未記住網址：在有查到病人的頁面開面板就會自動記住'}</div>
