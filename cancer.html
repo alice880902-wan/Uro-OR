@@ -99,6 +99,8 @@ setTimeout(function(){show('載入逾時（15 秒）')},15000);
 })();
 </script>
 <script src="auth.js?v=1"></script>
+<script src="hai-core.js?v=1"></script>
+<script src="hai-ui.js?v=1"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
 {
@@ -155,7 +157,7 @@ function mCard(x){const id=x.mrn,ms=M.msg[id]||'',open=M.open[id],stv=dv(id,'st'
   <div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:17px">${esc(x.name)}</b><span class="note t">${esc(x.mrn)}</span></div>
   <div class="note" style="margin:2px 0 6px">${x.d?`🔪 ${mmd(x.d)} `:''}${esc(x.op||'手術未定')}${x.vs?`・${esc(x.vs)}`:''}${x.f?`・討論 ${mmd(x.f)}${x.rep?`（${esc(x.rep)}）`:''}`:''}</div>
   ${x.dx?`<p style="margin:0 0 6px">${esc(x.dx)}</p>`:''}
-  ${x.ex.length?`<details ${open?'open':''} data-tg="${id}"><summary class="note">術前資料（${x.ex.length}）</summary><ul style="margin:4px 0 6px;padding-left:18px">${x.ex.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details>`:''}
+  ${x.ex.length?`<details ${open?'open':''} data-tg="${id}"><summary class="note">術前資料（${x.ex.length}）</summary><ul style="margin:4px 0 6px;padding-left:18px">${x.ex.map(t=>`<li>${esc(t)}</li>`).join('')}</ul><button class="btn s" data-act="mai" data-id="${id}" style="margin:0 0 6px" title="用醫院自己的 AI 整理成討論會病例摘要（不含姓名、病歷號）">🤖 院內 AI 病例摘要</button></details>`:''}
   ${x.k&&x.k!==x.o?`<p class="note" style="margin:0 0 4px">討論會紀錄：${esc(x.k)}</p>`:''}
   <label class="mlab">討論結論／Plan（會同步到交班單）<textarea data-f="o" data-id="${id}" rows="4" placeholder="${esc(x.plan||'開會時填討論結論與入院注意事項')}">${esc(dv(id,'o',x.o))}</textarea></label>
   ${!x.o&&x.plan&&!(id+'o' in M.draft)?`<button class="btn s" data-act="mplan" data-id="${id}" style="margin:-2px 0 6px">帶入建議（入院注意事項）</button>`:''}
@@ -184,6 +186,9 @@ async function mSave(id,extra){const x=M.list.find(y=>y.mrn===id);if(!x)return;c
  delete M.saving[id];render()}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act,id=b.dataset.id;
  if(k==='mre'){M.msg={};mLoad()}
+ if(k==='mai'){const x=M.list.find(y=>y.mrn===id);if(!x)return;if(!window.HAI||!HAI.run){alert('院內 AI 元件沒載入，請重新整理');return}
+  /* 只送診斷、手術、術前資料（不含姓名、病歷號），而且只送到院內 AI */
+  HAI.run({tpl:'cancer',text:[x.dx&&'診斷：'+x.dx,x.op&&'預計手術：'+x.op,x.k&&'討論會紀錄：'+x.k,'術前資料：',...x.ex.map(t=>'- '+t)].filter(Boolean).join('\n')})}
  if(k==='msave')mSave(id);
  if(k==='mdone')mSave(id,{st:'已討論-待手術'});
  if(k==='mop')mSave(id,{st:'已開刀'});

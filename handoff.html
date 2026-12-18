@@ -118,6 +118,8 @@ details>summary{cursor:pointer;min-height:32px}
 <nav class="tabs" id="tabs"></nav></header>
 <main id="app"><p class="note">載入中…</p></main>
 <script src="auth.js?v=1"></script>
+<script src="hai-core.js?v=1"></script>
+<script src="hai-ui.js?v=1"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
 {
@@ -270,7 +272,7 @@ function newForm(tab){const fk='new_'+tab,l=LK[tab];
  <div data-form="${fk}"><div class="cmp" style="margin-top:8px">${tab==='up'?`<label class="f">預計入院日<input type="date" name="d" value="${tmr}"></label>`:'<label class="f">床號<input name="bed" placeholder="例：6031A"></label>'}
   <label class="f">姓名 年齡性別<input name="nm" placeholder="例：王小明 70M"></label><label class="f">病歷號<input name="mrn" inputmode="numeric" data-lkmrn="${tab}"></label></div>
   <details style="margin-top:6px"><summary class="note">📋 貼上病歷匯出「新病人交班單」的結果（或 A+我要問 的結果）自動拆到各欄；貼好幾位可一次加入</summary>
-   <textarea class="hoPaste" rows="5" style="width:100%" placeholder="直接貼上整段（含 \`\`\` 也可以）"></textarea><button class="btn s" data-act="hopaste" data-t="${tab}">↧ 拆到各欄</button> <span class="note hoPasteMsg"></span></details>
+   <textarea class="hoPaste" rows="5" style="width:100%" placeholder="直接貼上整段（含 \`\`\` 也可以）"></textarea><button class="btn s" data-act="hopaste" data-t="${tab}">↧ 拆到各欄</button> <button class="btn s" data-act="hoai" data-t="${tab}" title="病歷原文（還沒整理的）貼在框裡，用醫院自己的 AI 整理成 7 欄">🤖 院內 AI 整理</button> <span class="note hoPasteMsg"></span></details>
   <div class="row" style="margin-top:6px"><button class="btn s" data-act="lookup" data-t="${tab}">🔍 用病歷號查舊住院、癌症討論會</button></div><div id="lk_${tab}">${lk}</div>
   <div class="fgrid">${[1,2,3,4,5,6].map(j=>`<label class="f">${COLS[j]}<textarea name="c${j}" rows="${j===2||j===4||j===5?4:2}"></textarea></label>`).join('')}</div></div>
  <div class="row" style="margin-top:8px"><button class="btn p" data-act="newsave" data-t="${tab}">加入交班單</button><button class="btn" data-act="newcancel" data-t="${tab}">取消</button></div></div>`}
@@ -439,6 +441,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  if(a==='hocancel'){EDIT.delete(k);render()}
  if(a==='newopen'){addTab=b.dataset.t;delete LK[addTab];render()}
  if(a==='newcancel'){addTab=null;render()}
+ if(a==='hoai'){const t=b.dataset.t,box=document.querySelector(`[data-form="new_${t}"]`);if(!box)return;const ta=box.querySelector('.hoPaste');
+  if(!window.HAI||!HAI.run){alert('院內 AI 元件沒載入，請重新整理');return}
+  HAI.run({tpl:'handoff7',text:ta.value,useLabel:'填入並拆到各欄',onUse:v=>{ta.value=v;const p=box.querySelector('[data-act=hopaste]');if(p)p.click()}});return}
  if(a==='hopaste'){const t=b.dataset.t,box=document.querySelector(`[data-form="new_${t}"]`);if(!box)return;const pv=box.querySelector('.hoPaste').value,all=hoSplitAll(pv);
   if(all&&all.length>1){const fd=(box.querySelector('[name=d]')||{}).value||'';const md=fd?`${+fd.slice(5,7)}/${+fd.slice(8)}`:'';
    const lst=all.map(r=>`${r.d||md||'?'} ${r.nm} ${r.mrn}`).join('\n');if(t==='up'&&all.some(r=>!r.d)&&!md){alert('有病人沒有日期，請先選預計入院日');return}
