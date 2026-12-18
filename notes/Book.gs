@@ -476,6 +476,7 @@ function bookSeenAdd_(job, blocks) {
 // BOOK_DETAIL 依設定加的規則（臨床警示框、數值出處），從第 start 條往下編號
 function bookExtraRules_(start) {
   const list = [];
+  if (CONFIG.BOOK_SUMMARY_TABLES !== false) list.push(BOOK_SUMMARY_TABLE_RULE);
   if (CONFIG.BOOK_WARN_CALLOUT !== false) list.push(BOOK_WARN_RULE);
   if (CONFIG.BOOK_CITE_NUMBERS !== false) list.push(BOOK_CITE_RULE);
   return list.map((r, i) => `${start + i}. ${r}`).join('\n');
