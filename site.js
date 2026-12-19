@@ -81,10 +81,10 @@ document.addEventListener('click',async e=>{const a=e.target.closest&&e.target.c
  if(navigator.share&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)){try{await navigator.share({title:title(),text,url});return}catch(x){if(x&&x.name==='AbortError')return}}
  if(await copyText(text+'\n'+url))toast('✓ 已複製連結，貼到 LINE 或訊息就能分享');else prompt('複製這個連結分享給大家：',url)},true);
 /* ===== ❓ 第一次使用的導覽（每個網站各一套）=====
-   第一次打開某個網站：畫面變暗，一次圈出一個按鈕並說明，按「下一步」。看完（或略過）就不再自動出現（本機 or:tour:檔名）。
+   按右下角「?」才啟動（2026-12-19 起不再第一次打開就自動播放）：畫面變暗，一次圈出一個按鈕並說明，按「下一步」。網址加 ?tour=1 也會播放（科務入口教學頁的「▶ 看導覽」）。
    右下角「❓」隨時再看一次；網址加 ?tour=1 也會直接開始（科務入口「📖 教學」頁的按鈕用這個）。
    步驟寫在下面的 TOURS：s＝要圈的元素（CSS 選擇器，可用逗號列好幾個，取第一個看得到的；沒有 s＝置中說明），t＝標題，d＝說明。
-   畫面上找不到的步驟自動跳過（例如沒登入時的按鈕）。自動測試（navigator.webdriver）不會自動跳出。改了網站的按鈕要記得更新這裡。 */
+   畫面上找不到的步驟自動跳過（例如沒登入時的按鈕）。改了網站的按鈕要記得更新這裡。 */
 const TOURS={
  'index.html':[
   {t:'👋 這是刀房調度板',d:'每天的刀序、刀房時間軸、住院醫師人力、急診刀都在這裡。平常只要「看」就好，不用改任何東西。'},
@@ -184,7 +184,7 @@ try{const st=document.createElement('style');st.textContent=`
 @media print{#tourBtn{display:none}}`;(document.head||document.documentElement).appendChild(st)}catch(e){}
 function tourInit(){if(!TOURS[page()])return;
  if(!document.getElementById('tourBtn')){const b=document.createElement('button');b.id='tourBtn';b.type='button';b.textContent='?';b.title='使用導覽';b.setAttribute('aria-label','使用導覽');b.addEventListener('click',tourStart);document.body.appendChild(b)}
- let want=false;try{want=new URLSearchParams(location.search).get('tour')==='1'||(!navigator.webdriver&&localStorage.getItem('or:tour:'+page())!=='v1')}catch(e){}
+ let want=false;try{want=new URLSearchParams(location.search).get('tour')==='1'||false}catch(e){}   // 只有 ?tour=1 才自動播放，其他時候按「?」
  if(want)setTimeout(()=>{if(!TS&&!document.querySelector('.imodal,.authm'))tourStart()},1600)}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',tourInit);else tourInit();
 })();
