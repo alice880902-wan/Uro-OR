@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.18 19:36#0c382b54（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.19 09:59#462925d1（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -2381,7 +2381,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.18 19:36";
+  const EPR_BUILD = "2026.12.19 09:59";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -4274,18 +4274,28 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 病歷頁 → 院內 AI 分頁：開分頁，等那邊的書籤說 ready 再用 postMessage 傳（只傳給 AI_ORIGIN、而且是自己開的分頁）
   function sendToAi(task, msg) {
     state.formTask = task;
+    state.aiSend = { data: { haiForm: 'task', task }, done: `✔ 已把 ${task.n} 位送到院內 AI 分頁，進度和 Excel 在那個分頁。`, msg };
+    openAi(msg, '之後會自動開始，填完自動下載 Excel。');
+  }
+  // 新病人交班單 → 院內 AI 補寫：items＝[{no, row(【欄名】7 欄), src(精簡原文)}]；只送一次（書籤再點一次不會重跑）
+  function sendHoToAi(items, msg) {
+    state.aiSend = { data: { haiForm: 'ho', items }, done: `✔ 已把 ${items.length} 位交班單送到院內 AI 分頁，整理好在那個分頁按「📋 複製全部，貼到交班網站」。`, msg, once: true };
+    openAi(msg, '之後會自動一位一位整理。');
+  }
+  function openAi(msg, after) {
     const live = state.aiWin && !state.aiWin.closed;
     if (live) { try { state.aiWin.postMessage({ haiForm: 'ping' }, EPR_FORM.AI_ORIGIN); state.aiWin.focus(); } catch (e) {} }
     else state.aiWin = window.open(EPR_FORM.AI_PAGE, 'epr_hai_form');
     if (!state.aiWin) { msg.textContent = '⚠ 瀏覽器擋了新分頁：請允許這個網站開新視窗，或改用下面的「改用檔案」。'; return; }
-    msg.textContent = live ? '已送到剛剛的院內 AI 分頁（那邊的書籤還開著就會直接開始；沒反應就在那個分頁再點一次書籤）。' : '院內 AI 分頁打開了：請到那個分頁點「🤖 院內 AI」書籤（第一次要先在網頁上問一題，例如「22」）。之後會自動開始，填完自動下載 Excel。';
-    state.formMsg = msg;
+    msg.textContent = live ? '已送到剛剛的院內 AI 分頁（那邊的書籤還開著就會直接開始；沒反應就在那個分頁再點一次書籤）。' : '院內 AI 分頁打開了：請到那個分頁點「🤖 院內 AI」書籤（第一次要先在網頁上問一題，例如「22」）。' + after;
   }
   window.addEventListener('message', e => {
     const d = e.data;
-    if (!d || d.haiForm !== 'ready' || !state.formTask || !state.aiWin || e.source !== state.aiWin || e.origin !== EPR_FORM.AI_ORIGIN) return;
-    try { state.aiWin.postMessage({ haiForm: 'task', task: state.formTask }, EPR_FORM.AI_ORIGIN); } catch (x) { return; }
-    if (state.formMsg) state.formMsg.textContent = `✔ 已把 ${state.formTask.n} 位送到院內 AI 分頁，進度和 Excel 在那個分頁。`;
+    const q = state.aiSend;
+    if (!d || d.haiForm !== 'ready' || !q || !state.aiWin || e.source !== state.aiWin || e.origin !== EPR_FORM.AI_ORIGIN) return;
+    try { state.aiWin.postMessage(q.data, EPR_FORM.AI_ORIGIN); } catch (x) { return; }
+    if (q.msg) q.msg.textContent = q.done;
+    if (q.once) state.aiSend = null;
   });
 
   // ---------- 新病人（預住院）交班單 ----------
@@ -4356,7 +4366,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     const errs = items.filter(x => x.error).map(x => `<div>❌ ${esc(x.no)}：${esc(x.error)}</div>`).join('') +
       ok.filter(x => x.warn).map(x => `<div style="background:#7f1d1d;padding:4px 6px;border-radius:4px;margin-top:4px">⚠ ${esc(x.no)}：沒抓到就診紀錄。${esc(x.warn)}<br><button class="hoDiag" data-t="${esc(x.warn)}" style="background:#e2e8f0;color:#000;border:0;border-radius:4px;padding:2px 6px;margin-top:3px;cursor:pointer">📋 複製這段給開發者</button></div>`).join('');
     overlay(`${extraHtml}📝 交班單整理好了${items.length > 1 ? `（${ok.length}/${items.length} 位）` : ''}${errs}${orNote}${rmNote}${table}
-      ${ok.length ? `<div style="margin-top:4px"><button class="hoSite" style="${big}">📋 複製，貼到交班網站</button><button class="hoDoc" style="${btn}">📋 複製成表格（貼 Google 文件）</button></div>
+      ${ok.length ? `<div style="margin-top:4px"><button class="hoSite" style="${big}">📋 複製，貼到交班網站</button><button class="hoAi" style="${big};background:#0d9488">🤖 送院內 AI 整理${ok.length > 1 ? `（${ok.length} 位）` : ''}</button><button class="hoDoc" style="${btn}">📋 複製成表格（貼 Google 文件）</button></div>
+      <div class="hoAiMsg" style="font-size:12px;color:#5eead4;margin-top:2px">🤖 送院內 AI 整理：打開院內 AI 網頁，在那個分頁點「🤖 院內 AI」書籤，就會用程式整理的 7 欄加病歷原文，請院內 AI 補診斷、Plan 和〔 〕原文；姓名、病歷號、抽血、排刀、⚑ 提醒保留程式抓的。</div>
       <div style="font-size:12px;color:#cbd5e1;margin-top:3px">交班網站 → 即將入院 → ＋ 新增即將入院 → 打開「📋 貼上…」貼上 → 按「↧ 拆到各欄」（好幾位會一次加入，依日期排進交班單）。<br>〔 〕裡是門診原文，請自己看過再改；姓名年齡、病歷號、抽血、TPV、診斷碼、排的手術是程式直接抓的。</div>
       <div style="font-size:12px;color:#fbbf24">內含姓名、病歷號：只貼到院內的交班網站或交班單。</div>` : ''}
       ${one ? `<details style="margin-top:6px"><summary style="cursor:pointer">➕ 另外貼上 HIS 資料（刀表、最新檢驗…，選填）</summary>
@@ -4366,6 +4377,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
         ${ok.map(x => `<div style="margin-top:3px">${esc(x.no)} <button class="hoCopy" data-i="${items.indexOf(x)}" style="${btn}">📋 複製（含 prompt）</button></div>`).join('')}</details>` : ''}`, { done: true });
     const ov = document.getElementById(OVERLAY_ID); if (!ov) return;
     const site = ov.querySelector('.hoSite'); if (site) site.onclick = () => copyText(ok.map(x => EPR_HANDOFF.rowText(x.row)).join('\n'), site);
+    const ai = ov.querySelector('.hoAi'); if (ai) ai.onclick = () => sendHoToAi(ok.map(x => ({ no: x.no, row: EPR_HANDOFF.rowText(x.row), src: hoSrc(x.text) })), ov.querySelector('.hoAiMsg'));
     const doc = ov.querySelector('.hoDoc'); if (doc) doc.onclick = () => copyHtml(EPR_HANDOFF.rowsHtml(ok.map(x => x.row)), EPR_HANDOFF.rowsTsv(ok.map(x => x.row)), doc);
     ov.querySelectorAll('.hoCopy').forEach(b => { b.onclick = () => copyText(items[+b.dataset.i].text, b); });
     ov.querySelectorAll('.hoDiag').forEach(b => { b.onclick = () => copyText(`版本 ${BUILD_LABEL}\n${b.dataset.t}`, b); });
@@ -4376,6 +4388,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       handoffPanel(items, extraHtml);
     };
   }
+  // 給院內 AI 的病歷原文：build 的 text 去掉前面的 A+我要問 prompt（院內 AI 那邊用 HAI.hoEpr 自己的 prompt）
+  const hoSrc = t => { const i = String(t || '').indexOf('- 以下是病患的原始文字資料：'); return i >= 0 ? t.slice(i) : String(t || ''); };
   function handoffItem(out, no, s, extra = '', or = []) {
     const r = handoffOf(out, no, s, extra, or);
     const rm = EPR_HANDOFF.remindOf(EPR_HANDOFF.row(out.sections, { no, extra, or }), out.sections);   // 入院提醒加在 Plan 欄最後（⚑ 開頭）

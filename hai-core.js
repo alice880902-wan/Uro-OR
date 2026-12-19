@@ -75,6 +75,45 @@
   // 去掉 Markdown 符號，方便貼進 HIS
   const plain = s => String(s || '').replace(/\r/g, '').replace(/^#{1,6}\s+/gm, '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1').replace(/^\s*[-*]\s+/gm, '- ').trim();
 
+  // ---------- 病歷匯出「新病人交班單」→ 院內 AI 補寫（2026-12-19）----------
+  // row＝程式整理好的 7 欄（EPR_HANDOFF.rowText，【欄名】格式）；src＝精簡病歷原文。AI 只補診斷、Plan 和〔 〕原文那些地方。
+  const HO_COLS = ['床號／姓名／病歷號', 'Past history', 'Present illness', 'Drain', 'Treatment', 'Exam, lab', 'Plan'];
+  const hoEpr = (row, src) => '你是泌尿科住院醫師。下面是「程式已整理的交班單 7 欄」和這位病人的病歷原文。請根據病歷原文把交班單補完整：\n'
+    + '1. 姓名年齡、病歷號、抽血數值、TPV、診斷碼、排的手術、⚑ 開頭的提醒是程式直接抓的，照抄不要改、不要刪。\n'
+    + '2. 〔 〕裡是門診原文：整理成交班單寫法（簡短、英文醫學縮寫），整理完把〔 〕拿掉。\n'
+    + '3. Present illness 第一行用 # 開頭寫主診斷和這次住院要處理的問題；Plan 寫這次住院要做的手術、檢查和待辦。\n'
+    + '4. 不要寫 Pain control、Monitor V/S 這類常規照護字眼。\n'
+    + '輸出格式：完全照下面 7 個【欄名】，每個【】標記獨立一行、文字不要改，不要加其他說明，不要用 Markdown。\n'
+    + RULE + '\n\n【程式已整理的交班單】\n' + String(row || '').trim() + '\n\n【病歷原文】\n' + String(src || '').trim();
+  function hoFields(t) {
+    const out = HO_COLS.map(() => null); let k = -1;
+    String(t || '').replace(/\r/g, '').split('\n').forEach(raw => {
+      if (/^\s*```/.test(raw)) return;
+      const m = raw.trim().match(/^【([^】]+)】$/), i = m ? HO_COLS.indexOf(m[1]) : -1;
+      if (i >= 0) { k = i; out[k] = out[k] || []; return; }
+      if (k >= 0) out[k].push(raw.replace(/\s+$/, ''));
+    });
+    return out.map(x => x && x.join('\n').trim());
+  }
+  // 合併：第 1 欄（日期、姓名、病歷號）一定用程式的；AI 沒回的欄用程式的；程式抓的排刀（M/D 術式＋下一行 TF n／時間）和 ⚑ 提醒，AI 漏掉就補回去
+  function hoMerge(row, ans) {
+    const p = hoFields(row), a = hoFields(ans);
+    if (a.filter(x => x != null).length < 4) return null;   // 看不出 7 欄格式
+    const nz = x => String(x || '').replace(/\s+/g, '');
+    const cells = HO_COLS.map((c, i) => {
+      if (i === 0 || !a[i]) return p[i] || '';
+      let v = a[i];
+      const pl = String(p[i] || '').split('\n'), keep = [];
+      for (let j = 0; j < pl.length; j++) {
+        if (/^⚑/.test(pl[j].trim())) keep.push(pl[j]);
+        else if (i === 4 && /^\d{1,2}\/\d{1,2}\s/.test(pl[j]) && /^(TF\s*\d+|\d{1,2}:\d{2})$/.test(String(pl[j + 1] || '').trim())) { keep.push(pl[j] + '\n' + pl[j + 1]); j++; }
+      }
+      keep.forEach(x => { if (nz(v).indexOf(nz(x)) < 0) v = i === 4 ? x + '\n' + v : v + '\n' + x; });
+      return v;
+    });
+    return cells.map((c, i) => '【' + HO_COLS[i] + '】\n' + c).join('\n');
+  }
+
   // 檢查設定是否完整（四個身分欄位都要是使用者自己填或從自己的院內 AI 頁面抓到的）
   function problems(cfg) {
     if (!cfg || !cfg.obj) return '還沒設定';
@@ -149,7 +188,7 @@
     return extract(txt);
   }
 
-  const HAI = { DEFAULT_URL, CFG_KEY, DIRECT_KEY, TEMPLATES, tpl, fill, allowed, splitBatch, body, extract, plain, problems, toCode, fromCode, iniObj, load, save, clear, remembered, direct, ask, TEST_Q: '連線測試，請只回答「連線測試成功」' };
+  const HAI = { DEFAULT_URL, CFG_KEY, DIRECT_KEY, TEMPLATES, tpl, fill, allowed, splitBatch, body, extract, plain, problems, toCode, fromCode, iniObj, load, save, clear, remembered, direct, ask, HO_COLS, hoEpr, hoFields, hoMerge, TEST_Q: '連線測試，請只回答「連線測試成功」' };
   if (typeof module !== 'undefined' && module.exports) module.exports = HAI;
   root.HAI = Object.assign(root.HAI || {}, HAI);
 })(typeof window !== 'undefined' ? window : globalThis);
