@@ -69,6 +69,25 @@ ok(/^\[obj\]\nsn = \nihospital = 10[\s\S]*txts = json:\[\]$/.test(H.iniObj(cfg))
 
   // ---------- 瀏覽器 ----------
   let chromium; try { ({ chromium } = require('playwright')); } catch (e) { console.log('（沒有 playwright，略過瀏覽器測試）'); console.log('✔ hai-test ' + n + ' 項通過'); return; }
+  // 病歷匯出新病人交班單 → 院內 AI 補寫（假資料）
+  {
+    const row = '【床號／姓名／病歷號】\n12/22\n王小明 70M\n00000001\n【Past history】\nHTN\n【Present illness】\n〔門診：PSA 8〕\n【Drain】\n\n【Treatment】\n12/23 TURP\nTF 2\n【Exam, lab】\n12/1 W6 Hb13 Cr1.0\n【Plan】\n⚑ 停 aspirin 7 天';
+    const q = H.hoEpr(row, '- 以下是病患的原始文字資料：\n門診 PSA 8');
+    ok(q.includes('【程式已整理的交班單】') && q.includes('00000001') && q.includes('門診 PSA 8'), 'hoEpr 帶入程式 7 欄與原文');
+    const ans = '```\n【床號／姓名／病歷號】\n亂寫的人 1M\n【Past history】\nHTN\n【Present illness】\n# BPH, TPV=60cc\n【Drain】\n\n【Treatment】\nTURP\n【Exam, lab】\n12/1 W6 Hb13 Cr1.0\n【Plan】\n12/23 TURP\n```';
+    const m = H.hoMerge(row, ans), f = H.hoFields(m);
+    ok(f[0] === '12/22\n王小明 70M\n00000001', 'hoMerge 第 1 欄用程式的（日期、姓名、病歷號）');
+    ok(f[2] === '# BPH, TPV=60cc', 'hoMerge 用 AI 的 Present illness');
+    ok(/^12\/23 TURP\nTF 2\n/.test(f[4]), 'hoMerge 補回程式抓的排刀');
+    ok(f[6].includes('⚑ 停 aspirin 7 天'), 'hoMerge 補回 ⚑ 提醒');
+    ok(H.hoMerge(row, '我不知道') === null, 'hoMerge 看不出格式回 null');
+    const hs = fs.readFileSync(path.join(ROOT, 'handoff.html'), 'utf8').match(/function hoSplitAll\(text\)\{[\s\S]*?\nfunction hoSplit\(/);
+    ok(!!hs, '找得到交班網站的 hoSplitAll');
+    if (hs) { const L = x => String(x || '').split('\n').map(v => v.trim()).filter(Boolean); const fn = new Function('L', hs[0].replace(/\nfunction hoSplit\($/, '') + ';return hoSplitAll;')(L); const two = fn(m + '\n' + m); ok(two.length === 2 && two[0].mrn === '00000001' && two[0].d === '12/22', '兩位接在一起交班網站拆得開'); }
+    const ec = fs.readFileSync(path.join(ROOT, 'epr', 'content.js'), 'utf8');
+    ok(/haiForm: 'ho'/.test(ec) && /class="hoAi"/.test(ec), '病歷匯出交班單有「送院內 AI 整理」');
+    ok(/d\.haiForm === 'ho' && window\.opener && e\.source === window\.opener/.test(fs.readFileSync(path.join(ROOT, 'hai-bookmarklet.js'), 'utf8')), '書籤只收 opener 送來的交班單');
+  }
   // 瀏覽器相關檔案至少先確認語法沒錯（沒有瀏覽器時也會跑）
   ['hai-ui.js', 'hai-bookmarklet.js'].forEach(f => { try { new Function(fs.readFileSync(path.join(ROOT, f), 'utf8')); ok(true, '語法 OK: ' + f); } catch (e) { ok(false, '語法錯誤 ' + f + ': ' + e.message); } });
   ['aplus.html', 'handoff.html', 'cancer.html'].forEach(f => {
