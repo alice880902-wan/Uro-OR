@@ -902,7 +902,7 @@ function hoSiteLoad_(force){const C=CacheService.getScriptCache();let doc=null,e
   if(!doc){try{doc=hoDocRead_();try{C.put('hoSite',JSON.stringify(doc),60)}catch(e){}}catch(e){err=String(e.message||e)}}
   return{doc,docErr:err,items:hoItems_(),at:Date.now()}}
 // 改交班單：tab＝cur（目前住院中）／up（即將入院名單）。用整列原文找到那一列（別人先改過就回 conflict）。
-// edit／add／del／admit（即將入院→目前住院中，可改床號）／dc（出院：整列搬到「已出院名單」的當月子分頁；沒有那個月份分頁就存到網站出院名單）
+// edit／aplus（A+ 交班小幫手：換掉同一欄的舊黃底建議再加新行）／add／del／admit（即將入院→目前住院中，可改床號）／dc（出院：整列搬到「已出院名單」的當月子分頁；沒有那個月份分頁就存到網站出院名單）
 function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);let note='';try{
   const doc=DocumentApp.openById(hoDocId()),T=hoTabsOf_(doc),cur=hoCurTab_(T),up=hoUpTab_(T,cur),src=b.tab==='up'?up:cur;
   const t=hoTbl_(src&&src.body);if(!t)throw new Error(b.tab==='up'?'交班單找不到「即將入院名單」的表格':'交班單找不到 7 欄的表格');
@@ -913,6 +913,13 @@ function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);l
     if(b.op==='edit'){for(let j=0;j<7&&j<r.getNumCells();j++){const cell=r.getCell(j),o=cell.getText(),n=nx(j);if(o===n)continue;
       // 只是在最後加新行（A+ 交班小幫手、交班網站加一行）：用 appendParagraph，原本的粗體等格式不動；其他改法才整格 setText
       const ad=hoAppendOnly_(o,n);if(ad){const ps=hoAddLines_(cell,ad,!!b.hl);if(!b.hl)ps.slice().reverse().forEach(p=>hoDayMerge_(cell,p)||hoOpMerge_(cell,p))}else cell.setText(n)}}
+    // A+ 交班小幫手寫入：drop＝要換掉的舊 A+ 建議（仍是黃底、文字對得上才刪；格子只剩這段就清空），add＝{欄:[新行]} 加在格子最後。
+    // 同一欄的黃底建議每次換成最新一輪的，不會一輪一輪疊上去
+    else if(b.op==='aplus'){(b.drop||[]).slice().sort((a,c)=>c.j-a.j||c.i-a.i).forEach(x=>{const j=+x.j,i=+x.i;if(!(j>=1&&j<=6&&j<r.getNumCells()))return;const cell=r.getCell(j);
+        if(!(i>=0&&i<cell.getNumChildren()))return;const p=hoPara_(cell.getChild(i));if(!p||p.getText()!==String(x.text)||!hoIsHl_(p))return;
+        if(cell.getNumChildren()>1)p.removeFromParent();else p.setText('')});
+      const add=b.add||{};for(let j=1;j<7&&j<r.getNumCells();j++){const ls=(Array.isArray(add[j])?add[j]:[]).map(String).filter(l=>l.trim());if(!ls.length)continue;
+        const cell=r.getCell(j),ps=hoAddLines_(cell,ls,!!b.hl);if(!b.hl)ps.slice().reverse().forEach(p=>hoDayMerge_(cell,p)||hoOpMerge_(cell,p))}}
     else if(b.op==='del')t.removeRow(idx);
     else if(b.op==='admit'){const ct=hoTbl_(cur.body);if(!ct||src===cur)throw new Error('bad op');ct.appendTableRow(r.copy());
       const nr=ct.getRow(ct.getNumRows()-1);if(b.bed){const l=nr.getCell(0).getText().split('\n');l[0]=String(b.bed);nr.getCell(0).setText(l.join('\n'))}t.removeRow(idx)}
@@ -923,12 +930,26 @@ function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);l
     else throw new Error('bad op')}
   doc.saveAndClose();CacheService.getScriptCache().removeAll(['hoSite','hoDc'])}finally{L.releaseLock()}
   const r=hoSiteLoad_(true);r.note=note;return r}
+// A+ 交班小幫手的記憶：每位病人（病歷號）上次讀到的 6 欄每一行（snap）與之後被刪掉／拒絕的行（gone），外掛用來不再重貼刪掉的內容。
+// 存在試算表隱藏工作表「A+記憶」（病歷號、json、時間），和「交班資料」一樣只在科部帳號裡；30 天沒更新的病人自動刪掉
+const HO_MEM_DAYS=30;
+function hoMemSheet_(){const ss=SpreadsheetApp.getActiveSpreadsheet();let s=ss.getSheetByName('A+記憶');if(!s){s=ss.insertSheet('A+記憶');s.getRange(1,1,1,3).setValues([['mrn','json','ts']]);try{s.hideSheet()}catch(e){}}return s}
+function hoMemGet_(){const s=hoMemSheet_(),n=s.getLastRow(),o={};if(n<2)return o;
+  s.getRange(2,1,n-1,2).getValues().forEach(r=>{const m=String(r[0]).replace(/\D/g,'');if(!m)return;try{o[m]=JSON.parse(r[1])}catch(e){}});return o}
+function hoMemPut_(mem){if(!mem||typeof mem!=='object')throw new Error('bad mem');const L=LockService.getScriptLock();L.waitLock(15000);let k=0;try{
+  const s=hoMemSheet_(),n=s.getLastRow(),now=Date.now();let rows=n>1?s.getRange(2,1,n-1,3).getValues():[];
+  rows=rows.filter(r=>r[0]&&now-new Date(r[2]).getTime()<HO_MEM_DAYS*864e5);
+  Object.keys(mem).forEach(m0=>{const m=String(m0).replace(/\D/g,'');if(!/^\d{6,10}$/.test(m))return;const v=mem[m0];if(!v||typeof v!=='object')return;
+    const j=JSON.stringify({snap:v.snap||{},gone:Array.isArray(v.gone)?v.gone.slice(-80):[]});if(j.length>45000)return;
+    const i=rows.findIndex(r=>String(r[0]).replace(/\D/g,'')===m),row=["'"+m,j,new Date(now)];if(i<0)rows.push(row);else rows[i]=row;k++});
+  if(n>1)s.getRange(2,1,n-1,3).clearContent();if(rows.length)s.getRange(2,1,rows.length,3).setValues(rows)}finally{L.releaseLock()}return k}
 // 遙控 A+ 交班小幫手（院內電腦的 Chrome 外掛）：交班網站按「▶ 叫 A+ 現在整理」存 cmd → 外掛每分鐘 apoll（順便記 seen＝最後連線）
 // → 拿到新指令就整理全部住院病人、黃底寫進交班單 → astat 回報 run／done／err。只存指令、時間、人數，沒有病人資料
 function hoAgent_(){try{return JSON.parse(PropertiesService.getScriptProperties().getProperty('hoAgent')||'{}')||{}}catch(e){return{}}}
 function hoAgentSet_(o){const L=LockService.getScriptLock();L.waitLock(10000);try{const a=Object.assign(hoAgent_(),o);PropertiesService.getScriptProperties().setProperty('hoAgent',JSON.stringify(a));return a}finally{L.releaseLock()}}
 function hoApi_(b){if(!canPHI_(b.sess))throw new Error('auth');const em=authOn()?sessEmail_(b.sess):'';const me=em?meFor_(em):null,who=me?(me.name||em.split('@')[0]):'';
-  if(b.op==='load'){const r=hoSiteLoad_(!!b.force);r.me={who,email:em};r.agent=hoAgent_();return r}
+  if(b.op==='load'){const r=hoSiteLoad_(!!b.force);r.me={who,email:em};r.agent=hoAgent_();if(b.mem)r.mem=hoMemGet_();return r}
+  if(b.op==='memput')return{n:hoMemPut_(b.mem)};
   if(b.op==='arun'){const a=hoAgent_(),c=a.cmd,s=a.st||{};if(c&&Date.now()-c.at<30*60e3&&(s.id!==c.id||s.st==='run'))return{agent:a};return{agent:hoAgentSet_({cmd:{id:Date.now(),by:who,at:Date.now()}})}}
   if(b.op==='apoll'){const a=hoAgentSet_({seen:Date.now(),ver:String(b.ver||'').slice(0,20)}),c=a.cmd,s=a.st||{};return{cmd:c&&Date.now()-c.at<30*60e3&&s.id!==c.id?c:null}}
   if(b.op==='astat'){if(!/^(run|done|err)$/.test(b.st))throw new Error('bad st');return{agent:hoAgentSet_({st:{id:+b.id||0,st:b.st,msg:String(b.msg||'').slice(0,200),at:Date.now()}})}}

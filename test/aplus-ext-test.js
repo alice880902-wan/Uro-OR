@@ -167,6 +167,64 @@ assert.ok(/op finding/.test(H.question('', ['', '', '', '', '', '', ''], new Dat
 assert.strictEqual(H.dayOld('Cefuroxime D5', ['12/1 RIRS', '11/30 Cefuroxime D1']), '11/30 Cefuroxime D1');
 assert.deepStrictEqual(H.merge('Cefuroxime D3', ['Cefuroxime D3', 'Cefuroxime D2']).add, [], '天數沒比較新算重複');
 assert.deepStrictEqual(H.merge('', ['Cefazolin D1', 'Cefazolin D2']).add, ['Cefazolin D2'], '同一種藥只留最新天數');
+
+// 黃底（還沒接受／拒絕的 A+ 建議）：整理、比對都不算它；寫入時同一欄的舊黃底換成這次的，不會一輪一輪疊上去
+{
+  const r7 = ['6001\n測試庚 60M\n00009999', 'HTN', '# 測試', 'F\nF: 900->600(200)', '12/1 Cefazolin D3\nCefazolin D4', '12/1 Cr1.0', '12/3 lab\n12/4 拔F\n12/5 MBD'];
+  const hl = [{ j: 3, i: 1, text: 'F: 900->600(200)' }, { j: 4, i: 1, text: 'Cefazolin D4' }, { j: 6, i: 1, text: '12/4 拔F' }, { j: 6, i: 2, text: '12/5 MBD' }];
+  assert.deepStrictEqual(H.strip(r7, hl), ['6001\n測試庚 60M\n00009999', 'HTN', '# 測試', 'F', '12/1 Cefazolin D3', '12/1 Cr1.0', '12/3 lab']);
+  assert.strictEqual(H.strip(r7, [{ j: 6, i: 9, text: '12/5 MBD' }])[6], '12/3 lab\n12/4 拔F', '位置對不上就照文字找');
+  assert.strictEqual(H.strip(r7, [{ j: 6, i: 2, text: '被改過' }])[6], r7[6], '文字對不上的不算黃底');
+  assert.ok(!H.question('', H.strip(r7, hl)).split('<<<')[1].includes('MBD'), '問 A+ 時不帶還沒確認的黃底建議');
+  // A+ 這輪換個寫法：不算重複，但會取代舊黃底
+  const sg = H.suggest(r7, '【Drain】\nF 600->400\n【Treatment】\nCefazolin D5\n【Plan】\n12/4 拔 Foley\n12/6 MBD', hl);
+  assert.deepStrictEqual(sg.cols.map(c => [c.j, c.add]), [[3, ['F 600->400']], [4, ['Cefazolin D5']], [6, ['12/4 拔 Foley', '12/6 MBD']]]);
+  const p = H.plan(r7, hl, { 3: 'F 600->400', 6: '12/4 拔 Foley\n12/6 MBD' });
+  assert.deepStrictEqual(p.add, { 3: ['F 600->400'], 6: ['12/4 拔 Foley', '12/6 MBD'] });
+  assert.deepStrictEqual(p.drop.map(h => h.text), ['F: 900->600(200)', '12/4 拔F', '12/5 MBD'], '只換掉要寫的欄位的舊黃底，Treatment 的黃底留著');
+  assert.strictEqual(p.n, 3);
+  // 這輪和舊黃底一字不差：舊的留著、不再加一次
+  const same = H.plan(r7, hl, { 6: '12/4 拔F\n12/6 MBD' });
+  assert.deepStrictEqual(same.add, { 6: ['12/6 MBD'] });
+  assert.deepStrictEqual(same.drop.map(h => h.text), ['12/5 MBD']);
+  assert.deepStrictEqual(H.plan(r7, hl, { 6: '12/3 lab' }), { drop: [], add: {}, n: 0 }, '確定的內容已經有：什麼都不用寫');
+  assert.deepStrictEqual(H.plan(r7, [], { 6: '12/6 MBD' }).drop, [], '沒有黃底就只加新行');
+  // 換個欄位再寫一次（夠長的才算），條列編號也認得
+  const cross = H.suggest(['', '', '', '', '12/2 R\'t URS with DJ insertion', '', ''], '【Plan】\n1. 12/2 R\'t URS with DJ insertion\n2) 12/5 KUB\n【Exam, lab】\n12/2 URS');
+  assert.deepStrictEqual(cross.cols.map(c => [c.j, c.add]), [[5, ['12/2 URS']], [6, ['12/5 KUB']]], '別欄已有的長句不再寫；短句照寫');
+  assert.deepStrictEqual(H.parse('【Plan】\n1. 12/5 KUB\n2、 f/u PSA')[6], ['12/5 KUB', 'f/u PSA']);
+}
+
+// 記住刪掉／拒絕過的內容：下一輪 A+ 再寫到就不提
+{
+  const t0 = Date.UTC(2026, 11, 18);
+  const r1 = ['6001\n測試庚 60M\n00009999', 'HTN', '# 測試', 'F', '12/1 Cefazolin D3', '12/17 CXR: no active lung lesion\n12/17 W9 Hb12', '12/18 lab\n12/18 拔F'];
+  let m = H.remember(undefined, r1, t0);
+  assert.ok(m.changed && !m.n && !m.mem.gone.length, '第一次只記下目前的樣子');
+  assert.deepStrictEqual(m.mem.snap[5], ['12/17 CXR: no active lung lesion', '12/17 W9 Hb12']);
+  assert.ok(!H.remember(m.mem, r1, t0 + 1).changed, '沒變就不用存');
+  // Tim 看過刪掉 CXR、拒絕「拔F」黃底；天數改成 D4（換一行字）
+  const r2 = r1.slice(); r2[5] = '12/17 W9 Hb12'; r2[6] = '12/18 lab'; r2[4] = '12/1 Cefazolin D4';
+  m = H.remember(m.mem, r2, t0 + 3600e3);
+  assert.deepStrictEqual(m.mem.gone.map(g => [g.j, g.t]), [[4, '12/1 Cefazolin D3'], [5, '12/17 CXR: no active lung lesion'], [6, '12/18 拔F']]);
+  const gone = m.mem.gone;
+  const sg = H.suggest(r2, '【Treatment】\nCefazolin D3\nCefazolin D5\n【Exam, lab】\n12/17 CXR: No active lung lesion.\n12/18 W8 Hb11\n【Plan】\n12/18 拔F\n12/19 KUB', [], gone);
+  assert.deepStrictEqual(sg.cols.map(c => [c.j, c.add]), [[4, ['Cefazolin D5']], [5, ['12/18 W8 Hb11']], [6, ['12/19 KUB']]], '刪掉的 CXR、拒絕的拔F 不再提；新的天數、新資料照提');
+  assert.strictEqual(sg.gone, 2);
+  assert.ok(H.question('', r2, new Date(t0), false, gone).includes('[Exam, lab] 12/17 CXR: no active lung lesion'), '問 A+ 時說哪些已經刪掉');
+  assert.ok(!H.question('', r2, new Date(t0)).includes('已經刪掉'), '沒有刪掉的就不加');
+  assert.ok(H.wasGone('12/17 CXR: no active lung lesion', 6, gone), '換到別欄的長句也算');
+  // 自己換掉的舊黃底不算被刪；又寫回去的從 gone 拿掉；30 天後忘記
+  const r3 = r2.slice(); r3[6] = '12/18 lab\n12/19 KUB';
+  m = H.remember(m.mem, r3, t0 + 7200e3);
+  const dropped = H.noteDrop(m.mem, [{ j: 6, i: 1, text: '12/19 KUB' }]);
+  const r4 = r2.slice(); r4[6] = '12/18 lab\n12/19 KUB f/u';
+  assert.ok(!H.remember(dropped, r4, t0 + 9000e3).mem.gone.some(g => g.t === '12/19 KUB'), 'noteDrop 過的不記成刪掉');
+  assert.ok(H.remember(m.mem, r4, t0 + 9000e3).mem.gone.some(g => g.t === '12/19 KUB'), '沒 noteDrop 就記成刪掉');
+  const back = r2.slice(); back[5] = r1[5];
+  assert.ok(!H.remember(m.mem, back, t0 + 9000e3).mem.gone.some(g => /CXR/.test(g.t)), '又寫回去就不算刪掉');
+  assert.strictEqual(H.remember(m.mem, r3, t0 + 31 * 864e5).mem.gone.length, 0, '30 天後忘記');
+}
 assert.strictEqual(H.tidy(4, '12/2 Lasix 20mg IV Q12H'), 'Lasix 20mg IV Q12H', '有劑量的藥物去日期');
 assert.strictEqual(H.tidy(4, "12/3 R't RIRS"), "12/3 R't RIRS", '手術保留日期');
 assert.ok(/預防性抗生素/.test(H.question('', [], new Date())) && /removed/.test(H.question('自訂', [], new Date())), '自訂 prompt 也帶新規則');

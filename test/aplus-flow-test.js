@@ -19,14 +19,17 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   const href = c.f({ token: 'TOK', exp: Date.now() + 3600e3, me: { name: '測試醫師' } });
   const doc = { cur: [['6001\n測試甲 70M\n10000001', 'HTN, DM', '# BPH s/p TURP 12/1', '', '', '', ''], ['6004\n測試丁 60M\n10000004', '', '', '', '', '', '']], up: [['12/3\n測試乙 65M\n10000002', 'DM', '', '', '', '', ''], ['12/5\n測試戊 55M\n10000005', 'HTN, DM, CAD s/p PCI on Plavix', '# R\'t renal tumor 4cm, for RANP 12/6', '', '', '', '']] };
   const ops = [];
+  const MEM = {};   // 假伺服器的 A+ 記憶
   const b = await chromium.launch(), ctx = await b.newContext(), errs = [];
   await ctx.route('https://raw.githubusercontent.com/**', r => { const f = new URL(r.request().url()).pathname.replace('/ttimcom-hue/Uro-OR/main/', '');
     r.fulfill({ body: f === 'aplus-ext/page.js' ? FAKE_PAGE : fs.readFileSync(R + f), headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain; charset=utf-8' } }); });
   await ctx.route('https://script.google.com/**', async r => { const bd = JSON.parse(r.request().postData() || '{}'); let v = {};
-    if (bd.action === 'ho' && bd.op === 'load') v = { doc: { cur: doc.cur.map(c => ({ c })), up: doc.up.map(c => ({ c })) }, me: { who: '測試醫師' } };
+    if (bd.action === 'ho' && bd.op === 'load') v = { doc: { cur: doc.cur.map(c => ({ c })), up: doc.up.map(c => ({ c })) }, me: { who: '測試醫師' }, mem: bd.mem ? MEM : undefined };
+    else if (bd.action === 'ho' && bd.op === 'memput') { Object.assign(MEM, bd.mem); v = { n: Object.keys(bd.mem).length }; }
     else if (bd.action === 'ho' && bd.op === 'row') { const w = bd.row; ops.push(w.op + ':' + w.tab + (w.hl ? ':hl' : '') + (w.bed ? ':' + w.bed : '') + (w.meta ? ':' + w.meta.dcd : ''));
       const T = doc[w.tab], i = w.orig ? T.findIndex(x => JSON.stringify(x) === JSON.stringify(w.orig)) : -1;
       if (w.op === 'edit') T[i] = w.next;
+      if (w.op === 'aplus') T[i] = T[i].map((x, j) => (w.add || {})[j] ? (x.trim() ? x.replace(/\s+$/, '') + '\n' : '') + w.add[j].join('\n') : x);
       if (w.op === 'admit') { const x = T.splice(i, 1)[0]; const l = x[0].split('\n'); l[0] = w.bed; x[0] = l.join('\n'); doc.cur.push(x); }
       if (w.op === 'add') doc.cur.push(w.next);
       if (w.op === 'dc') { T.splice(i, 1); v = { note: 'moved:2026-12' }; } }
@@ -51,7 +54,7 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   // 🏠 10000004 A+ 讀不到：確認 A+ 還讀得到別的病人後，自動搬到出院名單（出院日今天），其他人照常
   const today = await p.evaluate(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
   assert.deepStrictEqual(await p.evaluate(() => window.__probes), ['10000001'], '先確認 A+ 還能讀病人');
-  assert.deepStrictEqual(ops, ['dc:cur:' + today, 'edit:cur:hl'], '讀不到的自動出院；自動黃底只寫目前住院中');
+  assert.deepStrictEqual(ops, ['dc:cur:' + today, 'aplus:cur:hl'], '讀不到的自動出院；自動黃底只寫目前住院中');
   ops.length = 0;
   // 新入院寫完整交班：新病人、目前住院中只有病歷號（急診新病人）預設打勾；已經有內容的、即將入院的不用
   const full = await p.evaluate(() => Object.fromEntries(Object.entries(window.__qs).map(([k, q]) => [k, q.includes('完整的初次交班')])));
@@ -62,10 +65,11 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   await p.waitForFunction(() => /已加到交班單「目前住院中」/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 8000 });
   await sh('[data-dcd="10000001"]').fill('2026-12-03'); await sh('[data-dc="10000001"]').click();
   for (let i = 0; i < 50 && !ops.some(o => /^dc:/.test(o)); i++) await p.waitForTimeout(100);
-  assert.deepStrictEqual(ops, ['cc:apath:10000001:測試甲', 'admit:up:6002', 'edit:cur:hl', 'add:cur', 'edit:cur:hl', 'dc:cur:2026-12-03']);
+  assert.deepStrictEqual(ops, ['cc:apath:10000001:測試甲', 'admit:up:6002', 'aplus:cur:hl', 'add:cur', 'aplus:cur:hl', 'dc:cur:2026-12-03']);
   assert.deepStrictEqual(doc.cur.map(r => r[0].replace(/\n/g, '/') + ' | ' + r.slice(1).filter(Boolean).join(' / ')),
     ['6002/測試乙 65M/10000002 | DM / Ceftriaxone D1', '6003A/測試丙 80F/10000003 | 12/3 W 9.1 Hb 12 Cr 1.0']);
   assert.strictEqual(doc.up.length, 1, '還沒入院的留在即將入院');
+  assert.ok(MEM['10000002'] && MEM['10000002'].snap[4], '讀交班單時記下每位病人目前的內容（不再重貼刪掉的用）');
   // A+ 被登出（確認讀不到）或這輪沒人讀得到：不自動出院，留給人按
   const again = async (mrns, fail, want) => {
     ops.length = 0; await p.evaluate(f => { window.__probeFail = f; }, fail);

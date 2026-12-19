@@ -1,0 +1,7 @@
+﻿標題: 出院病摘草稿
+請根據下面的住院紀錄，寫一份出院病摘草稿，英文病歷寫法，用純文字，不要用 Markdown 符號。
+段落：Diagnosis / Brief history / Operation and procedures (with dates) / Hospital course / Condition at discharge / Discharge medications / Follow-up
+規則：只根據原文，不要推測；原文沒有的段落寫 "Not documented"，日期和藥物劑量照抄原文。
+
+住院紀錄：
+{{TEXT}}

@@ -99,6 +99,8 @@ setTimeout(function(){show('載入逾時（15 秒）')},15000);
 })();
 </script>
 <script src="auth.js?v=1"></script>
+<script src="hai-core.js?v=1"></script>
+<script src="hai-ui.js?v=1"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
 {
@@ -150,12 +152,12 @@ const mmd=s=>s?md(s):'';
 const dv=(id,f,v)=>id+f in M.draft?M.draft[id+f]:v;
 function mCard(x){const id=x.mrn,ms=M.msg[id]||'',open=M.open[id],stv=dv(id,'st',x.st);
  const sel=`<select data-f="st" data-id="${id}">${(M.status||[]).map(s=>`<option ${s===stv?'selected':''}>${esc(s)}</option>`).join('')}</select>`;
- const quick=x.g==='mtg'?`<button class="btn s" data-act="mdone" data-id="${id}">✔ 討論完</button>`:x.g==='pend'&&M.next?`<button class="btn s" data-act="msched" data-id="${id}">排入 ${mmd(M.next)} 討論</button>`:'';
+ const quick=x.g==='fix'?(x.d&&M.today&&x.d<M.today?`<button class="btn s" data-act="mop" data-id="${id}">✔ 已開刀</button>`:`<button class="btn s" data-act="mdone" data-id="${id}">✔ 討論完</button>`):x.g==='mtg'?`<button class="btn s" data-act="mdone" data-id="${id}">✔ 討論完</button>`:x.g==='pend'&&M.next?`<button class="btn s" data-act="msched" data-id="${id}">排入 ${mmd(M.next)} 討論</button>`:'';
  return `<article class="card mcard" data-id="${id}">
   <div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:17px">${esc(x.name)}</b><span class="note t">${esc(x.mrn)}</span></div>
   <div class="note" style="margin:2px 0 6px">${x.d?`🔪 ${mmd(x.d)} `:''}${esc(x.op||'手術未定')}${x.vs?`・${esc(x.vs)}`:''}${x.f?`・討論 ${mmd(x.f)}${x.rep?`（${esc(x.rep)}）`:''}`:''}</div>
   ${x.dx?`<p style="margin:0 0 6px">${esc(x.dx)}</p>`:''}
-  ${x.ex.length?`<details ${open?'open':''} data-tg="${id}"><summary class="note">術前資料（${x.ex.length}）</summary><ul style="margin:4px 0 6px;padding-left:18px">${x.ex.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details>`:''}
+  ${x.ex.length?`<details ${open?'open':''} data-tg="${id}"><summary class="note">術前資料（${x.ex.length}）</summary><ul style="margin:4px 0 6px;padding-left:18px">${x.ex.map(t=>`<li>${esc(t)}</li>`).join('')}</ul><button class="btn s" data-act="mai" data-id="${id}" style="margin:0 0 6px" title="用醫院自己的 AI 整理成討論會病例摘要（不含姓名、病歷號）">🤖 院內 AI 病例摘要</button></details>`:''}
   ${x.k&&x.k!==x.o?`<p class="note" style="margin:0 0 4px">討論會紀錄：${esc(x.k)}</p>`:''}
   <label class="mlab">討論結論／Plan（會同步到交班單）<textarea data-f="o" data-id="${id}" rows="4" placeholder="${esc(x.plan||'開會時填討論結論與入院注意事項')}">${esc(dv(id,'o',x.o))}</textarea></label>
   ${!x.o&&x.plan&&!(id+'o' in M.draft)?`<button class="btn s" data-act="mplan" data-id="${id}" style="margin:-2px 0 6px">帶入建議（入院注意事項）</button>`:''}
@@ -163,9 +165,9 @@ function mCard(x){const id=x.mrn,ms=M.msg[id]||'',open=M.open[id],stv=dv(id,'st'
   ${ms?`<p class="note" style="margin:6px 0 0">${esc(ms)}</p>`:''}</article>`}
 function mobile(){if(M.busy&&!M.list)return '<p class="note">讀取名單中…</p>';if(M.err)return `<section class="card"><p>${esc(M.err)}</p><button class="btn" data-act="mre">重新讀取</button></section>`;
  if(!M.list)return '<p class="note">讀取名單中…</p>';
- const G=[['mtg',`🗓 本週討論${M.next?` ${mmd(M.next)}`:''}`,1],['todo','✅ 討論後、待手術',1],['pend','⏳ 還沒討論（可挑）',0]];
+ const G=[['mtg',`🗓 本週討論${M.next?` ${mmd(M.next)}`:''}`,1],['todo','✅ 討論後、待手術',1],['fix','⚠ 狀態要更新（討論會或手術日已過）',1],['pend','⏳ 還沒討論（可挑）',0]];
  return `<p class="note" style="margin:0 0 10px">直接在這裡填「討論結論／Plan」、改狀態，按「儲存」寫回追蹤表並同步交班單。<button class="btn s" data-act="mre" style="margin-left:6px">重新讀取</button></p>`+
-  G.map(([g,t,o])=>{const L=M.list.filter(x=>x.g===g);return `<details class="mgrp" ${o?'open':''}><summary><h2 style="display:inline">${t} <small>${L.length} 人</small></h2></summary>${L.length?L.map(mCard).join(''):'<p class="note">（沒有）</p>'}</details>`}).join('')}
+  G.map(([g,t,o])=>{const L=M.list.filter(x=>x.g===g);if(g==='fix'&&!L.length)return '';return `<details class="mgrp" ${o?'open':''}><summary><h2 style="display:inline">${t} <small>${L.length} 人</small></h2></summary>${L.length?L.map(mCard).join(''):'<p class="note">（沒有）</p>'}</details>`}).join('')}
 function mVals(id){const v={};document.querySelectorAll(`[data-id="${id}"][data-f]`).forEach(el=>v[el.dataset.f]=el.value.trim());return v}
 async function mSave(id,extra){const x=M.list.find(y=>y.mrn===id);if(!x)return;const v=Object.assign(mVals(id),extra||{}),set={},prev={};
  [['st','st'],['o','o'],['f','f']].forEach(([k,p])=>{if(k in v&&String(v[k])!==String(x[p]||'')){set[k]=v[k];prev[k]=x[p]||''}});
@@ -184,8 +186,12 @@ async function mSave(id,extra){const x=M.list.find(y=>y.mrn===id);if(!x)return;c
  delete M.saving[id];render()}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act,id=b.dataset.id;
  if(k==='mre'){M.msg={};mLoad()}
+ if(k==='mai'){const x=M.list.find(y=>y.mrn===id);if(!x)return;if(!window.HAI||!HAI.run){alert('院內 AI 元件沒載入，請重新整理');return}
+  /* 只送診斷、手術、術前資料（不含姓名、病歷號），而且只送到院內 AI */
+  HAI.run({tpl:'cancer',text:[x.dx&&'診斷：'+x.dx,x.op&&'預計手術：'+x.op,x.k&&'討論會紀錄：'+x.k,'術前資料：',...x.ex.map(t=>'- '+t)].filter(Boolean).join('\n')})}
  if(k==='msave')mSave(id);
  if(k==='mdone')mSave(id,{st:'已討論-待手術'});
+ if(k==='mop')mSave(id,{st:'已開刀'});
  if(k==='msched')mSave(id,{st:'已排入',f:M.next});
  if(k==='mplan'){const x=M.list.find(y=>y.mrn===id),t=document.querySelector(`textarea[data-f="o"][data-id="${id}"]`);if(x&&t){t.value=x.plan;M.draft[id+'o']=t.value;t.focus()}}});
 /* 打字、改狀態時先存到 draft，畫面重畫（讀人數、登入狀態更新）也不會把打到一半的字清掉 */

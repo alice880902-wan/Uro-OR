@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.17 23:26#29a14832（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.19 09:59#462925d1（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -875,6 +875,293 @@ const EPR_RESEARCH = (() => {
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEARCH;
 
+/* 入院提醒（純函式，不改任何病人資料）：A+ 交班小幫手（aplus-ext/content.js）與病歷匯出的交班單（epr/handoff.js）共用。
+   從交班單各欄、門診原文、排的手術找「入院要提醒的事」：
+   - 抗凝／抗血小板藥：列出藥名，附 ACCP/CHEST 2022 的術前停藥天數，一律「請確認」（停不停由主治決定）
+   - 血尿、腫瘤、癌症病人：最近一次影像是哪天、多久以前；沒看到影像就提示確認
+   - 膀胱灌藥、化療／免疫治療、ADT 針劑：上次日期，入院是否順便做 course
+   - 洗腎、心律調節器、DVT／IVC filter、尿液培養有菌
+   回傳 [{k, need, msg}]：need＝true 是「請確認」（程式判斷不了），false 是程式從資料直接看到的。
+
+   抗凝血藥停藥天數出處（科內 Notion 與本 repo 沒有自己的規定，改用公開指引）：
+   Douketis JD, et al. Perioperative Management of Antithrombotic Therapy: An American College of Chest Physicians
+   Clinical Practice Guideline. Chest 2022;162(5):e207-e243. PMID 35964704
+   （AAFP 2023 摘要：https://www.aafp.org/pubs/afp/issues/2023/0800/practice-guidelines-perioperative-management-antithrombotic-medi.html）
+   - Warfarin：術前停 5 天
+   - Apixaban、Rivaroxaban、Edoxaban：高出血風險停 2 天（48 小時）、低／中出血風險停 1 天（eGFR ≥ 50）
+   - Dabigatran：同上；eGFR < 50 時高出血風險停 4 天、低／中停 3 天
+   - Clopidogrel：停 5 天；Ticagrelor：停 3–5 天；Prasugrel：停 7–10 天
+   - Aspirin：建議多數病人續用；若要停，停 ≤ 7 天
+   其他藥（Cilostazol、Dipyridamole、Ticlopidine…）指引沒有天數，只提示確認。
+   影像「超過 6 個月」、療程「上次日期」只是顯示用的門檻，不是指引；判斷交給醫師。 */
+var HOXR = (function () {
+  'use strict';
+  const pad = n => String(n).padStart(2, '0');
+  const ymdS = s => s ? s.slice(0, 4) + '/' + md(s) : '';
+  const ymd = d => d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+  const D = s => new Date(s + 'T00:00:00Z');
+  const md = s => s ? (+s.slice(5, 7)) + '/' + (+s.slice(8, 10)) : '';
+  const addDays = (s, n) => ymd(new Date(D(s).getTime() + n * 864e5));
+  const months = (a, b) => Math.floor((D(b) - D(a)) / (30.44 * 864e5));
+  const half = s => String(s || '').replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\u3000/g, ' ');
+  const today0 = () => ymd(new Date(Date.now() + 8 * 3600e3));
+
+  // 一行裡的日期 → 'YYYY-MM-DD'；只有月/日時：past＝true（過去的紀錄）比今天晚就算去年，past＝false（排程）比今天晚一個月以上才算去年
+  function dateIn(line, today, past) {
+    const s = half(line);
+    let m = s.match(/(?:^|[^\d])((?:19|20)\d{2})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?!\d)/);
+    if (m) return ok(+m[1], +m[2], +m[3]);
+    m = s.match(/(?:^|[^\d])(1\d{2})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?!\d)/);   // 民國年
+    if (m) return ok(+m[1] + 1911, +m[2], +m[3]);
+    m = s.match(/(?:^|[^\d])((?:19|20)\d{2})[\/\-.](\d{1,2})(?![\d\/\-.])/);     // 年-月（手術史常見）
+    if (m) return ok(+m[1], +m[2], 1);
+    m = s.match(/(?:^|[^\d\/.])(\d{1,2})\/(\d{1,2})(?![\d\/])/);
+    if (m) {
+      const t = today || today0();
+      let y = +t.slice(0, 4);
+      const c = ok(y, +m[1], +m[2]);
+      if (!c) return '';
+      if (past ? c > t : c > addDays(t, 31)) y--;
+      return ok(y, +m[1], +m[2]);
+    }
+    return '';
+    function ok(y, mo, d) { if (mo < 1 || mo > 12 || d < 1 || d > 31) return ''; return y + '-' + pad(mo) + '-' + pad(d); }
+  }
+
+  // notes：[{d, text, src, old}]（old＝半年以前的就診：只用來找影像與診斷，不用來判斷現在吃的藥、療程）→ 每一行 {l, d, how}：how＝'line'（行內有日期）、'carry'（沿用上一行開頭的日期）、'note'（用那次門診的日期）
+  function linesOf(notes, today) {
+    const out = [];
+    (notes || []).forEach(n => {
+      let carry = '';
+      String(n.text || '').replace(/\r/g, '').split('\n').forEach(raw => {
+        const l = raw.trim(); if (!l) return;
+        const d = dateIn(l, today, true);
+        if (d && /^\W{0,3}(\d{1,4}[\/\-.]\d{1,2}([\/\-.]\d{1,2})?)\b/.test(half(l))) carry = d;
+        out.push({ l, d: d || carry || n.d || '', how: d ? 'line' : carry ? 'carry' : n.d ? 'note' : '', src: n.src || '', old: !!n.old });
+      });
+    });
+    return out;
+  }
+
+  // ---- 抗凝／抗血小板 ----
+  // stop：ACCP 2022 的術前停藥天數 [最少, 最多]；high/low：DOAC 依出血風險；null＝指引沒有天數
+  const AC = [
+    { re: /warfarin|coumadin|orfarin/i, name: 'Warfarin', stop: [5, 5] },
+    { re: /apixaban|eliquis/i, name: 'Apixaban', doac: true },
+    { re: /rivaroxaban|xarelto/i, name: 'Rivaroxaban', doac: true },
+    { re: /edoxaban|lixiana/i, name: 'Edoxaban', doac: true },
+    { re: /dabigatran|pradaxa/i, name: 'Dabigatran', doac: true, dabi: true },
+    { re: /clopidogrel|plavix|clopirel/i, name: 'Clopidogrel', stop: [5, 5] },
+    { re: /ticagrelor|brilinta/i, name: 'Ticagrelor', stop: [3, 5] },
+    { re: /prasugrel|efient/i, name: 'Prasugrel', stop: [7, 10] },
+    { re: /aspirin|bokey|\bASA\s*\d{2,3}\s*mg|asp\s*\d{2,3}\s*mg|cardiprin|astapin/i, name: 'Aspirin', asa: true },
+    { re: /cilostazol|pletaal/i, name: 'Cilostazol' },
+    { re: /dipyridamole|persantin|aggrenox/i, name: 'Dipyridamole' },
+    { re: /ticlopidine|ticlid/i, name: 'Ticlopidine' },
+    { re: /enoxaparin|clexane|heparin|fondaparinux|arixtra/i, name: '肝素類', inj: true }
+  ];
+  const NO_AC = /(無|沒有|denied?|denies|none|no|not on|without|\(-\))\s*(use\s*of\s*)?(anti-?coagul|anti-?platelet|抗凝|抗血小板)/i;
+  function acItems(lines, admit, today) {
+    const out = [], seen = {};
+    AC.forEach(a => {
+      const hit = lines.filter(x => !x.old && a.re.test(x.l));
+      if (!hit.length || seen[a.name]) return;
+      if (a.inj && hit.every(x => /flush|lock|heparin\s*cap|沖/i.test(x.l))) return;   // 管路沖洗用的 heparin 不算
+      seen[a.name] = 1;
+      let rule = '';
+      const fut = admit && admit > (today || '');
+      const last = n => md(addDays(admit, -(n + 1)));   // 停 n 天＝手術前 n 天起不吃，最後一劑在手術前 n+1 天
+      if (a.stop) {
+        const [lo, hi] = a.stop;
+        rule = 'ACCP 2022：術前停 ' + (lo === hi ? lo : lo + '–' + hi) + ' 天' + (fut ? '（手術 ' + md(admit) + '：' + (lo === hi ? '最後一劑 ' + last(lo) : '停 ' + lo + ' 天最後一劑 ' + last(lo) + '、停 ' + hi + ' 天最後一劑 ' + last(hi)) + '）' : '');
+      } else if (a.doac) rule = 'ACCP 2022：高出血風險術前停 2 天、低／中停 1 天' + (a.dabi ? '；eGFR < 50 改停 4 天／3 天' : '（eGFR ≥ 50）') + (fut ? '（手術 ' + md(admit) + '：高出血風險最後一劑 ' + last(2) + '）' : '');
+      else if (a.asa) rule = 'ACCP 2022：多數病人建議續用；若要停，停 ≤ 7 天';
+      else if (a.inj) rule = '確認是否為治療劑量與最後一劑時間';
+      else rule = '指引沒有停藥天數';
+      out.push({ k: 'ac', need: true, msg: '抗凝／抗血小板：' + a.name + '。' + rule + '，請確認是否停藥與停藥日期' });
+    });
+    if (!out.length) {
+      const g = lines.find(x => !x.old && /anti-?coagul|anti-?platelet|抗凝|抗血小板|\bNOAC\b|\bDOAC\b/i.test(x.l) && !NO_AC.test(x.l));
+      if (g) out.push({ k: 'ac', need: true, msg: '提到抗凝／抗血小板藥，但看不出是哪一種：確認抗凝血藥停藥' });
+    }
+    return out;
+  }
+
+  // ---- 影像 ----
+  const PLAN_W = /f\/u|follow|追蹤|安排|預約|arrange|schedule|next|下次|pending|待|order|排/i;
+  const IMG_CA = /(?:^|[^A-Za-z])(CT|CTU|CTA|MRI|mpMRI|PET|PSMA)(?![A-Za-z])|bone scan|WBBS|骨掃描|電腦斷層|核磁/;
+  const IMG_HU = /(?:^|[^A-Za-z])(CT|CTU|MRI|IVP|IVU|RGP)(?![A-Za-z])|電腦斷層|核磁|腎臟?超音波|renal (sono|echo|US)|kidney (sono|echo)|abd(ominal)?\.? (sono|echo)|sonography/i;
+  const IMG_NAME = l => (half(l).match(/CTU|CTA|CT|mpMRI|MRI|PSMA[- ]?PET|PET|bone scan|WBBS|IVP|IVU|RGP|骨掃描|電腦斷層|核磁|腎臟?超音波|renal (sono|echo|US)|kidney (sono|echo)|abd(ominal)?\.? (sono|echo)|sonography/i) || ['影像'])[0];
+  const CA = /\bC6[1-8](\.\d+)?\b|\bPCa\b|\bBCa\b|\bUTUC\b|\bRCC\b|\bTCC\b|urothelial carcinoma|renal cell carcinoma|prostate (cancer|adenocarcinoma|ca\b)|adenocarcinoma of (the )?prostate|bladder (cancer|ca\b)|carcinoma|malignan|攝護腺癌|前列腺癌|膀胱癌|腎細胞癌|泌尿上皮癌|腎盂癌|輸尿管癌|腎臟癌/i;
+  const TUMOR = /bladder (tumou?r|mass)|renal (tumou?r|mass)|kidney (tumou?r|mass)|ureteral (tumou?r|mass)|filling defect|腫瘤|腫塊/i;
+  const NOT_CA = /(no|r\/o|rule out|exclude|without|negative for|benign|不是|排除)\s*(evidence of\s*)?(malignan|carcinoma|cancer|tumou?r)/i;
+  const HU = /hematuria|haematuria|血尿|\bR31(\.\d+)?\b/i;
+  const TUMOR_OP = /TURBT|TUR-?BT|TUR-?Bt|nephrectomy|nephroureterectomy|\bRNU\b|\bLNU\b|\bNU\b|cystectomy|RARP|prostatectomy|URS.{0,12}(bx|biopsy)|ureteroscopic biopsy|renal tumou?r|bladder tumou?r/i;
+
+  function imgItems(lines, all, ops, admit, today) {
+    const ca = lines.some(x => CA.test(x.l) && !NOT_CA.test(x.l));
+    const hu = lines.some(x => HU.test(x.l));
+    const tumor = TUMOR_OP.test(ops || '') || lines.some(x => TUMOR.test(x.l));
+    if (!ca && !hu && !tumor) return [];
+    const re = ca ? IMG_CA : (hu ? IMG_HU : IMG_CA), what = ca ? '癌症追蹤影像' : '術前影像（' + (hu && tumor ? '血尿、腫瘤' : hu ? '血尿' : '腫瘤') + '）';
+    const plan = lines.filter(x => re.test(x.l) && PLAN_W.test(x.l) && !/s\/p|done|已做/i.test(x.l));
+    const done = lines.filter(x => re.test(x.l) && x.d && x.d <= today && !plan.includes(x)).sort((a, b) => (a.d < b.d ? 1 : -1));
+    const out = [];
+    const last = done[0];
+    if (last) {
+      const mo = months(last.d, today);
+      const when = last.how === 'note' ? md(last.d) + ' 門診記載 ' + IMG_NAME(last.l) : IMG_NAME(last.l) + ' ' + ymdS(last.d);
+      const ago = mo < 1 ? '不到 1 個月前' : mo + ' 個月前';
+      if (ca) out.push({ k: 'img', need: mo >= 3, msg: what + '：上次 ' + when + '（' + ago + '）' + (mo >= 3 ? '，入院是否順便安排追蹤影像（依疾病追蹤時程）？請確認' : '') });
+      else out.push({ k: 'img', need: mo >= 6, msg: what + '：最近 ' + when + '（' + ago + '）' + (mo >= 6 ? '，超過半年，請確認是否要更新' : '') });
+    } else out.push({ k: 'img', need: true, msg: what + '：資料裡沒看到 ' + (re === IMG_CA ? 'CT／MRI' + (ca ? '／骨掃描' : '') : 'CT／MRI／腎臟超音波') + ' 的日期，請確認' + (ca ? '上次追蹤影像' : '術前影像') });
+    if (plan.length) out.push({ k: 'img', need: false, msg: '門診寫過的影像安排：' + plan.slice(0, 2).map(x => x.l.length > 60 ? x.l.slice(0, 60) + '…' : x.l).join('；') });
+    if (hu && ca && !done.some(x => IMG_HU.test(x.l))) out[0].msg += '（另有血尿）';
+    return out;
+  }
+
+  // ---- 定期治療（入院是否順便做）----
+  const COURSE = [
+    { re: /\bBCG\b|tice|onco-?tice|mitomycin|\bMMC\b|epirubicin|膀胱灌|灌藥|intravesical|instillation|\bIVI\b|gemcitabine.{0,20}(intravesical|灌|bladder)/i, name: '膀胱灌藥' },
+    { re: /chemo(therapy)?|化療|\bC\d{1,2}D\d{1,2}\b|\bcycle\s*\d|cisplatin|carboplatin|\bgemcitabine\b|\bGC\b|\bddMVAC\b|docetaxel|cabazitaxel|enfortumab|padcev|sacituzumab/i, name: '化療' },
+    { re: /pembrolizumab|keytruda|nivolumab|opdivo|avelumab|bavencio|atezolizumab|tecentriq|durvalumab|imfinzi|免疫治療|immunotherapy/i, name: '免疫治療' },
+    { re: /lutetium|pluvicto|radium|xofigo|zoledronic|zometa|denosumab|xgeva|prolia/i, name: '定期針劑（骨轉移／核醫）' },
+    { re: /eligard|leupro|lupron|zoladex|goserelin|firmagon|degarelix|triptorelin|diphereline|\bLHRH\b|GnRH/i, name: 'ADT 針劑' }
+  ];
+  const NO_COURSE = /(無|沒有|no|none|denied?|拒絕|refused?|declined?|stop(ped)?|completed?|結束|停止)\s*(further\s*)?(chemo|化療|BCG|灌|immuno|免疫)/i;
+  function courseItems(lines, today) {
+    const out = [];
+    COURSE.forEach(c => {
+      const hit = lines.filter(x => !x.old && c.re.test(x.l) && !NO_COURSE.test(x.l));
+      if (!hit.length) return;
+      const past = hit.filter(x => x.d && x.d <= today && x.how !== 'note').sort((a, b) => (a.d < b.d ? 1 : -1))[0];
+      const drug = (half((past || hit[0]).l).match(c.re) || [''])[0];
+      out.push({ k: 'course', need: true, msg: c.name + (drug && drug.toLowerCase() !== c.name.toLowerCase() ? '（' + drug + '）' : '') + (past ? '：上次 ' + ymdS(past.d) : '') + '。入院期間是否順便做 course？請確認時程' });
+    });
+    return out;
+  }
+
+  // ---- 其他（和 cancer/CancerSheet.gs 的 CS_PLAN_RULES 同一類）----
+  const OTHER = [
+    [/ESRD|\bH\/D\b|hemodialysis|洗腎|血液透析|腹膜透析|\bCAPD\b/i, '洗腎：確認透析日，安排術前一天與術後透析'],
+    [/pacemaker|\bPPM\b|\bAICD\b|心律調節器|節律器/i, '心律調節器／去顫器：術前請會診調整設定'],
+    [/IVC filter|\bDVT\b|deep vein thrombosis|pulmonary embol|\bPE\b(?=\s*(hx|history|s\/p))/i, 'DVT／PE 病史：確認抗凝橋接與 IVC filter'],
+    [/(U\/C|urine culture|尿液培養|尿培養)\s*[:：]?\s*(?!.*(no growth|negative|\(-\)|無菌|沒長|contaminat))[^。；\n]*(E\.?\s*coli|klebsiella|proteus|pseudomonas|enterococcus|staph|candida|\d+\s*(k|x?10)|>?\s*10\^?5|growth|colon(y|ies)|\+)/i, '尿液培養有菌：術前確認抗生素治療']
+  ];
+  function otherItems(text) {
+    return OTHER.filter(([re]) => re.test(text)).map(([, msg]) => ({ k: 'other', need: true, msg }));
+  }
+
+  // input：{ notes:[{d, text, src}]（交班單各欄、門診原文、A+ 回覆…）, admit:'YYYY-MM-DD'（手術或入院日，可省略）, ops:'排的手術', today:'YYYY-MM-DD' }
+  function remind(input) {
+    input = input || {};
+    const today = input.today || today0();
+    const lines = linesOf(input.notes, today);
+    const all = lines.map(x => x.l).join('\n');
+    return [].concat(
+      acItems(lines, input.admit || '', today),
+      imgItems(lines, all, input.ops || '', input.admit || '', today),
+      courseItems(lines, today),
+      otherItems(lines.filter(x => !x.old).map(x => x.l).join('\n'))
+    );
+  }
+  // 交班單一列（7 格）→ remind 的 input；admit＝第 1 格（手術日／病人）或 Treatment 欄最早一個今天以後的日期
+  function fromCells(cells, today, extra) {
+    today = today || today0();
+    const c = (cells || []).map(x => String(x == null ? '' : x));
+    let admit = '';
+    const first = (c[0] || '').split('\n')[0];
+    const d0 = /^\s*\d{1,2}\/\d{1,2}/.test(first) ? dateIn(first, today, false) : '';
+    if (d0 && d0 >= addDays(today, -1)) admit = d0;
+    if (!admit) (c[4] || '').split('\n').forEach(l => { const d = /^\s*\d{1,2}\/\d{1,2}/.test(l) ? dateIn(l, today, false) : ''; if (d && d >= today && (!admit || d < admit)) admit = d; });
+    const notes = c.slice(1).map((t, i) => ({ text: t, src: i + 1 }));
+    if (extra) notes.push({ text: extra, src: 'aplus' });
+    return { notes, admit, ops: c[4] || '', today };
+  }
+  // ---- 術後常規（postop）----
+  // 出處：科內 Notion「泌尿科病房守則」（奇美泌尿科，https://shengmin.notion.site/208297bd59bd80c19501d2bcf6820802 ，2026-12-18 讀取）。
+  // 只放那頁有寫的術式和天數，沒寫的（例如 PCNL、radical nephrectomy）不加。
+  // 另外加 Tim（總醫師）2026-12-18 口述的科內常規（訊息原文見 PR 說明），標「科內常規」：
+  //   TURP、TUEP：POD1 停 irrigation、POD2 單沖、拔尿管；RARP：週二開刀 → 週五 cystography，週四開刀 → 下週一（其他開刀日沒說，只提醒確認）。
+  // POD＝今天 − 手術日（手術當天 POD0）；術後 0～maxPod 天內才顯示。全部是「請確認」的建議，不改病人資料。
+  const STONE = /\bURS\b|URS-?SM|URSL|RIRS|f-?URS|ureteroscop|輸尿管鏡|lithotripsy|碎石/i;
+  // 科內常規（Tim 口述）：TURP、TUEP
+  const BPH_TIM = (p, at) => p <= 1 ? 'POD1（' + at(1) + '）停 irrigation；POD2（' + at(2) + '）單沖、拔尿管〔科內常規〕' : 'POD2（' + at(2) + '）單沖、拔尿管〔科內常規〕';
+  // 科內常規（Tim 口述）：RARP 週二開 → 週五 cystography（+3 天），週四開 → 下週一（+4 天）；其他天沒說
+  const CYSTO = (p, at, op) => {
+    const wd = D(op).getUTCDay(), n = wd === 2 ? 3 : wd === 4 ? 4 : 0;
+    if (n) return p <= n ? 'Cystography：' + (wd === 2 ? '週二開刀 → 週五' : '週四開刀 → 下週一') + '（' + at(n) + '，POD' + n + '）做〔科內常規〕' : '';
+    return p <= 7 ? 'Cystography：科內常規只講週二開（週五做）、週四開（下週一做），這台不是週二或週四開，請確認日期' : '';
+  };
+  const POSTOP = [
+    { name: 'TURBT', re: /TUR-?\s?BT|TURBt|transurethral resection of (the )?bladder tumou?r|膀胱腫瘤刮除/i, max: 5, f: (p, at) => [
+      p <= 1 && 'T0–T1：術後 24 小時內膀胱灌藥（住院用 epirubicin 或 mitomycin；BCG 出院後、沒有傷口才灌）',
+      p <= 1 && 'POD1（' + at(1) + '）停 irrigation',
+      '拔 Foley：OP 沒刮到 muscle → POD2（' + at(2) + '）可拔；有刮到 muscle → 至少放 5 天（POD5＝' + at(5) + '）'] },
+    { name: 'TURP', re: /TUR-?\s?P\b|TURP|transurethral resection of (the )?prostate|攝護腺刮除/i, max: 3, f: (p, at) => [
+      p < 2 && '術後兩天內不能下床（怕腹部用力又出血），POD2＝' + at(2),
+      'Traction：尿清 → 水球鬆一半（看 OP note 水球共打多少，防 ischemia），order：Release Foley Traction',
+      BPH_TIM(p, at)] },
+    { name: 'TUEP', re: /TUEP|transurethral enucleation|經尿道攝護腺剜除/i, max: 3, f: (p, at) => [BPH_TIM(p, at)] },
+    { name: 'RIRS', re: /RIRS|f-?URS|flexible (uretero|URS)|軟式輸尿管鏡/i, max: 3, f: () => [
+      '小心 urosepsis（腎內壓高，shock 可以很快發生）：有任何 septic 徵兆就 follow data、升階抗生素（Fortum、Tazocin…）'] },
+    { name: 'URS', re: /\bURS\b|URS-?SM|URSL|semi-?rigid|ureteroscop|輸尿管鏡/i, not: /RIRS|f-?URS|flexible|軟式/i, max: 3, f: (p, at) => [
+      '拔 Foley：POD1（' + at(1) + '）起，尿透光、淡淡血色、術後沒發燒就可拔；衛教避免劇烈動作、腹部用力'] },
+    { name: 'TRUS 切片', re: /TRUS.{0,3}(bx|biopsy)|prostat\w* biopsy|MR ?FUSION|fusion biopsy|攝護腺切片/i, max: 3, f: () => ['小心血便'] },
+    { name: 'NU', re: /nephroureterectomy|\b(R|L|RA|LA)?NU\b|pyelonephrectomy|ureterectomy|腎輸尿管切除|輸尿管切除/i, max: 10, f: (p, at) => [
+      'CWV < 50 mL/day 才拔；Foley 通常 POD5–7（' + at(5) + '–' + at(7) + '）拔',
+      'CWV 變多：引流液驗 creatinine，比 plasma 高很多要想到漏尿，趕快 call；Foley 拔了才變多可放回 Foley'] },
+    { name: 'Partial nephrectomy', re: /partial nephrectomy|\bRAPN\b|\bLPN\b|\bPN\b|腎部分切除/i, max: 5, f: () => ['下床後通常就可以拔 Foley'] },
+    { name: 'Adrenalectomy', re: /adrenalectomy|adrenal|腎上腺/i, max: 14, f: () => [
+      '下床後通常就可以拔 Foley',
+      '小心 adrenal insufficiency：降血壓藥都停掉；出院帶 prednisolone、衛教量血壓'] },
+    { name: 'Radical prostatectomy', re: /prostatectomy|\bRARP\b|\bLRP\b|\bRRP\b|攝護腺根除/i, max: 21, f: (p, at, op) => [
+      '拔 Foley 後餘尿 300–400 mL（怕吻合處脹裂）或喊尿脹尿不出：要 re-on Foley 找學長用 guidewire 放，不要自己放',
+      CYSTO(p, at, op)] },
+    { name: 'Neobladder／尿道重建', re: /neobladder|urethroplasty|urethra(l)? reconstruction|新膀胱|尿道重建/i, max: 21, f: () => [
+      '尿脹尿不出、腸黏液阻塞等 complaint：call 學長，不要自己處理'] }
+  ];
+  // ops：[{d:'YYYY-MM-DD', name}]；回傳 [{k:'postop', need:true, msg}]
+  function postop(input) {
+    input = input || {};
+    const today = input.today || today0(), out = [], seen = {};
+    let dj = false;
+    (input.ops || []).forEach(o => {
+      if (!o || !o.d || !o.name) return;
+      const pod = Math.round((D(today) - D(o.d)) / 864e5);
+      const name = half(o.name);
+      POSTOP.forEach(r => {
+        if (pod < 0 || pod > r.max || !r.re.test(name) || (r.not && r.not.test(name)) || seen[r.name]) return;
+        if (r.name === 'URS' && seen.RIRS) return;
+        seen[r.name] = 1;
+        const at = n => md(addDays(o.d, n));
+        r.f(pod, at, o.d).filter(Boolean).forEach(t => out.push({ k: 'postop', need: true, msg: r.name + '（' + md(o.d) + '，今天 POD' + pod + '）：' + t }));
+      });
+      if (pod >= 0 && pod <= 14 && (STONE.test(name) || /\bD-?J\b|double[- ]?J/i.test(name))) dj = true;
+    });
+    if (dj) out.push({ k: 'postop', need: true, msg: 'Double J：若有放，給說明書並提醒回門診拔（DJ 至少放一週以上）；Foley 上有黑絲線常是綁著 DJ，不要直接拔' });
+    return out;
+  }
+  // 交班單 Treatment 欄（第 5 格）「M/D 術式」→ [{d, name}]（今天以後的排程也列，postop 會略過）
+  function opsOfCells(cells, today) {
+    today = today || today0();
+    const out = [];
+    String((cells || [])[4] || '').split('\n').forEach(l => {
+      const m = half(l).match(/^\s*(?:(?:19|20)\d{2}[\/\-.])?\d{1,2}\/\d{1,2}\s+(.+)$/);
+      if (!m) return;
+      const d = dateIn(l, today, false);
+      if (d) out.push({ d, name: m[1].trim() });
+    });
+    return out;
+  }
+
+  // 顯示／寫進 Plan 用的一行
+  const line = r => (r.need ? '☐ ' : '• ') + r.msg;
+
+  return { remind, fromCells, line, dateIn, linesOf, AC, postop, opsOfCells, POSTOP };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = HOXR;
+
 // 新病人（預住院）交班單：從最近幾次門診與過去住院整理出「程式能確定」的欄位（姓名年齡性別、病歷號、
 // 最近兩次抽血、攝護腺體積、過去手術），再接上交班單 prompt 與精簡後的原始病歷，給院內 A+我要問 補診斷與 Plan。
 // 純函式、不碰頁面，可在 node 測試：node test/epr-handoff-test.js
@@ -1417,15 +1704,675 @@ const EPR_HANDOFF = (() => {
     const c6 = plan ? clip(plan, 300) : '';
     return { no, cells: [c0, c1, c2, '', c4, c5, c6], or, base };
   }
+  // 入院提醒（aplus-ext/remind.js，build 時一起打包成 HOXR）：從這列 7 格＋近兩年的就診原文找抗凝血藥、影像、灌藥／化療 course…；
+  // 再加術後常規（k:'postop'，科內 Notion「泌尿科病房守則」：術後第幾天可拔 Foley 等）
+  // 回傳 { list:[{k,need,msg}], row:Plan 欄後面加上「⚑」提醒行的新 row }；原本的 row 不改
+  function remindOf(r, sections, opts = {}) {
+    const R = typeof HOXR !== 'undefined' ? HOXR : (typeof require === 'function' ? require('../aplus-ext/remind.js') : null);
+    if (!R || !r) return { list: [], row: r };
+    const today = opts.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+    const old = d => !d || (Date.parse(today) - Date.parse(d)) / 864e5 > 183;
+    const far = d => d && (Date.parse(today) - Date.parse(d)) / 864e5 > 730;
+    const inp = R.fromCells(r.cells, today);
+    if (r.or && r.or[0] && r.or[0].date) inp.admit = r.or[0].date;
+    inp.ops = [inp.ops, ...(r.or || []).map(o => (o.ops || []).join(' + '))].join('\n');
+    visitsOf(sections).filter(v => !far(v.d)).forEach(v => inp.notes.push({ d: v.d, text: v.lines.join('\n'), old: old(v.d), src: v.kind }));
+    // 術後常規（科內 Notion「泌尿科病房守則」）：Treatment 欄「M/D 術式」、刀表、近兩週手術病摘的術式與日期
+    const ops = [...(R.opsOfCells ? R.opsOfCells(r.cells, today) : []), ...(r.or || []).filter(o => o.date).map(o => ({ d: o.date, name: (o.ops || []).join(' + ') })),
+      ...visitsOf(sections).filter(v => v.d && (Date.parse(today) - Date.parse(v.d)) / 864e5 <= 21).flatMap(opsOf).filter(o => o.d)];
+    const list = R.remind(inp).concat(R.postop ? R.postop({ today, ops }) : []);
+    if (!list.length) return { list, row: r };
+    const tail = list.map(x => '⚑ ' + x.msg).join('\n');
+    const cells = r.cells.slice(); cells[6] = [cells[6], tail].filter(Boolean).join('\n');
+    return { list, row: { ...r, cells } };
+  }
   // 貼到交班網站「貼上整理好的交班文字」用：每欄一個【欄名】標記，網站照標記拆欄
   const rowText = r => r.cells.map((c, i) => `【${COLS[i]}】\n${c}`).join('\n');
   // 貼 Google 文件用：HTML 表格（一位一列，7 格）；格內換行用 <br>
   const rowsHtml = rows => '<table border="1" style="border-collapse:collapse">' + rows.map(r => '<tr>' + r.cells.map(c => `<td style="vertical-align:top">${String(c).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</td>`).join('') + '</tr>').join('') + '</table>';
   const rowsTsv = rows => rows.map(r => r.cells.map(c => '"' + String(c).replace(/"/g, '""') + '"').join('\t')).join('\n');
 
-  return { NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, histOf, DEFAULT_PROMPT };
+  return { remindOf, NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, histOf, DEFAULT_PROMPT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOFF;
+
+/* 研究表單 AI 填寫（EPR_FORM，純函式，node 可測：node test/epr-form-test.js）
+   流程：病歷匯出書籤的「📊 研究用 Excel」抓完 → makeTask() 產生去識別的「AI 填表檔」（研究編號，不含病歷號）＋分開存的對照表
+        → 院內 AI 網頁的「🤖 院內 AI」書籤（📊 研究表單）逐位病人 fillPatient()：
+          · 規則欄位（日期、檢驗值、Gleason／分期等固定格式）程式直接抓，不給 AI；
+          · AI 欄位只處理自由文字，每格都要附「文件編號＋病歷原句」，找不到填「未記載」，不准猜；
+          · 沒原句、原句在病歷找不到、否定句／疑似、選項外、超出合理範圍、不同文件答案不同 → 標黃（flags）。
+        → workbook() 輸出 Excel：研究表單（黃格）、出處、手填核對（隨機 20 位空白表）、欄位說明、說明。
+        → compare()：手填 20 位和 AI 對答案，算各欄錯誤率。
+   病人資料：AI 填表檔只有研究編號、就診日期與去識別後的病歷文字，只送院內 AI（chimei.org.tw）；這個檔不含任何人的代號。 */
+(function (root) {
+  const MISSING = '未記載';
+  const DEFAULT_FORM = [
+    '# 一行一欄：欄位名 | 方式 | 說明 | 類型',
+    '# 方式：「規則:來源」＝程式直接抓（不經 AI）；「AI」＝院內 AI 從病歷原文抽，每格附原句',
+    '# 類型：文字、日期、數字 0-100、選項 有/無/未記載',
+    '# 規則來源：年齡@ADT（@首次、@ARPI）、性別、BMI、身高、體重、ADT、ARPI、追蹤起、追蹤迄、癌登分期、死亡註記、',
+    '#   檢驗:PSA@ARPI前（@首次、@最近、@最低、@最高、@ADT前、@ARPI後首次…）、用藥開始:docetaxel、病理:Gleason（ISUP、pT、pN、cT、cN、M）',
+    '年齡（ADT 開始） | 規則:年齡@ADT',
+    '性別 | 規則:性別',
+    'BMI | 規則:BMI',
+    'ADT 開始日 | 規則:ADT',
+    'ARPI 開始日 | 規則:ARPI',
+    'PSA（ARPI 前最近一次） | 規則:檢驗:PSA@ARPI前',
+    'PSA 最低值 | 規則:檢驗:PSA@最低',
+    'Gleason score | 規則:病理:Gleason',
+    'ISUP grade | 規則:病理:ISUP',
+    '初診斷日期 | AI | 病理切片確診攝護腺癌的日期 | 日期',
+    '骨轉移 | AI | 開始 ARPI 時有沒有骨轉移（骨掃描或影像） | 選項 有/無/疑似/未記載',
+    '骨轉移數目 | AI | 開始 ARPI 時骨轉移病灶數，原文寫 >4、multiple 就照抄 | 文字',
+    '內臟轉移 | AI | 有沒有肝、肺等內臟轉移 | 選項 有/無/疑似/未記載',
+    'ECOG | AI | 開始 ARPI 前後的 ECOG 分數 | 數字 0-4',
+    'CRPC 日期 | AI | 病歷第一次寫 CRPC 或 castration resistant 的日期 | 日期',
+    '疾病進展日期 | AI | ARPI 治療後第一次寫到 progression（PSA 或影像）的日期 | 日期',
+    '停用 ARPI 原因 | AI | 停藥或換藥的原因（進展、副作用、費用…），取最早一次 | 文字',
+    '放射治療 | AI | 有沒有做過攝護腺或轉移處放射治療 | 選項 有/無/未記載',
+    '化療 | AI | 有沒有用過 docetaxel 等化療 | 選項 有/無/未記載'
+  ].join('\n');
+
+  // ---------- 小工具 ----------
+  const pad = (n, w) => String(n).padStart(w, '0');
+  const nfkc = s => String(s == null ? '' : s).normalize('NFKC');
+  function normDate(s) {
+    const t = nfkc(s).trim();
+    let m = /((?:19|20)\d{2})\s*[-/.年]\s*(1[0-2]|0?[1-9])\s*[-/.月]\s*(3[01]|[12]\d|0?[1-9])/.exec(t);
+    if (m) return `${m[1]}-${pad(m[2], 2)}-${pad(m[3], 2)}`;
+    m = /(?<!\d)((?:19|20)\d{2})(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])(?!\d)/.exec(t);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = /(?<!\d)(1[01]\d|[4-9]\d)\s*[/.]\s*(1[0-2]|0?[1-9])\s*[/.]\s*(3[01]|[12]\d|0?[1-9])(?!\d)/.exec(t); // 民國 112/1/5
+    if (m) return `${+m[1] + 1911}-${pad(m[2], 2)}-${pad(m[3], 2)}`;
+    return '';
+  }
+  // 一段文字裡所有日期（M/D 用文件年份補）
+  function datesIn(text, year) {
+    const t = nfkc(text), out = new Set();
+    const re = /((?:19|20)\d{2})\s*[-/.年]\s*(1[0-2]|0?[1-9])\s*[-/.月]\s*(3[01]|[12]\d|0?[1-9])|(?<!\d)((?:19|20)\d{2})(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])(?!\d)|(?<![\d/.])(1[01]\d|[4-9]\d)[/.](1[0-2]|0?[1-9])[/.](3[01]|[12]\d|0?[1-9])(?![\d/.])|(?<![\d/.])(1[0-2]|0?[1-9])\/(3[01]|[12]\d|0?[1-9])(?![\d/])/g;
+    let m;
+    while ((m = re.exec(t))) {
+      if (m[1]) out.add(`${m[1]}-${pad(m[2], 2)}-${pad(m[3], 2)}`);
+      else if (m[4]) out.add(`${m[4]}-${m[5]}-${m[6]}`);
+      else if (m[7]) out.add(`${+m[7] + 1911}-${pad(m[8], 2)}-${pad(m[9], 2)}`);
+      else if (m[10] && year) out.add(`${year}-${pad(m[10], 2)}-${pad(m[11], 2)}`);
+    }
+    return out;
+  }
+  const yearsBetween = (a, b) => {
+    const x = normDate(a), y = normDate(b);
+    if (!x || !y) return '';
+    let n = +y.slice(0, 4) - +x.slice(0, 4);
+    if (y.slice(5) < x.slice(5)) n--;
+    return n >= 0 && n < 120 ? String(n) : '';
+  };
+  // 比對原句用：全形轉半形、小寫、去掉空白與標點
+  const squash = s => nfkc(s).toLowerCase().replace(/[\s"'`“”‘’「」『』()（）\[\]【】,，.。;；:：、!！?？\-–—_*…~·]/g, '');
+  const isMissing = v => { const s = squash(v); return !s || /^(未記載|未載明|未提及|無資料|不詳|不明|na|nil|unknown|notdocumented|nd)$/.test(s); };
+  const numsIn = s => (nfkc(s).match(/\d+(?:\.\d+)?/g) || []).map(Number);
+  const NEG_RE = /\bno\b|\bnot\b|\bnone\b|\bwithout\b|\bdenie[sd]?\b|\bdeny\b|\bnegative\b|\bfree of\b|\babsent\b|\bnil\b|\(-\)|\bneg\b|無|沒有|否認|未見|未發現|陰性|排除/i;
+  const UNSURE_RE = /\br\/o\b|rule out|\bsuspect|\bsuspicious|\bpossible|\bprobable|\blikely\b|equivocal|indeterminate|cannot be (?:excluded|ruled out)|疑似|可能|不排除|待排除|待確認|\?/i;
+  const POS_RE = /^(有|是|yes|y|positive|陽性|present|\+|true)$/i;
+  const YES = ['有', 'yes', 'y', '是', 'positive', '陽性', '+', 'present', 'true'];
+  const NO = ['無', 'no', 'n', '否', 'negative', '陰性', 'absent', 'false', '沒有'];
+
+  // ---------- 表單範本 ----------
+  function parseType(t) {
+    const s = String(t || '').trim();
+    let m;
+    if (!s || /^文字/.test(s)) return { kind: 'text' };
+    if (/^日期/.test(s)) return { kind: 'date' };
+    if ((m = /^數字\s*(?:(-?\d+(?:\.\d+)?)\s*[-~～]\s*(-?\d+(?:\.\d+)?))?/.exec(s))) return { kind: 'num', min: m[1] != null ? +m[1] : null, max: m[2] != null ? +m[2] : null };
+    if ((m = /^選項\s*(.+)$/.exec(s))) return { kind: 'opt', opts: m[1].split(/[/／,，、]/).map(x => x.trim()).filter(Boolean) };
+    return { kind: 'text' };
+  }
+  function parseForm(text) {
+    const fields = [], errors = [], seen = new Set();
+    String(text || '').split(/\r?\n/).forEach((line, i) => {
+      const l = line.trim();
+      if (!l || /^#/.test(l)) return;
+      const p = l.split(/[|｜]/).map(x => x.trim());
+      const name = p[0], how = p[1] || 'AI';
+      if (!name) return;
+      if (seen.has(name)) { errors.push(`第 ${i + 1} 行：欄位「${name}」重複`); return; }
+      seen.add(name);
+      let m;
+      if ((m = /^規則\s*[:：]\s*(.+)$/.exec(how))) {
+        const key = m[1].trim();
+        if (!ruleKnown(key)) errors.push(`第 ${i + 1} 行：看不懂規則「${key}」`);
+        fields.push({ name, how: 'rule', key, desc: p[2] || '', type: parseType(p[3]) });
+      } else if (/^AI$/i.test(how)) {
+        if (!p[2]) errors.push(`第 ${i + 1} 行：AI 欄位「${name}」要寫說明，AI 才知道要找什麼`);
+        const type = parseType(p[3]);
+        fields.push({ name, how: 'ai', desc: p[2] || name, type, pick: /最近|最後|最新|latest|last/i.test(p[2] || '') ? 'last' : 'first' });
+      } else errors.push(`第 ${i + 1} 行：方式要寫「AI」或「規則:來源」，不是「${how}」`);
+    });
+    return { fields, errors };
+  }
+
+  // ---------- 去識別 ----------
+  function deid(text, o) {
+    o = o || {};
+    let t = String(text == null ? '' : text)
+      .split('\n').filter(l => !/^\s*(姓名|病人姓名|身分證(?:字)?號|身份證(?:字)?號|電話|手機|聯絡電話|住址|地址|通訊地址|緊急聯絡人)\s*[：:]/.test(l)).join('\n')
+      .replace(/(?<![A-Za-z0-9])[A-Z][12]\d{8}(?!\d)/g, '[身分證號]')
+      .replace(/(?<!\d)09\d{2}-?\d{3}-?\d{3}(?!\d)/g, '[電話]')
+      .replace(/(?<!\d)0\d{1,2}-\d{6,8}(?!\d)/g, '[電話]');
+    const no = String(o.no || '').trim();
+    if (no.length >= 4) {
+      t = t.split(no).join(o.id || '[病歷號]');
+      const short = no.replace(/^0+/, '');
+      if (short.length >= 5 && short !== no) t = t.replace(new RegExp('(?<!\\d)' + short + '(?!\\d)', 'g'), o.id || '[病歷號]');
+    }
+    if (o.name && o.name.length >= 2) t = t.split(o.name).join('○○○');
+    return t;
+  }
+
+  // 病歷匯出研究擷取的結果 → AI 填表檔（去識別）＋對照表（分開存）
+  function makeTask(rows, summaries, opt) {
+    opt = opt || {};
+    const prefix = opt.prefix || 'R', w = Math.max(3, String((summaries || []).length).length);
+    const patients = [], key = [['研究編號', '病歷號']];
+    (summaries || []).forEach((s, i) => {
+      const id = prefix + pad(i + 1, w), no = String(s.no || '');
+      const b = s.basics || {}, a = s.anchors || {};
+      const dd = o => deid(o, { no, id });
+      const docs = (rows || []).filter(r => String(r.no) === no && String(r.text || '').trim())
+        .slice().sort((x, y) => (x.date || '9') < (y.date || '9') ? -1 : (x.date || '9') > (y.date || '9') ? 1 : 0)
+        .map((r, j) => ({ d: 'D' + (j + 1), date: normDate(r.date) || '', type: r.type || '', src: dd(r.src || ''), text: dd(r.text) }));
+      const first = (b.followUp || '').split('~')[0];
+      patients.push({
+        id,
+        ages: { 首次: yearsBetween(b.birth, first), ADT: yearsBetween(b.birth, a.ADT), ARPI: yearsBetween(b.birth, a.ARPI) },
+        sex: b.sex || '', bmi: b.bmi || '', height: b.height || '', weight: b.weight || '',
+        anchors: { ADT: normDate(a.ADT) || '', ARPI: normDate(a.ARPI) || '' },
+        followUp: b.followUp || '', stage: dd(b.stage || ''), death: dd(b.death || ''),
+        labs: (s.labRows || []).map(l => ({ date: normDate(l.date) || '', item: l.item, val: String(l.val), src: dd(l.src || '') })),
+        meds: (s.medRows || []).map(m => ({ name: m.name, start: normDate(m.start) || '', last: normDate(m.last) || '' })),
+        docs
+      });
+      key.push([id, no]);
+    });
+    const keyCsv = '\ufeff' + key.map(r => r.map(c => /[",\n]/.test(c) ? '"' + String(c).replace(/"/g, '""') + '"' : c).join(',')).join('\r\n') + '\r\n';
+    return { task: { kind: 'epr-form-task', v: 1, made: opt.now || new Date().toISOString(), n: patients.length, patients }, keyCsv, key };
+  }
+
+  // ---------- 規則欄位 ----------
+  const PATH = {
+    Gleason: { re: /(?:Gleason(?:\s*(?:score|sum|grade|pattern))?|\bGS)\s*[:：=]?\s*\(?\s*([3-5])\s*\+\s*([3-5])(?:\s*=\s*(\d{1,2}))?/i, val: m => `${m[1]}+${m[2]}=${m[3] || (+m[1] + +m[2])}` },
+    ISUP: { re: /(?:ISUP|WHO)?\s*(?:Grade\s*Group|\bGG\b|ISUP\s*grade|ISUP)\s*[:：=]?\s*([1-5])(?!\d|\.\d)/i, val: m => m[1] },
+    pT: { re: /(?<![A-Za-z])(y?pT(?:[0-4][abc]?|is|a|x))(?![A-Za-z0-9])/i, val: m => m[1].replace(/^(y?)pt/i, (x, y) => y + 'pT') },
+    pN: { re: /(?<![A-Za-z])(y?pN[0-3x][abc]?)(?![A-Za-z0-9])/i, val: m => m[1].replace(/^(y?)pn/i, (x, y) => y + 'pN') },
+    cT: { re: /(?<![A-Za-z])(cT(?:[0-4][abc]?|is|a|x))(?![A-Za-z0-9])/i, val: m => 'cT' + m[1].slice(2) },
+    cN: { re: /(?<![A-Za-z])(cN[0-3x][abc]?)(?![A-Za-z0-9])/i, val: m => 'cN' + m[1].slice(2) },
+    M: { re: /(?<![A-Za-z])([cp]?M(?:0|1[abc]?|x))(?![A-Za-z0-9])/, val: m => m[1].replace(/^[cp]/, '') }
+  };
+  const LAB_WHEN = /^(首次|最早|最近|最後|最低|最高|ADT前|ARPI前|ADT後首次|ARPI後首次)$/;
+  function ruleKnown(key) {
+    if (/^年齡@(首次|ADT|ARPI)$/.test(key)) return true;
+    if (/^(性別|BMI|身高|體重|ADT|ARPI|追蹤起|追蹤迄|癌登分期|死亡註記)$/.test(key)) return true;
+    let m;
+    if ((m = /^檢驗\s*[:：]\s*([^@]+)@(.+)$/.exec(key))) return LAB_WHEN.test(m[2].trim());
+    if (/^用藥開始\s*[:：]\s*.+$/.test(key)) return true;
+    if ((m = /^病理\s*[:：]\s*(.+)$/.exec(key))) return !!PATH[m[1].trim()];
+    return false;
+  }
+  const cell = (val, how, extra) => Object.assign({ val: val === '' || val == null ? MISSING : String(val), how, d: '', date: '', type: '', quote: '', flags: [] }, extra || {});
+  // 在病歷文件裡找一段，回傳那一句（前後最多 80 字）
+  function sentence(text, idx, len) {
+    const t = String(text);
+    let s = t.lastIndexOf('\n', idx) + 1, e = t.indexOf('\n', idx + len); if (e < 0) e = t.length;
+    s = Math.max(s, idx - 80); e = Math.min(e, idx + len + 80);
+    return t.slice(s, e).trim();
+  }
+  function ruleValue(f, pt) {
+    const key = f.key;
+    let m;
+    if ((m = /^年齡@(.+)$/.exec(key))) return cell((pt.ages || {})[m[1]] || '', 'rule', { quote: '由生日與' + (m[1] === '首次' ? '第一次就診日' : m[1] + ' 開始日') + '計算' });
+    const simple = { 性別: pt.sex, BMI: pt.bmi, 身高: pt.height, 體重: pt.weight, ADT: (pt.anchors || {}).ADT, ARPI: (pt.anchors || {}).ARPI, 追蹤起: (pt.followUp || '').split('~')[0].trim(), 追蹤迄: ((pt.followUp || '').split('~')[1] || '').trim(), 癌登分期: pt.stage, 死亡註記: pt.death };
+    if (key in simple) return cell(simple[key] || '', 'rule', { quote: key === 'ADT' || key === 'ARPI' ? '病歷匯出研究擷取的開始日（輸入或用藥推估）' : '病歷基本資料' });
+    if ((m = /^檢驗\s*[:：]\s*([^@]+)@(.+)$/.exec(key))) {
+      const item = m[1].trim().toLowerCase(), when = m[2].trim();
+      const labs = (pt.labs || []).filter(l => String(l.item).toLowerCase() === item && l.date).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+      const num = l => parseFloat(String(l.val).replace(/[<>,]/g, ''));
+      let pick = null; const flags = [];
+      const anc = (pt.anchors || {})[/ADT/.test(when) ? 'ADT' : 'ARPI'];
+      if (/首次|最早/.test(when) && !/後首次/.test(when)) pick = labs[0];
+      else if (/最近|最後/.test(when)) pick = labs[labs.length - 1];
+      else if (/最低|最高/.test(when)) { const ok = labs.filter(l => !isNaN(num(l))); pick = ok.reduce((p, l) => !p || (when === '最低' ? num(l) < num(p) : num(l) > num(p)) ? l : p, null); }
+      else if (/前$/.test(when)) {
+        if (!anc) return cell('', 'rule', { flags: ['沒有 ' + (/ADT/.test(when) ? 'ADT' : 'ARPI') + ' 開始日，算不出來'] });
+        pick = labs.filter(l => l.date <= anc).pop();
+        if (pick && (new Date(anc) - new Date(pick.date)) > 92 * 864e5) flags.push(`離開始日超過 3 個月（${pick.date}）`);
+      } else if (/後首次$/.test(when)) {
+        if (!anc) return cell('', 'rule', { flags: ['沒有開始日，算不出來'] });
+        pick = labs.find(l => l.date > anc);
+      }
+      if (!pick) return cell('', 'rule');
+      return cell(pick.val, 'rule', { date: pick.date, d: pick.src, quote: `${pick.item} ${pick.val}（${pick.date}）`, flags });
+    }
+    if ((m = /^用藥開始\s*[:：]\s*(.+)$/.exec(key))) {
+      let re; try { re = new RegExp(m[1].trim(), 'i'); } catch (e) { re = new RegExp(m[1].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); }
+      const hit = (pt.meds || []).filter(x => re.test(x.name) && x.start).sort((a, b) => a.start < b.start ? -1 : 1)[0];
+      return hit ? cell(hit.start, 'rule', { quote: `${hit.name}：${hit.start} 開始（用藥紀錄）` }) : cell('', 'rule');
+    }
+    if ((m = /^病理\s*[:：]\s*(.+)$/.exec(key))) {
+      const P = PATH[m[1].trim()]; if (!P) return cell('', 'rule', { flags: ['看不懂規則'] });
+      const hits = [];
+      for (const d of pt.docs || []) {
+        const re = new RegExp(P.re.source, P.re.flags.includes('g') ? P.re.flags : P.re.flags + 'g');
+        let x;
+        while ((x = re.exec(d.text))) { hits.push({ val: P.val(x), d, quote: sentence(d.text, x.index, x[0].length) }); if (x[0].length === 0) re.lastIndex++; }
+      }
+      if (!hits.length) return cell('', 'rule');
+      const first = hits[0];
+      const other = [...new Set(hits.map(h => h.val))].filter(v => v !== first.val);
+      return cell(first.val, 'rule', { d: first.d.d, date: first.d.date, type: first.d.type, quote: first.quote, flags: other.length ? [`病歷還有不同的值：${other.slice(0, 4).join('、')}（取最早的）`] : [] });
+    }
+    return cell('', 'rule', { flags: ['看不懂規則'] });
+  }
+
+  // ---------- 給院內 AI 的 prompt ----------
+  function chunks(docs, max) {
+    max = max || 12000;
+    const out = []; let cur = [], len = 0;
+    for (const d of docs || []) {
+      const t = String(d.text || '');
+      const parts = [];
+      for (let i = 0; i < t.length || i === 0; i += max - 300) parts.push(t.slice(i, i + max - 300));
+      parts.forEach((p, k) => {
+        const piece = Object.assign({}, d, { text: p, part: parts.length > 1 ? `${k + 1}/${parts.length}` : '' });
+        const l = p.length + 60;
+        if (cur.length && len + l > max) { out.push(cur); cur = []; len = 0; }
+        cur.push(piece); len += l;
+      });
+    }
+    if (cur.length) out.push(cur);
+    return out;
+  }
+  function typeHint(t) {
+    if (t.kind === 'date') return '日期，寫成 YYYY-MM-DD';
+    if (t.kind === 'num') return '數字' + (t.min != null ? `（${t.min}～${t.max}）` : '') + '，只填數字';
+    if (t.kind === 'opt') return '只能填：' + t.opts.join('／');
+    return '文字，照病歷用語';
+  }
+  function prompt(fields, docs) {
+    return '你是臨床研究資料擷取助手。下面是同一位病人的病歷文件，每份前面有編號，例如 [D1]。請依「欄位清單」逐欄擷取。\n'
+      + '規則：\n'
+      + '1. 只能根據下面的文件原文，不准推測、不准用醫學常識補值。文件裡找不到就填「未記載」，文件編號和原句留空。\n'
+      + '2. 每個值都要附上出自哪份文件（例如 D3），以及病歷裡的原句，原句一字不改照抄，最多 150 字。\n'
+      + '3. 小心否定句和不確定的寫法：「no」「not」「denied」「negative」「(-)」「無」「沒有」「未見」是沒有；「r/o」「suspect」「possible」「疑似」「可能」是不確定，不能填成「有」，有「疑似」選項就填疑似。\n'
+      + '4. 有選項的欄位只能填選項之一；日期寫成 YYYY-MM-DD；數字欄只填數字。\n'
+      + '5. 同一欄在不同時間有不同的值，依欄位說明挑；說明沒講就取最早的。\n'
+      + '6. 每欄一行，欄位名照抄，不要多寫說明，不要用 Markdown，格式：\n'
+      + '欄位名｜值｜文件編號｜原句\n\n'
+      + '欄位清單：\n' + fields.map(f => `- ${f.name}：${f.desc}（${typeHint(f.type)}）`).join('\n')
+      + '\n\n文件：\n' + docs.map(d => `[${d.d}] ${d.date || '日期不明'} ${d.type}${d.part ? `（第 ${d.part} 段）` : ''}\n${d.text}`).join('\n\n');
+  }
+  function parseAnswer(text, fields) {
+    const got = {};
+    const names = fields.map(f => f.name);
+    const find = n => { const k = squash(n); return names.find(x => squash(x) === k) || names.find(x => k && (squash(x).startsWith(k) || k.startsWith(squash(x)))); };
+    let t = String(text || '').replace(/\r/g, '');
+    // 有些模型會回 JSON
+    const j = /\[[\s\S]*\]|\{[\s\S]*\}/.exec(t);
+    if (j && !/[|｜]/.test(t.split('\n').find(l => l.trim()) || '')) {
+      try {
+        let o = JSON.parse(j[0]);
+        if (!Array.isArray(o)) o = Object.keys(o).map(k => Object.assign({ 欄位: k }, typeof o[k] === 'object' ? o[k] : { 值: o[k] }));
+        o.forEach(r => { const n = find(r.欄位 || r.field || r.name || ''); if (n) got[n] = { val: String(r.值 ?? r.value ?? ''), d: String(r.文件編號 ?? r.doc ?? ''), quote: String(r.原句 ?? r.quote ?? '') }; });
+        if (Object.keys(got).length) return got;
+      } catch (e) {}
+    }
+    for (const raw of t.split('\n')) {
+      const l = raw.replace(/^\s*(?:[-*•]|\d+[.)、])\s*/, '').replace(/\*\*/g, '').trim();
+      if (!/[|｜]/.test(l)) continue;
+      const p = l.split(/\s*[|｜]\s*/);
+      const n = find(p[0]);
+      if (!n || got[n]) continue;
+      const d = (/D\d+/i.exec(p[2] || '') || [''])[0].toUpperCase();
+      got[n] = { val: (p[1] || '').trim(), d, quote: p.slice(3).join('｜').trim().replace(/^[「"]|[」"]$/g, '') };
+    }
+    return got;
+  }
+
+  // ---------- 核對 ----------
+  function optMatch(val, opts) {
+    const v = squash(val);
+    const hit = opts.find(o => squash(o) === v);
+    if (hit) return hit;
+    if (YES.includes(v)) return opts.find(o => YES.includes(squash(o)));
+    if (NO.includes(v)) return opts.find(o => NO.includes(squash(o)));
+    return null;
+  }
+  function locate(quote, docs, prefer) {
+    const parts = String(quote).split(/…|\.\.\./).map(squash).filter(x => x.length >= 4);
+    if (!parts.length) return null;
+    const has = d => { const s = squash(d.text); return parts.every(p => s.includes(p)); };
+    const p = docs.find(d => d.d === prefer);
+    if (p && has(p)) return p;
+    return docs.find(has) || null;
+  }
+  // 一個 AI 回答 → 一格（含標黃原因）
+  function check(f, ans, docs) {
+    if (!ans) return cell('', 'ai', { flags: ['AI 沒有回答這欄'] });
+    let val = String(ans.val || '').trim();
+    if (isMissing(val)) return cell('', 'ai');
+    const flags = [];
+    const quote = String(ans.quote || '').trim();
+    let doc = null;
+    if (!quote || isMissing(quote)) flags.push('沒有附病歷原句');
+    else {
+      doc = locate(quote, docs, ans.d);
+      if (!doc) flags.push('原句在病歷裡找不到（可能是 AI 自己寫的）');
+      else if (ans.d && doc.d !== ans.d) flags.push(`文件編號寫 ${ans.d}，原句其實在 ${doc.d}`);
+    }
+    const t = f.type || { kind: 'text' };
+    if (t.kind === 'opt') {
+      const o = optMatch(val, t.opts);
+      if (o) val = o; else flags.push('不是選項之一：' + t.opts.join('／'));
+    }
+    if (t.kind === 'num') {
+      const n = numsIn(val);
+      if (!n.length) flags.push('不是數字');
+      else {
+        if (t.min != null && (n[0] < t.min || n[0] > t.max)) flags.push(`超出合理範圍 ${t.min}～${t.max}`);
+        if (quote && !n.every(x => numsIn(quote).includes(x))) flags.push('數字在原句裡找不到');
+      }
+    }
+    if (t.kind === 'date') {
+      const dv = normDate(val);
+      if (!dv) flags.push('看不出是日期');
+      else {
+        val = dv;
+        const y = +dv.slice(0, 4), today = new Date().toISOString().slice(0, 10);
+        if (y < 1900 || dv > today) flags.push('日期不合理');
+        const docDate = doc ? doc.date : '';
+        if (quote && dv !== docDate && !datesIn(quote, (docDate || dv).slice(0, 4)).has(dv)) flags.push('日期在原句和文件日期都對不上');
+      }
+    }
+    const positive = POS_RE.test(squash(val)) || (t.kind === 'opt' && YES.includes(squash(val)));
+    if (positive && quote && NEG_RE.test(quote)) flags.push('原句有否定詞，請確認是不是「沒有」');
+    if (positive && quote && UNSURE_RE.test(quote)) flags.push('原句是疑似／不確定的寫法');
+    return cell(val, 'ai', { d: doc ? doc.d : (ans.d || ''), date: doc ? doc.date : '', type: doc ? doc.type : '', quote, flags });
+  }
+  // 好幾段文件各問一次 → 合成一格
+  function merge(f, cells) {
+    const got = cells.filter(c => !isMissing(c.val));
+    if (!got.length) {
+      const silent = cells.length && cells.every(c => c.flags.length);
+      return cell('', 'ai', { flags: silent ? [...new Set(cells.flatMap(c => c.flags))] : [] });
+    }
+    const key = c => f.type && f.type.kind === 'date' ? normDate(c.val) || squash(c.val) : f.type && f.type.kind === 'num' ? String(numsIn(c.val)[0]) : squash(c.val);
+    const sorted = got.slice().sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : 0);
+    // 有原句、沒標黃的優先
+    const clean = sorted.filter(c => !c.flags.length);
+    const pool = clean.length ? clean : sorted;
+    const pick = f.pick === 'last' ? pool[pool.length - 1] : pool[0];
+    const distinct = [...new Map(sorted.map(c => [key(c), c])).values()];
+    const out = Object.assign({}, pick, { flags: pick.flags.slice() });
+    if (distinct.length > 1) out.flags.push('不同文件答案不同：' + distinct.slice(0, 4).map(c => `${c.val}（${c.d || '?'}${c.date ? ' ' + c.date : ''}）`).join('／'));
+    return out;
+  }
+
+  // 一位病人：規則欄位直接算，AI 欄位分段問院內 AI。ask(prompt) → Promise<回覆文字>
+  async function fillPatient(pt, fields, ask, opt) {
+    opt = opt || {};
+    const cells = {}, errors = [];
+    fields.filter(f => f.how === 'rule').forEach(f => { cells[f.name] = ruleValue(f, pt); });
+    const ai = fields.filter(f => f.how === 'ai');
+    let asks = 0;
+    if (ai.length) {
+      const docs = pt.docs || [];
+      if (!docs.length) ai.forEach(f => { cells[f.name] = cell('', 'ai', { flags: ['這位沒有病歷文件'] }); });
+      else {
+        const parts = chunks(docs, opt.max);
+        const per = {}; ai.forEach(f => { per[f.name] = []; });
+        for (let i = 0; i < parts.length; i++) {
+          if (opt.stopped && opt.stopped()) { errors.push('已停止'); break; }
+          if (opt.progress) opt.progress(i + 1, parts.length);
+          let ans = null;
+          try { ans = parseAnswer(await ask(prompt(ai, parts[i])), ai); asks++; }
+          catch (e) { errors.push(`第 ${i + 1} 段：${e && e.message || e}`); ai.forEach(f => per[f.name].push(cell('', 'ai', { flags: ['院內 AI 沒有回覆：' + (e && e.message || e)] }))); continue; }
+          ai.forEach(f => per[f.name].push(check(f, ans[f.name], docs)));
+        }
+        ai.forEach(f => { cells[f.name] = per[f.name].length ? merge(f, per[f.name]) : cell('', 'ai', { flags: ['沒有問到（已停止）'] }); });
+      }
+    }
+    return { id: pt.id, cells, errors, asks };
+  }
+
+  // 隨機抽 n 位（同一個 seed 每次抽到一樣）
+  function sample(ids, n, seed) {
+    let h = 2166136261; for (const c of String(seed || 'epr')) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+    const rnd = () => { h += 0x6D2B79F5; let t = h; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const a = ids.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a.slice(0, n == null ? 20 : n).sort();
+  }
+
+  // ---------- Excel ----------
+  const xmlEsc = s => String(s == null ? '' : s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const colName = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+  // table：二維陣列，格子可以是字串或 {v, s}（s：1 粗體 2 換行 3 黃底）
+  function sheetXml(table, widths) {
+    const rows = table.map((r, ri) => `<row r="${ri + 1}">` + r.map((c, ci) => {
+      const o = c && typeof c === 'object' ? c : { v: c };
+      const s = o.s != null ? o.s : ri === 0 ? 1 : 2;
+      return `<c r="${colName(ci)}${ri + 1}" t="inlineStr" s="${s}"><is><t xml:space="preserve">${xmlEsc(String(o.v == null ? '' : o.v).slice(0, 32000))}</t></is></c>`;
+    }).join('') + '</row>').join('');
+    const cols = widths ? '<cols>' + widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols>' : '';
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${rows}</sheetData></worksheet>`;
+  }
+  function xlsxFiles(sheets) {
+    const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`;
+    const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
+    const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s, i) => `<sheet name="${xmlEsc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`;
+    const wbr = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+    const st = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF2A8"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+    return [
+      { name: '[Content_Types].xml', text: ct }, { name: '_rels/.rels', text: rels }, { name: 'xl/workbook.xml', text: wb },
+      { name: 'xl/_rels/workbook.xml.rels', text: wbr }, { name: 'xl/styles.xml', text: st },
+      ...sheets.map((s, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, text: sheetXml(s.table, s.widths) }))
+    ];
+  }
+  // results：fillPatient 的結果陣列
+  function workbook(results, fields, opt) {
+    opt = opt || {};
+    const names = fields.map(f => f.name);
+    const form = [['研究編號', ...names]], src = [['研究編號', '欄位', '值', '怎麼抓', '文件', '文件日期', '文件類型', '原句／依據', '要確認的原因']];
+    const yellow = {}, missing = {};
+    for (const r of results) {
+      form.push([r.id, ...names.map(n => {
+        const c = r.cells[n] || cell('', '');
+        if (c.flags.length) yellow[n] = (yellow[n] || 0) + 1;
+        if (isMissing(c.val)) missing[n] = (missing[n] || 0) + 1;
+        return c.flags.length ? { v: c.val, s: 3 } : c.val;
+      })]);
+      names.forEach(n => {
+        const c = r.cells[n] || cell('', '');
+        const y = c.flags.length ? 3 : 2;
+        src.push([r.id, n, { v: c.val, s: y }, c.how === 'rule' ? '規則' : 'AI', c.d, c.date, c.type, c.quote, { v: c.flags.join('；'), s: y }]);
+      });
+    }
+    const pickIds = sample(results.map(r => r.id), opt.check == null ? 20 : opt.check, opt.seed);
+    const manual = [['研究編號', ...names], ...pickIds.map(id => [id, ...names.map(() => '')])];
+    const fdef = [['欄位', '怎麼抓', '說明／規則', '類型', '標黃格數', '未記載格數'], ...fields.map(f => [f.name, f.how === 'rule' ? '規則（程式直接抓）' : 'AI（附原句）', f.how === 'rule' ? f.key : f.desc, f.how === 'rule' ? '' : typeHint(f.type), String(yellow[f.name] || 0), String(missing[f.name] || 0)])];
+    const errs = results.filter(r => r.errors && r.errors.length).map(r => `${r.id}：${r.errors.join('；')}`);
+    const info = [['說明'], ...[
+      `產生時間：${opt.now || new Date().toISOString().slice(0, 16).replace('T', ' ')}，共 ${results.length} 位。`,
+      '「研究表單」：一位一列，黃底的格子是程式覺得要人看的（沒有原句、原句在病歷找不到、否定或疑似的寫法、不是選項、超出範圍、不同文件答案不同），只要看黃的就好；原因在「出處」工作表最後一欄。',
+      '「出處」：每一格的值、出自哪份文件（D 編號、日期、類型）和病歷原句。規則欄位是程式直接抓的（日期、檢驗值、Gleason、分期）。',
+      '「未記載」＝病歷裡找不到，AI 不准猜。',
+      `「手填核對」：隨機抽的 ${pickIds.length} 位，請自己看病歷填（沒寫的填「未記載」或留空），存檔後到科務入口「院內小工具 › 🤖 院內 AI › 📊 研究表單」上傳這個檔案對答案，會算出每一欄的錯誤率；錯誤率高的欄位改回人工收。`,
+      '研究編號和病歷號的對照表在病歷匯出時另外下載，請和這份分開存。',
+      '用病歷做研究，資料收集要先通過 IRB。AI 只是草稿，結果要自己核對。',
+      ...(errs.length ? ['院內 AI 沒有回覆的段落：', ...errs] : [])
+    ].map(x => [x])];
+    return xlsxFiles([
+      { name: '研究表單', table: form, widths: [10, ...names.map(n => Math.min(30, Math.max(10, n.length * 2 + 4)))] },
+      { name: '出處', table: src, widths: [10, 18, 18, 8, 6, 12, 14, 70, 40] },
+      { name: '手填核對', table: manual, widths: [10, ...names.map(n => Math.min(30, Math.max(10, n.length * 2 + 4)))] },
+      { name: '欄位說明', table: fdef, widths: [20, 18, 50, 24, 10, 10] },
+      { name: '說明', table: info, widths: [120] }
+    ]);
+  }
+
+  // ---------- ZIP（不壓縮 store）----------
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function zip(files) {
+    const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+    for (const f of files) {
+      const nm = enc.encode(f.name), data = f.data || enc.encode(f.text || ''), crc = crc32(data);
+      const L = new DataView(new ArrayBuffer(30));
+      L.setUint32(0, 0x04034b50, true); L.setUint16(4, 20, true); L.setUint16(6, 0x0800, true); L.setUint32(14, crc, true); L.setUint32(18, data.length, true); L.setUint32(22, data.length, true); L.setUint16(26, nm.length, true);
+      parts.push(new Uint8Array(L.buffer), nm, data);
+      const C = new DataView(new ArrayBuffer(46));
+      C.setUint32(0, 0x02014b50, true); C.setUint16(4, 20, true); C.setUint16(6, 20, true); C.setUint16(8, 0x0800, true); C.setUint32(16, crc, true); C.setUint32(20, data.length, true); C.setUint32(24, data.length, true); C.setUint16(28, nm.length, true); C.setUint32(42, off, true);
+      cen.push(new Uint8Array(C.buffer), nm);
+      off += 30 + nm.length + data.length;
+    }
+    const csz = cen.reduce((a, b) => a + b.length, 0), E = new DataView(new ArrayBuffer(22));
+    E.setUint32(0, 0x06054b50, true); E.setUint16(8, files.length, true); E.setUint16(10, files.length, true); E.setUint32(12, csz, true); E.setUint32(16, off, true);
+    const all = [...parts, ...cen, new Uint8Array(E.buffer)], out = new Uint8Array(all.reduce((a, b) => a + b.length, 0));
+    let p = 0; for (const a of all) { out.set(a, p); p += a.length; }
+    return out;
+  }
+  async function inflateRaw(u) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('這個瀏覽器讀不了壓縮過的 Excel，請另存成 CSV 或直接複製貼上');
+    const s = new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+  async function unzip(bytes) {
+    const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), v = new DataView(u.buffer, u.byteOffset, u.byteLength), dec = new TextDecoder();
+    let e = u.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error('不是 Excel（xlsx）檔');
+    const n = v.getUint16(e + 10, true); let p = v.getUint32(e + 16, true); const out = {};
+    for (let i = 0; i < n; i++) {
+      const method = v.getUint16(p + 10, true), csz = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true), lo = v.getUint32(p + 42, true);
+      const name = dec.decode(u.subarray(p + 46, p + 46 + nl));
+      const ds = lo + 30 + v.getUint16(lo + 26, true) + v.getUint16(lo + 28, true), raw = u.subarray(ds, ds + csz);
+      out[name] = method === 0 ? raw : method === 8 ? await inflateRaw(raw) : null;
+      p += 46 + nl + xl + cl;
+    }
+    return out;
+  }
+  const unXml = s => String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(+d)).replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&amp;/g, '&');
+  const tText = x => (String(x).match(/<t[^>]*>[\s\S]*?<\/t>|<t[^>]*\/>/g) || []).map(t => unXml(t.replace(/<t[^>]*\/>/, '').replace(/^<t[^>]*>|<\/t>$/g, ''))).join('');
+  // 讀 xlsx → { 工作表名稱: 二維陣列 }
+  async function readXlsx(bytes) {
+    const f = await unzip(bytes), dec = new TextDecoder(), txt = k => f[k] ? dec.decode(f[k]) : '';
+    const ss = (txt('xl/sharedStrings.xml').match(/<si>[\s\S]*?<\/si>/g) || []).map(si => tText(si.replace(/<rPh[\s\S]*?<\/rPh>/g, '')));
+    const rels = {}; (txt('xl/_rels/workbook.xml.rels').match(/<Relationship [^>]*>/g) || []).forEach(r => { const id = /Id="([^"]+)"/.exec(r), t = /Target="([^"]+)"/.exec(r); if (id && t) rels[id[1]] = t[1].replace(/^\/?xl\//, '').replace(/^\//, ''); });
+    const out = {};
+    for (const s of txt('xl/workbook.xml').match(/<sheet [^>]*>/g) || []) {
+      const name = unXml((/name="([^"]*)"/.exec(s) || [])[1] || ''), rid = (/r:id="([^"]+)"/.exec(s) || [])[1];
+      const xml = txt('xl/' + (rels[rid] || ''));
+      const rows = [];
+      (xml.match(/<row[^>]*>[\s\S]*?<\/row>|<row[^>]*\/>/g) || []).forEach((row, ri) => {
+        const rn = +((/<row[^>]*\br="(\d+)"/.exec(row) || [])[1] || ri + 1) - 1, arr = [];
+        (row.match(/<c [^>]*\/>|<c [^>]*>[\s\S]*?<\/c>/g) || []).forEach((c, ci) => {
+          const ref = (/\br="([A-Z]+)\d+"/.exec(c) || [])[1];
+          let col = ci; if (ref) { col = 0; for (const ch of ref) col = col * 26 + ch.charCodeAt(0) - 64; col--; }
+          const t = (/\bt="([^"]+)"/.exec(c) || [])[1], vv = /<v>([\s\S]*?)<\/v>/.exec(c);
+          arr[col] = t === 's' ? ss[+(vv && vv[1])] || '' : t === 'inlineStr' ? tText(c) : vv ? unXml(vv[1]) : '';
+        });
+        rows[rn] = Array.from(arr, x => x == null ? '' : x);
+      });
+      out[name] = Array.from(rows, r => r || []);
+    }
+    return out;
+  }
+  // 從 Excel 複製貼上（tab 分隔）或 CSV
+  function parseTable(text) {
+    const t = String(text || '').replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+    if (!t.trim()) return [];
+    const sep = t.split('\n')[0].includes('\t') ? '\t' : ',';
+    const rows = []; let row = [], f = '', q = false;
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i];
+      if (q) { if (ch === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; continue; }
+      if (ch === '"' && f === '') q = true;
+      else if (ch === sep) { row.push(f); f = ''; }
+      else if (ch === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+      else f += ch;
+    }
+    row.push(f); rows.push(row);
+    return rows;
+  }
+
+  // ---------- 對答案 ----------
+  function serialDate(s) { const n = +s; if (!/^\d{5}(?:\.0+)?$/.test(String(s).trim()) || n < 20000 || n > 80000) return ''; return new Date(Date.UTC(1899, 11, 30) + n * 864e5).toISOString().slice(0, 10); }
+  function canon(v) {
+    let s = nfkc(v).trim();
+    if (isMissing(s) || /^[-—–]$/.test(s)) return '';
+    const sq = squash(s);
+    if (YES.includes(sq)) return '有';
+    if (NO.includes(sq)) return '無';
+    const d = normDate(s); if (d && s.replace(/[\d\s/.\-年月日]/g, '') === '') return d;
+    return sq;
+  }
+  function same(a, b) {
+    const x = canon(a), y = canon(b);
+    if (x === y) return true;
+    if (!x || !y) return false;
+    const sx = serialDate(a), sy = serialDate(b);
+    if ((sx && sx === y) || (sy && sy === x)) return true;
+    const num = v => { const m = /^\s*([<>≤≥]?)\s*(-?\d+(?:\.\d+)?)\s*[a-zμ/%]*\s*$/i.exec(nfkc(v)); return m ? m[1] + (+m[2]) : null; };
+    const nx = num(a), ny = num(b);
+    return nx != null && nx === ny;
+  }
+  // manual、ai：二維陣列（第一列是標題，有「研究編號」欄）
+  function compare(manual, ai, opt) {
+    opt = opt || {};
+    const th = opt.threshold == null ? 0.1 : opt.threshold;
+    const keyIdx = h => { const i = h.findIndex(x => /研究編號|study\s*id/i.test(String(x))); return i < 0 ? 0 : i; };
+    const mh = (manual[0] || []).map(x => String(x).trim()), ah = (ai[0] || []).map(x => String(x).trim());
+    const mk = keyIdx(mh), ak = keyIdx(ah);
+    const names = mh.filter((n, i) => i !== mk && n && ah.includes(n));
+    const aiBy = new Map(ai.slice(1).filter(r => String(r[ak] || '').trim()).map(r => [String(r[ak]).trim(), r]));
+    const stat = names.map(n => ({ name: n, n: 0, ok: 0, miss: 0, extra: 0, diff: 0 }));
+    const diffs = [], ids = [], notFound = [];
+    for (const r of manual.slice(1)) {
+      const id = String(r[mk] || '').trim();
+      if (!id || !mh.some((n, i) => i !== mk && String(r[i] || '').trim())) continue;
+      const a = aiBy.get(id); if (!a) { notFound.push(id); continue; }
+      ids.push(id);
+      names.forEach((n, k) => {
+        const mv = r[mh.indexOf(n)] || '', av = a[ah.indexOf(n)] || '', s = stat[k];
+        s.n++;
+        if (same(mv, av)) { s.ok++; return; }
+        const kind = !canon(av) ? 'miss' : !canon(mv) ? 'extra' : 'diff';
+        s[kind]++;
+        diffs.push({ id, field: n, manual: String(mv), ai: String(av), kind: { miss: 'AI 漏抓', extra: 'AI 多填', diff: '值不同' }[kind] });
+      });
+    }
+    stat.forEach(s => { s.rate = s.n ? (s.n - s.ok) / s.n : 0; s.advice = !s.n ? '沒有資料' : s.rate > th ? '建議改回人工' : 'AI 可用（仍要看黃格）'; });
+    const tot = stat.reduce((a, s) => ({ n: a.n + s.n, ok: a.ok + s.ok }), { n: 0, ok: 0 });
+    return { fields: stat, diffs, ids, notFound, threshold: th, overall: tot.n ? (tot.n - tot.ok) / tot.n : 0 };
+  }
+  // 從同一個 xlsx 的「研究表單」與「手填核對」對答案
+  async function compareXlsx(bytes, opt) {
+    const wb = await readXlsx(bytes);
+    const ai = wb['研究表單'], manual = wb['手填核對'];
+    if (!ai || !manual) throw new Error('這個檔案沒有「研究表單」和「手填核對」兩張工作表，請上傳院內 AI 填好的那份 Excel');
+    return compare(manual, ai, opt);
+  }
+
+  // ---------- 病歷頁 → 院內 AI 分頁直接傳（不用下載上傳檔案）----------
+  // 病歷頁按鈕 window.open(AI_PAGE)；使用者在那個分頁點「🤖 院內 AI」書籤，書籤送 {haiForm:'ready'} 給 opener，
+  // 病歷頁只在來源是 AI_ORIGIN、而且是自己開的那個分頁時，才用 postMessage(…, AI_ORIGIN) 把填表檔傳過去。
+  const AI_ORIGIN = 'https://intraportal.chimei.org.tw';
+  const AI_PAGE = AI_ORIGIN + '/aoaigenir/';
+  const isChimei = o => /^https?:\/\/([a-z0-9-]+\.)*chimei\.org\.tw(:\d+)?$/i.test(String(o || ''));
+  const isTask = t => !!(t && t.kind === 'epr-form-task' && Array.isArray(t.patients));
+
+  const F = { AI_ORIGIN, AI_PAGE, isChimei, isTask, MISSING, DEFAULT_FORM, parseForm, parseType, deid, makeTask, ruleValue, ruleKnown, chunks, prompt, parseAnswer, check, merge, fillPatient, sample, workbook, xlsxFiles, zip, unzip, readXlsx, parseTable, compare, compareXlsx, normDate, datesIn, isMissing, canon, same, crc32 };
+  if (typeof module !== 'undefined' && module.exports) module.exports = F;
+  root.EPR_FORM = F;
+})(typeof window !== 'undefined' ? window : globalThis);
 
 // EPR 病歷匯出 — content script（外掛模式）／書籤模式共用核心
 (() => {
@@ -1434,7 +2381,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.17 23:26";
+  const EPR_BUILD = "2026.12.19 09:59";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -3297,9 +4244,59 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     overlay(`${extra}✅ 研究擷取完成：共 ${rows.length} 份文件（${Object.entries(by).map(([k, v]) => `${esc(k)} ${v}`).join('、') || '無'}）<br>
       ${name ? `📊 已下載 <code>${esc(name)}</code>（「文件」工作表一份一列：病歷號、日期、文件類型、全文；「用藥」工作表同一種藥合成一段並自動分類；「基本資料」工作表有生日、BMI、追蹤起迄、PSA 趨勢、癌登分期、共病；「檢驗」工作表自動抓出 PSA／Cr／Hb／ALP 等數值時間軸；「說明」工作表列出每位的 ADT／ARPI 日期與注意事項）<br><button data-x>⬇ 再下載一次</button>` : '⚠️ 下載失敗'}
       ${per}<div style="color:#cbd5e1;font-size:12px;margin-top:4px">已去除姓名與身分證號，只留病歷號。可直接把「文件」工作表的列貼進 AI 擷取範本。</div>`, { done: true });
+    const btnCss = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;margin-right:4px;cursor:pointer;color:#000';
     const b = document.querySelector('#' + OVERLAY_ID + ' [data-x]');
-    if (b) { b.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;cursor:pointer;color:#000'; b.onclick = () => { if (state.lastXlsx) downloadZip(state.lastXlsx.files, state.lastXlsx.name); }; }
+    if (b) { b.style.cssText = btnCss; b.onclick = () => { if (state.lastXlsx) downloadZip(state.lastXlsx.files, state.lastXlsx.name); }; }
+    // 院內 AI 填研究表單：去識別的填表檔（研究編號，不含病歷號）＋分開存的對照表
+    if (typeof EPR_FORM === 'undefined' || !rows.length) return;
+    const box = document.querySelector('#' + OVERLAY_ID + ' .msg');
+    if (!box) return;
+    let made;
+    try { made = EPR_FORM.makeTask(rows, summaries); } catch (e) { return; }
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'margin-top:6px;font-size:12px;color:#cbd5e1';
+    wrap.innerHTML = `🤖 用院內 AI 填研究表單（${made.task.n} 位）：<br><button data-f="send">🤖 直接送院內 AI 填表</button><button data-f="key">🔑 研究編號對照表</button>
+      <div data-f="msg" style="margin-top:2px">按「直接送」會打開院內 AI 網頁，在那個分頁點一次「🤖 院內 AI」書籤，就會自動帶入、一位一位填，填完自動下載 Excel。送過去的只有研究編號和去識別的病歷文字；對照表請和結果分開存。</div>
+      <details style="margin-top:2px"><summary>改用檔案</summary><button data-f="task">⬇ AI 填表檔（去識別）</button><br>院內 AI 分頁不是從這裡打開的時候：下載這個檔，在書籤的「📊 研究表單」選檔。</details>`;
+    box.appendChild(wrap);
+    const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.documentElement.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 8000); };
+    const msg = wrap.querySelector('[data-f="msg"]');
+    wrap.querySelectorAll('button').forEach(x => {
+      x.style.cssText = btnCss;
+      x.onclick = () => {
+        if (x.dataset.f === 'task') save(new Blob([JSON.stringify(made.task)], { type: 'application/json' }), `EPR_AI填表檔_${made.task.n}位_${stamp}.json`);
+        else if (x.dataset.f === 'key') save(new Blob([made.keyCsv], { type: 'text/csv;charset=utf-8' }), `EPR_研究編號對照表_${stamp}.csv`);
+        else sendToAi(made.task, msg);
+      };
+    });
   }
+  // 病歷頁 → 院內 AI 分頁：開分頁，等那邊的書籤說 ready 再用 postMessage 傳（只傳給 AI_ORIGIN、而且是自己開的分頁）
+  function sendToAi(task, msg) {
+    state.formTask = task;
+    state.aiSend = { data: { haiForm: 'task', task }, done: `✔ 已把 ${task.n} 位送到院內 AI 分頁，進度和 Excel 在那個分頁。`, msg };
+    openAi(msg, '之後會自動開始，填完自動下載 Excel。');
+  }
+  // 新病人交班單 → 院內 AI 補寫：items＝[{no, row(【欄名】7 欄), src(精簡原文)}]；只送一次（書籤再點一次不會重跑）
+  function sendHoToAi(items, msg) {
+    state.aiSend = { data: { haiForm: 'ho', items }, done: `✔ 已把 ${items.length} 位交班單送到院內 AI 分頁，整理好在那個分頁按「📋 複製全部，貼到交班網站」。`, msg, once: true };
+    openAi(msg, '之後會自動一位一位整理。');
+  }
+  function openAi(msg, after) {
+    const live = state.aiWin && !state.aiWin.closed;
+    if (live) { try { state.aiWin.postMessage({ haiForm: 'ping' }, EPR_FORM.AI_ORIGIN); state.aiWin.focus(); } catch (e) {} }
+    else state.aiWin = window.open(EPR_FORM.AI_PAGE, 'epr_hai_form');
+    if (!state.aiWin) { msg.textContent = '⚠ 瀏覽器擋了新分頁：請允許這個網站開新視窗，或改用下面的「改用檔案」。'; return; }
+    msg.textContent = live ? '已送到剛剛的院內 AI 分頁（那邊的書籤還開著就會直接開始；沒反應就在那個分頁再點一次書籤）。' : '院內 AI 分頁打開了：請到那個分頁點「🤖 院內 AI」書籤（第一次要先在網頁上問一題，例如「22」）。' + after;
+  }
+  window.addEventListener('message', e => {
+    const d = e.data;
+    const q = state.aiSend;
+    if (!d || d.haiForm !== 'ready' || !q || !state.aiWin || e.source !== state.aiWin || e.origin !== EPR_FORM.AI_ORIGIN) return;
+    try { state.aiWin.postMessage(q.data, EPR_FORM.AI_ORIGIN); } catch (x) { return; }
+    if (q.msg) q.msg.textContent = q.done;
+    if (q.once) state.aiSend = null;
+  });
 
   // ---------- 新病人（預住院）交班單 ----------
   // 只抓最近幾次門診與住院（不點明細按鈕），整理成「交班單 prompt＋程式已整理的欄位＋精簡原文」，貼到院內 A+我要問
@@ -3363,10 +4360,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       <tr>${EPR_HANDOFF.COLS.map(c => `<th style="${cell};color:#93c5fd">${esc(c)}</th>`).join('')}</tr>
       ${ok.map(x => `<tr>${x.row.cells.map(c => `<td style="${cell}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>` : '';
     const orNote = ok.map(x => `<div style="font-size:12px;color:${x.or && x.or.length ? '#86efac' : '#cbd5e1'}">${esc(x.no)}：${x.or && x.or.length ? '🗓 ' + x.or.map(r => esc(`${r.date} ${r.time} ${r.ops.join(' + ')}`) + (r.board ? '（調度板，請核對）' : '（刀表）')).join('；') : (state.board && !state.board.days ? '🗓 沒有帶入排的手術（讀不到刀房調度板）' : '🗓 刀房調度板未來 15 天沒有找到這位的刀')}</div>`).join('');
+    const rmBox = (no, head, l) => l.length ? `<div style="font-size:12px;background:#1e3a5f;border-radius:4px;padding:4px 6px;margin-top:4px">${head} ${esc(no)}（已加在 Plan 欄最後，⚑ 開頭）：${l.map(it => `<div>${it.need ? '☐' : '•'} ${esc(it.msg)}</div>`).join('')}</div>` : '';
+    const rmNote = ok.filter(x => x.remind && x.remind.length).map(x => rmBox(x.no, '📌 入院提醒', x.remind.filter(it => it.k !== 'postop')) + rmBox(x.no, '🩺 術後常規', x.remind.filter(it => it.k === 'postop'))).join('') +
+      (ok.some(x => x.remind && x.remind.length) ? '<div style="font-size:11px;color:#cbd5e1">提醒是程式從病歷文字找的，請自己確認；抗凝血藥天數參考 ACCP/CHEST 2022，停不停藥由主治決定；術後常規依科內 Notion「泌尿科病房守則」，拔管時機依病人狀況決定。</div>' : '');
     const errs = items.filter(x => x.error).map(x => `<div>❌ ${esc(x.no)}：${esc(x.error)}</div>`).join('') +
       ok.filter(x => x.warn).map(x => `<div style="background:#7f1d1d;padding:4px 6px;border-radius:4px;margin-top:4px">⚠ ${esc(x.no)}：沒抓到就診紀錄。${esc(x.warn)}<br><button class="hoDiag" data-t="${esc(x.warn)}" style="background:#e2e8f0;color:#000;border:0;border-radius:4px;padding:2px 6px;margin-top:3px;cursor:pointer">📋 複製這段給開發者</button></div>`).join('');
-    overlay(`${extraHtml}📝 交班單整理好了${items.length > 1 ? `（${ok.length}/${items.length} 位）` : ''}${errs}${orNote}${table}
-      ${ok.length ? `<div style="margin-top:4px"><button class="hoSite" style="${big}">📋 複製，貼到交班網站</button><button class="hoDoc" style="${btn}">📋 複製成表格（貼 Google 文件）</button></div>
+    overlay(`${extraHtml}📝 交班單整理好了${items.length > 1 ? `（${ok.length}/${items.length} 位）` : ''}${errs}${orNote}${rmNote}${table}
+      ${ok.length ? `<div style="margin-top:4px"><button class="hoSite" style="${big}">📋 複製，貼到交班網站</button><button class="hoAi" style="${big};background:#0d9488">🤖 送院內 AI 整理${ok.length > 1 ? `（${ok.length} 位）` : ''}</button><button class="hoDoc" style="${btn}">📋 複製成表格（貼 Google 文件）</button></div>
+      <div class="hoAiMsg" style="font-size:12px;color:#5eead4;margin-top:2px">🤖 送院內 AI 整理：打開院內 AI 網頁，在那個分頁點「🤖 院內 AI」書籤，就會用程式整理的 7 欄加病歷原文，請院內 AI 補診斷、Plan 和〔 〕原文；姓名、病歷號、抽血、排刀、⚑ 提醒保留程式抓的。</div>
       <div style="font-size:12px;color:#cbd5e1;margin-top:3px">交班網站 → 即將入院 → ＋ 新增即將入院 → 打開「📋 貼上…」貼上 → 按「↧ 拆到各欄」（好幾位會一次加入，依日期排進交班單）。<br>〔 〕裡是門診原文，請自己看過再改；姓名年齡、病歷號、抽血、TPV、診斷碼、排的手術是程式直接抓的。</div>
       <div style="font-size:12px;color:#fbbf24">內含姓名、病歷號：只貼到院內的交班網站或交班單。</div>` : ''}
       ${one ? `<details style="margin-top:6px"><summary style="cursor:pointer">➕ 另外貼上 HIS 資料（刀表、最新檢驗…，選填）</summary>
@@ -3376,6 +4377,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
         ${ok.map(x => `<div style="margin-top:3px">${esc(x.no)} <button class="hoCopy" data-i="${items.indexOf(x)}" style="${btn}">📋 複製（含 prompt）</button></div>`).join('')}</details>` : ''}`, { done: true });
     const ov = document.getElementById(OVERLAY_ID); if (!ov) return;
     const site = ov.querySelector('.hoSite'); if (site) site.onclick = () => copyText(ok.map(x => EPR_HANDOFF.rowText(x.row)).join('\n'), site);
+    const ai = ov.querySelector('.hoAi'); if (ai) ai.onclick = () => sendHoToAi(ok.map(x => ({ no: x.no, row: EPR_HANDOFF.rowText(x.row), src: hoSrc(x.text) })), ov.querySelector('.hoAiMsg'));
     const doc = ov.querySelector('.hoDoc'); if (doc) doc.onclick = () => copyHtml(EPR_HANDOFF.rowsHtml(ok.map(x => x.row)), EPR_HANDOFF.rowsTsv(ok.map(x => x.row)), doc);
     ov.querySelectorAll('.hoCopy').forEach(b => { b.onclick = () => copyText(items[+b.dataset.i].text, b); });
     ov.querySelectorAll('.hoDiag').forEach(b => { b.onclick = () => copyText(`版本 ${BUILD_LABEL}\n${b.dataset.t}`, b); });
@@ -3386,12 +4388,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       handoffPanel(items, extraHtml);
     };
   }
+  // 給院內 AI 的病歷原文：build 的 text 去掉前面的 A+我要問 prompt（院內 AI 那邊用 HAI.hoEpr 自己的 prompt）
+  const hoSrc = t => { const i = String(t || '').indexOf('- 以下是病患的原始文字資料：'); return i >= 0 ? t.slice(i) : String(t || ''); };
   function handoffItem(out, no, s, extra = '', or = []) {
     const r = handoffOf(out, no, s, extra, or);
-    const row = EPR_HANDOFF.row(out.sections, { no, extra, or });
+    const rm = EPR_HANDOFF.remindOf(EPR_HANDOFF.row(out.sections, { no, extra, or }), out.sections);   // 入院提醒加在 Plan 欄最後（⚑ 開頭）
+    const row = rm.row;
     const nv = out.sections.filter(x => /^就診\d+：/.test(x.title || '')).length;
     const warn = nv ? '' : (out.skipped.length ? out.skipped.map(x => `【${x.title}】${x.reason}`).join(' ／ ') : `（沒有略過紀錄；彙總分頁：${state.sumDiag || '沒有嘗試'}）`);
-    return { no, row, text: r.text, draft: r.draft, counts: r.counts, or: row.or, warn };
+    return { no, row, text: r.text, draft: r.draft, counts: r.counts, or: row.or, warn, remind: rm.list };
   }
 
   // 單一病人

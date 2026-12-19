@@ -5,7 +5,8 @@
    4. 每位病人看過、可修改，按「✅ 直接寫入」才寫；或按「🟨 黃底寫進文件」，到 Google 文件側邊欄「A+ 建議」逐條接受／拒絕。
       兩種都只在各欄最後加新行，原本內容不動。定時自動整理可設定跑完自動用黃底寫進文件。
    5. 提醒（都要按才做）：⚠ 培養／抗生素、🏠 已出院→搬到已出院名單、🛏 即將入院已住進來→搬到目前住院中、➕ 新病人→加到交班單、🎗 惡性病理→癌症討論會追蹤表。
-   病人資料只放在這個分頁的記憶體，不存進 chrome.storage；關掉或重新整理頁面就清掉。 */
+   病人資料只放在這個分頁的記憶體，不存進 chrome.storage；關掉或重新整理頁面就清掉。
+   例外：交班單上被刪掉／拒絕的行（不再重貼用）存在交班網站伺服器（科部帳號的試算表），不存在這台電腦。 */
 (function () {
   if (window.top !== window || document.getElementById('hox-root')) return;
   const H = window.HOX;
@@ -35,13 +36,15 @@
   async function load(force) {
     S.loading = true; S.msg = ''; render();
     try {
-      const v = await ho('load', { force: !!force });
+      const v = await ho('load', { force: !!force, mem: true });
       if (!v.doc) throw new Error(v.docErr || '讀不到交班單');
       // 目前住院中＋即將入院（A+ 看到已入院就提示搬過去）；同一個病歷號只算一次（目前住院中優先）
-      const mk = (r, tab) => ({ c: r.c, mrn: H.mrnOf(r.c[0]), label: H.labelOf(r.c[0]), tab }), seen = {};
+      // hl＝這一列還沒接受／拒絕的 A+ 建議（黃底）：問 A+、比對重複都不算它，寫入時換成這次的新建議
+      const mk = (r, tab) => ({ c: r.c, hl: r.hl || [], mrn: H.mrnOf(r.c[0]), label: H.labelOf(r.c[0]), tab }), seen = {};
       S.rows = (v.doc.cur || []).map(r => mk(r, 'cur')).concat((v.doc.up || []).map(r => mk(r, 'up')))
         .filter(r => r.mrn && !seen[r.mrn] && (seen[r.mrn] = 1));
       S.extra = S.extra.filter(e => !seen[e.mrn]);   // 手動加的新病人已經在交班單上了
+      await remember(v.mem);
       if (v.me && v.me.who) S.who = v.me.who;
     } catch (e) {
       if (/auth/.test(e.message)) { S.auth = null; await store.del('auth'); S.msg = '設定已失效（超過 30 天沒用）或沒有交班單權限，請重新輸入登入碼'; }
@@ -49,6 +52,21 @@
     }
     S.loading = false; render();
   }
+
+  // 記住刪掉／拒絕過的內容：和上次讀到的比，整列都找不到的行記進 gone，下一輪 A+ 再寫到就不提。
+  // 記憶存在交班網站伺服器（和交班單同一個 Google 帳號），不存在這台電腦。伺服器還沒更新（load 沒回 mem）就不記
+  async function remember(mem) {
+    if (!mem || typeof mem !== 'object') { S.mem = null; return; }
+    S.mem = {};
+    const put = {};
+    S.rows.forEach(r => {
+      const m = H.remember(mem[r.mrn], r.c);
+      S.mem[r.mrn] = m.mem;
+      if (m.changed) put[r.mrn] = m.mem;
+    });
+    if (Object.keys(put).length) await ho('memput', { mem: put }).catch(() => {});
+  }
+  const goneOf = mrn => (S.mem && S.mem[mrn] && S.mem[mrn].gone) || [];
 
   // 自動續期：剩不到 25 天就用目前的憑證換一組新的 30 天憑證（伺服器的登入碼 code → claim），使用者不用再登入
   async function renew() {
@@ -81,7 +99,7 @@
 
   const allRows = () => S.rows.concat(S.extra);
   // 新入院寫完整交班：自己勾過就照勾的；否則新病人、目前住院中只有病歷號後面空白的（急診新病人）預設打勾
-  const fullOf = r => r.mrn in S.full ? S.full[r.mrn] : (r.tab === 'new' || (r.tab === 'cur' && H.isBlank(r.c)));
+  const fullOf = r => r.mrn in S.full ? S.full[r.mrn] : (r.tab === 'new' || (r.tab === 'cur' && H.isBlank(H.strip(r.c, r.hl))));
   // 全選／定時自動整理只跑已經住院的（目前住院中＋手動加的新病人）；即將入院還沒住院 A+ 讀不到，要的話自己勾
   const autoRows = () => allRows().filter(r => r.tab !== 'up');
   const rowOf = mrn => allRows().find(r => r.mrn === mrn);
@@ -94,8 +112,8 @@
       const x = S.res[r.mrn] = { st: 'run', step: '準備中' };
       render();
       try {
-        const text = await runPage(r.mrn, H.question(S.prompt, r.c, new Date(), fullOf(r)), s => { x.step = s; render(); });
-        x.text = text; x.sug = H.suggest(r.c, text); x.st = 'ok';
+        const text = await runPage(r.mrn, H.question(S.prompt, H.strip(r.c, r.hl), new Date(), fullOf(r), goneOf(r.mrn)), s => { x.step = s; render(); });
+        x.text = text; x.sug = H.suggest(r.c, text, r.hl, goneOf(r.mrn)); x.st = 'ok';
         x.pick = {}; x.sug.cols.forEach(c => { x.pick[c.j] = { on: true, v: c.add.join('\n') }; });
         if (!x.sug.cols.length) x.st = 'none';
         const s = x.sug.status;
@@ -188,10 +206,21 @@
     for (let tryN = 0; tryN < 2; tryN++) {
       const r = S.rows.find(y => y.mrn === mrn);
       if (!r) { x.st = 'ok'; x.note = rowOf(mrn) ? '先按「➕ 加到交班單」' : '交班單上找不到這位病人了（出院或被改掉？）'; render(); return; }
-      const next = H.apply(r.c, picked);
-      if (next.every((v, i) => v === String(r.c[i] || ''))) { x.st = 'done'; x.note = '交班單已經有這些內容'; render(); return; }
+      // 同一欄還沒處理的舊黃底建議換成這次的（伺服器確認仍是黃底才刪），不會一輪一輪疊上去
+      const p = H.plan(r.c, r.hl, picked);
+      if (!p.n && !p.drop.length) { x.st = 'done'; x.note = '交班單已經有這些內容'; render(); return; }
       try {
-        await ho('row', { row: { tab: r.tab, op: 'edit', orig: r.c, next, hl: !!hl } });
+        try {
+          await ho('row', { row: { tab: r.tab, op: 'aplus', orig: r.c, drop: p.drop, add: p.add, hl: !!hl } });
+          // 自己換掉的舊黃底不算「被刪」：先從記憶拿掉，重讀時才不會記成刪掉的內容
+          if (S.mem && S.mem[mrn] && p.drop.length) { S.mem[mrn] = H.noteDrop(S.mem[mrn], p.drop); await ho('memput', { mem: { [mrn]: S.mem[mrn] } }).catch(() => {}); }
+        }
+        catch (e) {   // 交班網站伺服器還沒更新到認得 aplus：照舊只在最後加新行
+          if (!/bad op/.test(e.message)) throw e;
+          const next = H.apply(r.c, picked);
+          if (next.every((v, i) => v === String(r.c[i] || ''))) { x.st = 'done'; x.note = '交班單已經有這些內容'; render(); return; }
+          await ho('row', { row: { tab: r.tab, op: 'edit', orig: r.c, next, hl: !!hl } });
+        }
         x.st = 'done'; x.note = hl ? '已用黃底寫進交班單，到交班網站（手機可用）或 Google 文件側邊欄「A+ 建議」接受或拒絕' : '已寫入'; await load(true); return;
       } catch (e) {
         if (/conflict/.test(e.message) && tryN === 0) { await load(true); continue; } // 別人剛改過：重讀後再比對一次（只加新行，不會蓋掉別人的字）
@@ -294,7 +323,32 @@
   .act.cc{background:#f3ecfb;border-color:#c7b0e6}
   .fl{display:block;margin:0 0 0 22px;font-size:11px;cursor:pointer}
   .grp{margin:12px 0 2px;font-weight:bold;color:#0b5563}
-  input[type=date]{font:inherit;padding:3px 6px;border:1px solid #bbb;border-radius:8px}`;
+  input[type=date]{font:inherit;padding:3px 6px;border:1px solid #bbb;border-radius:8px}
+  .rm{background:#eef4ff;border:1px solid #a9c1ee;border-radius:8px;padding:5px 8px;margin:4px 0 2px 22px;font-size:12.5px}
+  .rm summary{color:#2a4f8f;font-size:12.5px}.rm b{color:#2a4f8f}
+  .rmn{color:#5c2a00;margin-top:2px}.rmi{color:#2f4a52;margin-top:2px}`;
+
+  // 入院提醒（aplus-ext/remind.js）：從交班單這列（＋A+ 回覆）找抗凝血藥、影像、灌藥／化療 course 等；只顯示，不寫進交班單
+  // 即將入院、新病人直接展開；目前住院中的收在「入院提醒」裡
+  function remindBox(r, x) {
+    if (typeof HOXR === 'undefined') return '';
+    let list = [];
+    try { list = HOXR.remind(HOXR.fromCells(r.c, '', x && x.text ? x.text : '')); } catch (e) { return ''; }
+    if (!list.length) return '';
+    const items = list.map(it => `<div class="${it.need ? 'rmn' : 'rmi'}">${it.need ? '☐' : '•'} ${esc(it.msg)}</div>`).join('');
+    const n = list.filter(it => it.need).length;
+    const head = `📌 入院提醒${n ? `（${n} 項請確認）` : ''}`;
+    return r.tab === 'cur' ? `<details class="rm"><summary>${head}</summary>${items}</details>` : `<div class="rm"><b>${head}</b>${items}<div class="mut">程式從交班單內容找的，只是提醒，請自己確認；抗凝血藥天數參考 ACCP/CHEST 2022</div></div>`;
+  }
+
+  // 術後常規（aplus-ext/remind.js 的 postop，出處：科內 Notion「泌尿科病房守則」）：Treatment 欄「M/D 術式」算術後第幾天，列出拔 Foley 等建議；只顯示，不寫進交班單
+  function postopBox(r) {
+    if (typeof HOXR === 'undefined' || !HOXR.postop) return '';
+    let list = [];
+    try { list = HOXR.postop({ ops: HOXR.opsOfCells(r.c) }); } catch (e) { return ''; }
+    if (!list.length) return '';
+    return `<div class="rm"><b>🩺 術後常規</b>${list.map(it => `<div class="rmn">☐ ${esc(it.msg)}</div>`).join('')}<div class="mut">依科內 Notion「泌尿科病房守則」，只是提醒；拔管時機請依病人狀況判斷</div></div>`;
+  }
 
   const ST = { run: '執行中', ok: '待確認', none: '沒有新內容', err: '失敗', saving: '寫入中…', done: '已寫入', gone: '已搬到出院' };
   function patient(r) {
@@ -304,6 +358,8 @@
       <span class="st ${x ? (x.st === 'err' ? 'err' : x.st === 'done' ? 'ok' : '') : ''}">${x ? esc(x.st === 'run' ? x.step : ST[x.st]) : ''}</span></label>
       <label class="mut fl" title="新入院：寫完整的初次交班（Past history、Present illness、Treatment、入院檢驗與影像…），不只新資料"><input type="checkbox" data-full="${esc(r.mrn)}" ${fullOf(r) ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 新入院：寫完整交班</label>`;
     const m = esc(r.mrn);
+    h += remindBox(r, x);
+    h += postopBox(r);
     // 🏠 出院：A+ 顯示已出院，或讀不到這位病人
     const dcBox = () => `<div class="act">🏠 ${x.st === 'err' ? '如果已經出院' : 'A+ 顯示已出院（' + esc(x.sug.status.dc || '日期不明') + '）'}：出院日 <input type="date" data-dcd="${m}" value="${esc(x.dcd)}">
       <button data-dc="${m}">搬到已出院名單</button></div>`;
@@ -320,12 +376,15 @@
         h += `<div class="act cc">🎗 惡性病理：${esc(p)} ${d ? `<span class="mut">${esc(d)}</span>` : `<button data-cc="${m}|${i}">加入癌症討論會追蹤</button>`}</div>`; });
       if (!x.sug.cols.length) h += '<div class="mut">A+ 的回覆和交班單比對後，沒有新的內容。</div>';
       if (x.sug.dup) h += `<div class="mut">已略過 ${x.sug.dup} 行交班單已經有的內容</div>`;
+      if (x.sug.gone) h += `<div class="mut">已略過 ${x.sug.gone} 行之前在交班單刪掉或拒絕的內容</div>`;
+      const base = H.strip(r.c, r.hl);
       x.sug.cols.forEach(c => {
-        const p = x.pick[c.j];
+        const p = x.pick[c.j], nh = (r.hl || []).filter(h => +h.j === c.j).length;
         h += `<div class="col"><div class="h"><input type="checkbox" data-on="${esc(r.mrn)}|${c.j}" ${p.on ? 'checked' : ''}>${esc(c.name)}</div>
-          ${String(r.c[c.j] || '').trim() ? `<div class="old">${esc(String(r.c[c.j]).trim())}</div>` : ''}
+          ${String(base[c.j] || '').trim() ? `<div class="old">${esc(String(base[c.j]).trim())}</div>` : ''}
+          ${nh && x.st !== 'done' ? `<div class="mut">🟨 這欄原本有 ${nh} 行還沒接受的黃底建議，寫入時換成下面這些（不會重複疊上去）</div>` : ''}
           <textarea rows="${Math.min(8, Math.max(2, p.v.split('\n').length + 1))}" data-v="${esc(r.mrn)}|${c.j}">${esc(p.v)}</textarea>${(() => {
-            const olds = String(r.c[c.j] || '').split('\n'), u = p.v.split('\n').map(l => [l, H.dayOld(l, olds)]).filter(a => a[1]);
+            const olds = String(base[c.j] || '').split('\n'), u = p.v.split('\n').map(l => [l, H.dayOld(l, olds)]).filter(a => a[1]);
             const o = p.v.split('\n').map(l => [l, H.opOld(l, olds)]).filter(a => a[1]);
             return x.st === 'done' ? '' : (u.length ? `<div class="mut">↻ 只更新天數（接受後改交班單原本那行，不多一行）：${u.map(a => esc(a[1].trim()) + ' → ' + esc(a[0].trim())).join('、')}</div>` : '') +
               (o.length ? `<div class="mut">↻ 補 op finding（接受後接在交班單原本那行後面，不多一行）：${o.map(a => esc(a[1].trim())).join('、')}</div>` : '');

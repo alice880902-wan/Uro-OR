@@ -138,3 +138,30 @@ function pushHook_(pairs) { if (!P256_) return; const hits = pairs.filter(([k]) 
   } finally { L.releaseLock() }
   if (!msgs.length) return; const subs = pushList_().items; if (!subs.length) return;
   msgs.forEach(m => { try { pushSend_(subs, m) } catch (e) { console.log('push', e) } }) }
+
+// ---------- 🆕 新功能通知（每天最多一則）----------
+// Updater.gs 的 ghAutoUpdate 每小時呼叫 pushNewFeaturesRun_：讀 GitHub main 的 changelog.js（每個 PR 合併時加一筆版本紀錄），
+// 最前面有還沒通知過的版本，而且現在是台北 17–21 點、今天還沒通知過，就推一則「🆕 科務入口有 N 項新功能」，內容只放標題。
+// 一天合併很多個 PR 也只會傍晚推一則；第一次執行只記下目前最新版本、不推播（不會把舊紀錄一次推出去）。
+// 版本紀錄本來就是公開的，不含病人資料。指令碼屬性：PUSH_SEEN_CL（上次通知到哪一版）、PUSH_CL_DAY（上次通知的日期）。
+const PUSH_CL = { seen: 'PUSH_SEEN_CL', day: 'PUSH_CL_DAY', from: 17, to: 21, url: 'hub.html' };
+// 從 changelog.js 原始碼取出 {v,d,t}（不執行檔案內容，只用規則比對）
+function clParse_(src) { const L = [], re = /\{\s*v:\s*'([^'\\]+)'\s*,\s*d:\s*'(\d{4}-\d\d-\d\d)'\s*,\s*t:\s*'((?:[^'\\]|\\.)*)'/g; let m;
+  while ((m = re.exec(String(src || ''))) && L.length < 300) L.push({ v: m[1], d: m[2], t: m[3].replace(/\\(.)/g, '$1') }); return L }
+function pushNewFeatures_(src, now) { const L = clParse_(src); if (!L.length) return 'empty';
+  const P = PropertiesService.getScriptProperties(), seen = P.getProperty(PUSH_CL.seen);
+  if (!seen) { P.setProperty(PUSH_CL.seen, L[0].v); return 'init' }
+  if (L[0].v === seen) return 'none';
+  now = now || new Date(); const day = Utilities.formatDate(now, 'Asia/Taipei', 'yyyy-MM-dd'), h = +Utilities.formatDate(now, 'Asia/Taipei', 'H');
+  if (h < PUSH_CL.from || h > PUSH_CL.to || P.getProperty(PUSH_CL.day) === day) return 'wait';
+  let i = L.findIndex(c => c.v === seen);
+  if (i < 0) { const wk = Utilities.formatDate(new Date(now.getTime() - 6 * 864e5), 'Asia/Taipei', 'yyyy-MM-dd'); i = L.findIndex(c => c.d < wk); if (i < 0) i = L.length }
+  const fresh = L.slice(0, i);
+  P.setProperty(PUSH_CL.seen, L[0].v); P.setProperty(PUSH_CL.day, day);
+  if (!fresh.length || !P256_) return 'none';
+  const subs = pushList_().items; if (!subs.length) return 'nosubs';
+  let b = fresh.map(c => c.t).join('、'); if (b.length > 110) b = b.slice(0, 108) + '…';
+  try { pushSend_(subs, { t: '🆕 科務入口有 ' + fresh.length + ' 項新功能', b, u: PUSH_CL.url }) } catch (e) { console.log('push', e); return 'fail' }
+  return 'sent' }
+function pushNewFeaturesRun_() { const r = UrlFetchApp.fetch(GH_RAW + 'changelog.js', { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return 'http ' + r.getResponseCode(); return pushNewFeatures_(r.getContentText()) }

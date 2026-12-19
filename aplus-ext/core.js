@@ -52,7 +52,7 @@ var HOX = (function () {
 
   // 組「A+我要問」要送出的問題：prompt＋輸出格式＋這位病人目前的交班單（病人原始資料由 A+ 頁面自己放在問題前面）
   // full＝新入院寫完整交班（面板：新病人，或交班單 6 欄幾乎空白時預設打勾；即將入院名單事先準備好交班的不打勾）
-  function question(prompt, row, today, full) {
+  function question(prompt, row, today, full, gone) {
     const p = String(prompt || DEFAULT_PROMPT)
       .replace(/-?\s*以下是病患的原始文字資料[:：]?[\s\S]*$/, '')   // 舊版 prompt 的「請在此貼上 HIS 病歷」那段不需要：A+ 已經把資料放在前面
       .trim();
@@ -65,6 +65,7 @@ var HOX = (function () {
       '最後再多 3 個欄位（不寫進交班單，給外掛提醒用）：【Status】一行，住院中寫 住院中 床號 姓名 年齡性別（如 住院中 6001 王小明 70M），已出院寫 已出院 M/D；【Alert】培養菌對目前使用的抗生素有抗藥性（R）、沒有涵蓋或需要調整抗生素時，一項一行（如 Urine cx E. coli 對 Cefazolin R，目前用 Cefazolin），沒有寫「無」；【Pathology】只寫這次住院新的惡性（癌症）病理報告，一份一行 M/D 檢體: 診斷（grade、stage），良性或沒有寫「無」。',
       '【Past history】', '【Present illness】', '【Drain】', '【Treatment】', '【Exam, lab】', '【Plan】', '【Status】', '【Alert】', '【Pathology】',
       full ? FULL : '',
+      goneNote(gone),
       '目前交班單內容：', '<<<', cur, '>>>'
     ].join('\n');
   }
@@ -85,7 +86,7 @@ var HOX = (function () {
         if (hit) { cur = hit[0]; out[cur] = out[cur] || []; s = m[5] || ''; if (!s.trim()) return; }
       }
       if (!cur) return;
-      s = s.trim().replace(/^[-*•・]\s+/, '');
+      s = s.trim().replace(/^[-*•・]\s+/, '').replace(/^\d{1,2}[.)、]\s+/, '');   // 「- 」「1. 」「2) 」開頭的條列符號
       if (!s || EMPTY.test(s)) return;
       out[cur].push(s);
     });
@@ -136,14 +137,15 @@ var HOX = (function () {
   function opOld(line, olds) { const k = opKey(line); return k ? (olds || []).find(o => norm(o) === k) || '' : ''; }
 
   // 舊格子＋新行 → 只留交班單還沒有的行；next＝寫回交班單的整格文字（舊內容不動，新行加在最後）；dup＝略過幾行重複的
-  function merge(old, lines) {
+  // others＝同一位病人其他欄位的行：A+ 有時把同一件事換個欄位再寫一次，夠長（4 個詞以上）又已經寫在別欄的也算重複
+  function merge(old, lines, others) {
     old = String(old || '');
-    const olds = old.split('\n').filter(l => l.trim()), add = [];
+    const olds = old.split('\n').filter(l => l.trim()), add = [], oth = (others || []).filter(l => String(l || '').trim());
     let dup = 0;
     (lines || []).forEach(l => {
       l = String(l || '').trim();
       if (!l) return;
-      if (isDup(l, olds) || isDup(l, add)) { dup++; return; }
+      if (isDup(l, olds) || isDup(l, add) || (oth.length && toks(l).length >= 4 && isDup(l, oth))) { dup++; return; }
       const od = dayOld(l, olds);
       if (od && dayOf(l) <= dayOf(od)) { dup++; return; }   // 天數沒比交班單新
       const ai = add.findIndex(a => dayKey(a) && dayKey(a) === dayKey(l));
@@ -189,15 +191,22 @@ var HOX = (function () {
   }
 
   // 一位病人的建議：{cols:[{j, name, add:[行]}], dup, status, alerts, path}，沒有新內容的欄位不列；dup＝和交班單重複而略過的行數
-  function suggest(row, text) {
-    const p = parse(text), cols = [];
-    let dup = 0;
+  // row＝交班單這位病人的 7 格；hl＝還沒接受／拒絕的 A+ 建議（黃底，load 回傳的 [{j,i,text}]）。
+  // 比對只拿「確定的內容」（去掉黃底）：每次整理都重新產生整欄建議，寫入時把同一欄的舊黃底換掉（plan），黃底才不會一輪一輪疊上去
+  // gone＝這位病人之前寫過、後來被刪掉或拒絕的行（remember 記的 [{j,t}]）：再出現就不提，算在 gone 的數量
+  function suggest(row, text, hl, gone) {
+    const p = parse(text), cols = [], base = strip(row, hl);
+    let dup = 0, ng = 0;
+    const lines = j => String(base[j] || '').split('\n');
     for (let j = 1; j <= 6; j++) {
-      const m = merge((row || [])[j], (p[j] || []).map(l => tidy(j, l)));
+      const others = [];
+      for (let k = 1; k <= 6; k++) if (k !== j) others.push(...lines(k));
+      const m = merge(base[j], (p[j] || []).map(l => tidy(j, l)), others);
       dup += m.dup;
-      if (m.add.length) cols.push({ j, name: COLS[j], add: m.add });
+      const add = m.add.filter(l => { if (!wasGone(l, j, gone)) return true; ng++; return false; });
+      if (add.length) cols.push({ j, name: COLS[j], add });
     }
-    return { cols, dup, status: status(p[7]), alerts: p[8] || [], path: p[9] || [] };
+    return { cols, dup, gone: ng, status: status(p[7]), alerts: p[8] || [], path: p[9] || [] };
   }
 
   // 依使用者確認後的內容（{j: '多行文字'}）產生要寫回的 7 格
@@ -210,6 +219,100 @@ var HOX = (function () {
       next[j] = merge(next[j], String(picked[k] || '').split('\n')).next;
     });
     return next;
+  }
+
+  // ---------- 記住刪掉／拒絕過的內容（每次讀交班單時比對上一次看到的） ----------
+  // mem＝{snap:{j:[行]}, gone:[{j,t,at}]}：snap＝上次讀到這位病人 6 欄的每一行（含黃底）；這次整列都找不到的行＝有人刪掉或拒絕了 → 記進 gone。
+  // 外掛自己換掉的舊黃底先用 noteDrop 從 snap 拿掉，不算被刪。gone 保留 30 天、最多 80 行
+  const GONE_DAYS = 30, GONE_MAX = 80;
+  const lineList = v => String(v == null ? '' : v).split('\n').map(l => l.trim()).filter(Boolean);
+  function snapOf(row) {
+    const o = {};
+    for (let j = 1; j <= 6; j++) { const L = lineList((row || [])[j]); if (L.length) o[j] = L; }
+    return o;
+  }
+  function remember(mem, row, now) {
+    now = now || Date.now();
+    const snap = snapOf(row), had = mem && mem.snap, all = {};
+    Object.keys(snap).forEach(j => snap[j].forEach(l => { all[norm(l)] = 1; }));
+    let gone = ((mem && mem.gone) || []).filter(g => g && g.t && now - (+g.at || 0) < GONE_DAYS * 864e5);
+    let n = 0;
+    if (had) Object.keys(had).forEach(j => (had[j] || []).forEach(l => {
+      const k = norm(l);
+      if (!k || all[k] || gone.some(g => +g.j === +j && norm(g.t) === k)) return;
+      gone.push({ j: +j, t: l, at: now }); n++;
+    }));
+    gone = gone.filter(g => !all[norm(g.t)]).slice(-GONE_MAX);   // 又寫回去的就不算刪掉
+    const next = { snap, gone };
+    return { mem: next, n, changed: JSON.stringify(next) !== JSON.stringify(mem || null) };
+  }
+  // 外掛自己換掉的舊黃底（plan 的 drop）：從 snap 拿掉，下次讀不到它不算「被刪」
+  function noteDrop(mem, drop) {
+    if (!mem || !mem.snap) return mem;
+    const snap = {};
+    Object.keys(mem.snap).forEach(j => {
+      const L = mem.snap[j].slice();
+      (drop || []).forEach(d => { if (+d.j !== +j) return; const i = L.indexOf(String(d.text).trim()); if (i >= 0) L.splice(i, 1); });
+      if (L.length) snap[j] = L;
+    });
+    return { snap, gone: mem.gone || [] };
+  }
+  // 這一行是不是之前被刪掉的：同一欄照一般比對；別欄的要夠長（4 個詞以上）；抗生素天數沒比刪掉的新也算
+  function wasGone(l, j, gone) {
+    if (!gone || !gone.length) return false;
+    const same = gone.filter(g => +g.j === +j).map(g => g.t), other = gone.filter(g => +g.j !== +j).map(g => g.t);
+    if (same.length && isDup(l, same)) return true;
+    const od = dayOld(l, same);
+    if (od && dayOf(l) <= dayOf(od)) return true;
+    return other.length > 0 && toks(l).length >= 4 && isDup(l, other);
+  }
+  // 告訴 A+ 哪些內容交班單上的人已經刪掉，不要再寫（最多 30 行）
+  function goneNote(gone) {
+    const L = (gone || []).slice(-30).map(g => '[' + COLS[+g.j] + '] ' + String(g.t).trim()).filter(Boolean);
+    return L.length ? '以下是交班單上的人看過後已經刪掉或拒絕的內容，不要再寫，也不要換句話說再寫：\n' + L.join('\n') : '';
+  }
+
+  // 7 格去掉黃底的 A+ 建議（hl：[{j,i,text}]，i＝格子裡第幾段＝第幾行）。對不上（格子被改過）的就照文字找同一行
+  function strip(row, hl) {
+    const out = (row || []).slice(0, 7).map(x => String(x == null ? '' : x));
+    while (out.length < 7) out.push('');
+    const by = {};
+    (hl || []).forEach(h => { const j = +h.j; if (j >= 1 && j <= 6) (by[j] = by[j] || []).push(h); });
+    Object.keys(by).forEach(j => {
+      const L = out[j].split('\n'), gone = {};
+      by[j].forEach(h => {
+        const t = String(h.text == null ? '' : h.text);
+        let i = +h.i;
+        if (!(L[i] === t && !gone[i])) i = L.findIndex((l, k) => l === t && !gone[k]);
+        if (i >= 0) gone[i] = 1;
+      });
+      out[j] = L.filter((l, k) => !gone[k]).join('\n').replace(/\s+$/, '');
+    });
+    return out;
+  }
+
+  // 寫進交班單的內容：先把要寫的欄位裡「還沒處理的舊黃底建議」拿掉（drop，交給伺服器確認文字仍是黃底才刪），再加這次的新行（add）。
+  // 沒寫到的欄位，舊黃底建議原樣留著。回傳 {drop:[{j,i,text}], add:{j:[行]}, n:新行數}
+  function plan(row, hl, picked) {
+    const base = strip(row, hl), add = {};
+    let drop = [], n = 0;
+    Object.keys(picked || {}).forEach(k => {
+      const j = +k;
+      if (!(j >= 1 && j <= 6)) return;
+      const m = merge(base[j], String(picked[k] || '').split('\n'));
+      if (!m.add.length) return;
+      add[j] = m.add; n += m.add.length;
+      (hl || []).forEach(h => { if (+h.j === j) drop.push({ j, i: +h.i, text: String(h.text) }); });
+    });
+    // 這次要加的行和舊黃底一字不差：舊的那行留著、不再加一次（同一條建議不用重新接受）
+    drop = drop.filter(h => {
+      const a = add[h.j], at = a.indexOf(h.text);
+      if (at < 0) return true;
+      a.splice(at, 1); n--;
+      return false;
+    });
+    Object.keys(add).forEach(j => { if (!add[j].length) delete add[j]; });
+    return { drop, add, n };
   }
 
   // 定時自動整理的時間：「6:30, 13:00」→ ['06:30','13:00']（去重、排序；不合法的略過）
@@ -319,6 +422,6 @@ var HOX = (function () {
     return defs.map(d => ({ key: d.key, label: d.label, text: map[d.key].join('\n').trim() }));
   }
 
-  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, NOTE_PROMPTS, parseNote, mrnOf, labelOf, question, parse, merge, suggest, apply, norm, isDup, tidy, dayKey, dayOld, opKey, opOld, status, ymdOf, isBlank, FULL };
+  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, NOTE_PROMPTS, parseNote, mrnOf, labelOf, question, parse, merge, suggest, apply, strip, plan, snapOf, remember, noteDrop, wasGone, norm, isDup, tidy, dayKey, dayOld, opKey, opOld, status, ymdOf, isBlank, FULL };
 })();
 if (typeof module !== 'undefined') module.exports = HOX;

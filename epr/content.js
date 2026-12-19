@@ -1868,9 +1868,59 @@
     overlay(`${extra}✅ 研究擷取完成：共 ${rows.length} 份文件（${Object.entries(by).map(([k, v]) => `${esc(k)} ${v}`).join('、') || '無'}）<br>
       ${name ? `📊 已下載 <code>${esc(name)}</code>（「文件」工作表一份一列：病歷號、日期、文件類型、全文；「用藥」工作表同一種藥合成一段並自動分類；「基本資料」工作表有生日、BMI、追蹤起迄、PSA 趨勢、癌登分期、共病；「檢驗」工作表自動抓出 PSA／Cr／Hb／ALP 等數值時間軸；「說明」工作表列出每位的 ADT／ARPI 日期與注意事項）<br><button data-x>⬇ 再下載一次</button>` : '⚠️ 下載失敗'}
       ${per}<div style="color:#cbd5e1;font-size:12px;margin-top:4px">已去除姓名與身分證號，只留病歷號。可直接把「文件」工作表的列貼進 AI 擷取範本。</div>`, { done: true });
+    const btnCss = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;margin-right:4px;cursor:pointer;color:#000';
     const b = document.querySelector('#' + OVERLAY_ID + ' [data-x]');
-    if (b) { b.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;cursor:pointer;color:#000'; b.onclick = () => { if (state.lastXlsx) downloadZip(state.lastXlsx.files, state.lastXlsx.name); }; }
+    if (b) { b.style.cssText = btnCss; b.onclick = () => { if (state.lastXlsx) downloadZip(state.lastXlsx.files, state.lastXlsx.name); }; }
+    // 院內 AI 填研究表單：去識別的填表檔（研究編號，不含病歷號）＋分開存的對照表
+    if (typeof EPR_FORM === 'undefined' || !rows.length) return;
+    const box = document.querySelector('#' + OVERLAY_ID + ' .msg');
+    if (!box) return;
+    let made;
+    try { made = EPR_FORM.makeTask(rows, summaries); } catch (e) { return; }
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'margin-top:6px;font-size:12px;color:#cbd5e1';
+    wrap.innerHTML = `🤖 用院內 AI 填研究表單（${made.task.n} 位）：<br><button data-f="send">🤖 直接送院內 AI 填表</button><button data-f="key">🔑 研究編號對照表</button>
+      <div data-f="msg" style="margin-top:2px">按「直接送」會打開院內 AI 網頁，在那個分頁點一次「🤖 院內 AI」書籤，就會自動帶入、一位一位填，填完自動下載 Excel。送過去的只有研究編號和去識別的病歷文字；對照表請和結果分開存。</div>
+      <details style="margin-top:2px"><summary>改用檔案</summary><button data-f="task">⬇ AI 填表檔（去識別）</button><br>院內 AI 分頁不是從這裡打開的時候：下載這個檔，在書籤的「📊 研究表單」選檔。</details>`;
+    box.appendChild(wrap);
+    const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.documentElement.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 8000); };
+    const msg = wrap.querySelector('[data-f="msg"]');
+    wrap.querySelectorAll('button').forEach(x => {
+      x.style.cssText = btnCss;
+      x.onclick = () => {
+        if (x.dataset.f === 'task') save(new Blob([JSON.stringify(made.task)], { type: 'application/json' }), `EPR_AI填表檔_${made.task.n}位_${stamp}.json`);
+        else if (x.dataset.f === 'key') save(new Blob([made.keyCsv], { type: 'text/csv;charset=utf-8' }), `EPR_研究編號對照表_${stamp}.csv`);
+        else sendToAi(made.task, msg);
+      };
+    });
   }
+  // 病歷頁 → 院內 AI 分頁：開分頁，等那邊的書籤說 ready 再用 postMessage 傳（只傳給 AI_ORIGIN、而且是自己開的分頁）
+  function sendToAi(task, msg) {
+    state.formTask = task;
+    state.aiSend = { data: { haiForm: 'task', task }, done: `✔ 已把 ${task.n} 位送到院內 AI 分頁，進度和 Excel 在那個分頁。`, msg };
+    openAi(msg, '之後會自動開始，填完自動下載 Excel。');
+  }
+  // 新病人交班單 → 院內 AI 補寫：items＝[{no, row(【欄名】7 欄), src(精簡原文)}]；只送一次（書籤再點一次不會重跑）
+  function sendHoToAi(items, msg) {
+    state.aiSend = { data: { haiForm: 'ho', items }, done: `✔ 已把 ${items.length} 位交班單送到院內 AI 分頁，整理好在那個分頁按「📋 複製全部，貼到交班網站」。`, msg, once: true };
+    openAi(msg, '之後會自動一位一位整理。');
+  }
+  function openAi(msg, after) {
+    const live = state.aiWin && !state.aiWin.closed;
+    if (live) { try { state.aiWin.postMessage({ haiForm: 'ping' }, EPR_FORM.AI_ORIGIN); state.aiWin.focus(); } catch (e) {} }
+    else state.aiWin = window.open(EPR_FORM.AI_PAGE, 'epr_hai_form');
+    if (!state.aiWin) { msg.textContent = '⚠ 瀏覽器擋了新分頁：請允許這個網站開新視窗，或改用下面的「改用檔案」。'; return; }
+    msg.textContent = live ? '已送到剛剛的院內 AI 分頁（那邊的書籤還開著就會直接開始；沒反應就在那個分頁再點一次書籤）。' : '院內 AI 分頁打開了：請到那個分頁點「🤖 院內 AI」書籤（第一次要先在網頁上問一題，例如「22」）。' + after;
+  }
+  window.addEventListener('message', e => {
+    const d = e.data;
+    const q = state.aiSend;
+    if (!d || d.haiForm !== 'ready' || !q || !state.aiWin || e.source !== state.aiWin || e.origin !== EPR_FORM.AI_ORIGIN) return;
+    try { state.aiWin.postMessage(q.data, EPR_FORM.AI_ORIGIN); } catch (x) { return; }
+    if (q.msg) q.msg.textContent = q.done;
+    if (q.once) state.aiSend = null;
+  });
 
   // ---------- 新病人（預住院）交班單 ----------
   // 只抓最近幾次門診與住院（不點明細按鈕），整理成「交班單 prompt＋程式已整理的欄位＋精簡原文」，貼到院內 A+我要問
@@ -1934,10 +1984,14 @@
       <tr>${EPR_HANDOFF.COLS.map(c => `<th style="${cell};color:#93c5fd">${esc(c)}</th>`).join('')}</tr>
       ${ok.map(x => `<tr>${x.row.cells.map(c => `<td style="${cell}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>` : '';
     const orNote = ok.map(x => `<div style="font-size:12px;color:${x.or && x.or.length ? '#86efac' : '#cbd5e1'}">${esc(x.no)}：${x.or && x.or.length ? '🗓 ' + x.or.map(r => esc(`${r.date} ${r.time} ${r.ops.join(' + ')}`) + (r.board ? '（調度板，請核對）' : '（刀表）')).join('；') : (state.board && !state.board.days ? '🗓 沒有帶入排的手術（讀不到刀房調度板）' : '🗓 刀房調度板未來 15 天沒有找到這位的刀')}</div>`).join('');
+    const rmBox = (no, head, l) => l.length ? `<div style="font-size:12px;background:#1e3a5f;border-radius:4px;padding:4px 6px;margin-top:4px">${head} ${esc(no)}（已加在 Plan 欄最後，⚑ 開頭）：${l.map(it => `<div>${it.need ? '☐' : '•'} ${esc(it.msg)}</div>`).join('')}</div>` : '';
+    const rmNote = ok.filter(x => x.remind && x.remind.length).map(x => rmBox(x.no, '📌 入院提醒', x.remind.filter(it => it.k !== 'postop')) + rmBox(x.no, '🩺 術後常規', x.remind.filter(it => it.k === 'postop'))).join('') +
+      (ok.some(x => x.remind && x.remind.length) ? '<div style="font-size:11px;color:#cbd5e1">提醒是程式從病歷文字找的，請自己確認；抗凝血藥天數參考 ACCP/CHEST 2022，停不停藥由主治決定；術後常規依科內 Notion「泌尿科病房守則」，拔管時機依病人狀況決定。</div>' : '');
     const errs = items.filter(x => x.error).map(x => `<div>❌ ${esc(x.no)}：${esc(x.error)}</div>`).join('') +
       ok.filter(x => x.warn).map(x => `<div style="background:#7f1d1d;padding:4px 6px;border-radius:4px;margin-top:4px">⚠ ${esc(x.no)}：沒抓到就診紀錄。${esc(x.warn)}<br><button class="hoDiag" data-t="${esc(x.warn)}" style="background:#e2e8f0;color:#000;border:0;border-radius:4px;padding:2px 6px;margin-top:3px;cursor:pointer">📋 複製這段給開發者</button></div>`).join('');
-    overlay(`${extraHtml}📝 交班單整理好了${items.length > 1 ? `（${ok.length}/${items.length} 位）` : ''}${errs}${orNote}${table}
-      ${ok.length ? `<div style="margin-top:4px"><button class="hoSite" style="${big}">📋 複製，貼到交班網站</button><button class="hoDoc" style="${btn}">📋 複製成表格（貼 Google 文件）</button></div>
+    overlay(`${extraHtml}📝 交班單整理好了${items.length > 1 ? `（${ok.length}/${items.length} 位）` : ''}${errs}${orNote}${rmNote}${table}
+      ${ok.length ? `<div style="margin-top:4px"><button class="hoSite" style="${big}">📋 複製，貼到交班網站</button><button class="hoAi" style="${big};background:#0d9488">🤖 送院內 AI 整理${ok.length > 1 ? `（${ok.length} 位）` : ''}</button><button class="hoDoc" style="${btn}">📋 複製成表格（貼 Google 文件）</button></div>
+      <div class="hoAiMsg" style="font-size:12px;color:#5eead4;margin-top:2px">🤖 送院內 AI 整理：打開院內 AI 網頁，在那個分頁點「🤖 院內 AI」書籤，就會用程式整理的 7 欄加病歷原文，請院內 AI 補診斷、Plan 和〔 〕原文；姓名、病歷號、抽血、排刀、⚑ 提醒保留程式抓的。</div>
       <div style="font-size:12px;color:#cbd5e1;margin-top:3px">交班網站 → 即將入院 → ＋ 新增即將入院 → 打開「📋 貼上…」貼上 → 按「↧ 拆到各欄」（好幾位會一次加入，依日期排進交班單）。<br>〔 〕裡是門診原文，請自己看過再改；姓名年齡、病歷號、抽血、TPV、診斷碼、排的手術是程式直接抓的。</div>
       <div style="font-size:12px;color:#fbbf24">內含姓名、病歷號：只貼到院內的交班網站或交班單。</div>` : ''}
       ${one ? `<details style="margin-top:6px"><summary style="cursor:pointer">➕ 另外貼上 HIS 資料（刀表、最新檢驗…，選填）</summary>
@@ -1947,6 +2001,7 @@
         ${ok.map(x => `<div style="margin-top:3px">${esc(x.no)} <button class="hoCopy" data-i="${items.indexOf(x)}" style="${btn}">📋 複製（含 prompt）</button></div>`).join('')}</details>` : ''}`, { done: true });
     const ov = document.getElementById(OVERLAY_ID); if (!ov) return;
     const site = ov.querySelector('.hoSite'); if (site) site.onclick = () => copyText(ok.map(x => EPR_HANDOFF.rowText(x.row)).join('\n'), site);
+    const ai = ov.querySelector('.hoAi'); if (ai) ai.onclick = () => sendHoToAi(ok.map(x => ({ no: x.no, row: EPR_HANDOFF.rowText(x.row), src: hoSrc(x.text) })), ov.querySelector('.hoAiMsg'));
     const doc = ov.querySelector('.hoDoc'); if (doc) doc.onclick = () => copyHtml(EPR_HANDOFF.rowsHtml(ok.map(x => x.row)), EPR_HANDOFF.rowsTsv(ok.map(x => x.row)), doc);
     ov.querySelectorAll('.hoCopy').forEach(b => { b.onclick = () => copyText(items[+b.dataset.i].text, b); });
     ov.querySelectorAll('.hoDiag').forEach(b => { b.onclick = () => copyText(`版本 ${BUILD_LABEL}\n${b.dataset.t}`, b); });
@@ -1957,12 +2012,15 @@
       handoffPanel(items, extraHtml);
     };
   }
+  // 給院內 AI 的病歷原文：build 的 text 去掉前面的 A+我要問 prompt（院內 AI 那邊用 HAI.hoEpr 自己的 prompt）
+  const hoSrc = t => { const i = String(t || '').indexOf('- 以下是病患的原始文字資料：'); return i >= 0 ? t.slice(i) : String(t || ''); };
   function handoffItem(out, no, s, extra = '', or = []) {
     const r = handoffOf(out, no, s, extra, or);
-    const row = EPR_HANDOFF.row(out.sections, { no, extra, or });
+    const rm = EPR_HANDOFF.remindOf(EPR_HANDOFF.row(out.sections, { no, extra, or }), out.sections);   // 入院提醒加在 Plan 欄最後（⚑ 開頭）
+    const row = rm.row;
     const nv = out.sections.filter(x => /^就診\d+：/.test(x.title || '')).length;
     const warn = nv ? '' : (out.skipped.length ? out.skipped.map(x => `【${x.title}】${x.reason}`).join(' ／ ') : `（沒有略過紀錄；彙總分頁：${state.sumDiag || '沒有嘗試'}）`);
-    return { no, row, text: r.text, draft: r.draft, counts: r.counts, or: row.or, warn };
+    return { no, row, text: r.text, draft: r.draft, counts: r.counts, or: row.or, warn, remind: rm.list };
   }
 
   // 單一病人
